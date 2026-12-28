@@ -75,15 +75,9 @@ def inventory(files: dict[str, bytes]) -> Inventory:
     return {"schema": "verified-process-test-inventory-v1", "files": entries}
 
 
-def authenticate(
-    root: Path,
-    paths: set[str],
-    reference: str | None = None,
-    *,
-    reference_prefixes: tuple[str, ...] = (),
-    snapshot: Any | None = None,
-) -> set[str]:
-    """Authenticate selected files and committed inventory against the Git tree."""
+def _verified_inputs(
+    root: Path, paths: set[str], snapshot: Any | None
+) -> dict[str, bytes]:
     sources = frozenset(
         paths
         | {
@@ -112,6 +106,19 @@ def authenticate(
             or path.read_bytes() != raw
         ):
             raise ValueError(f"changed or linked test source: {name}")
+    return data
+
+
+def authenticate(
+    root: Path,
+    paths: set[str],
+    reference: str | None = None,
+    *,
+    reference_prefixes: tuple[str, ...] = (),
+    snapshot: Any | None = None,
+) -> set[str]:
+    """Authenticate selected files and committed inventory against the Git tree."""
+    data = _verified_inputs(root, paths, snapshot)
     raw_stored: object = json.loads(data[INVENTORY])
     if not isinstance(raw_stored, dict):
         raise ValueError("malformed committed test inventory")

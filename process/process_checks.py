@@ -10,6 +10,16 @@ import unittest
 from . import ci_coverage, test_inventory
 
 
+def _selected(name: str, modules: list[str], full: bool) -> bool:
+    if not name.endswith(".py"):
+        return False
+    if name.startswith("tests/test") and "/" not in name[6:]:
+        return full or Path(name).stem in modules
+    if name.startswith("build_policy/tests/test_"):
+        return full
+    return os.name == "posix" and name.startswith("clients/tests/test_")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--full", action="store_true")
@@ -49,24 +59,7 @@ def main() -> None:
     paths = {
         item.entry.path
         for item in snapshot.files
-        if (
-            (
-                item.entry.path.startswith("tests/test")
-                and "/" not in item.entry.path[6:]
-                and item.entry.path.endswith(".py")
-                and (full or Path(item.entry.path).stem in modules)
-            )
-            or (
-                full
-                and item.entry.path.startswith("build_policy/tests/test_")
-                and item.entry.path.endswith(".py")
-            )
-            or (
-                os.name == "posix"
-                and item.entry.path.startswith("clients/tests/test_")
-                and item.entry.path.endswith(".py")
-            )
-        )
+        if _selected(item.entry.path, modules, full)
     }
     prefixes = (
         ("tests/test", "build_policy/tests/test_")
