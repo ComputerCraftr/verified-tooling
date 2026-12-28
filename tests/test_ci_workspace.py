@@ -87,6 +87,54 @@ class WorkspaceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run_workspace(unsupported, compile_timeout=1800)
 
+    def test_grouped_miri_requires_each_filter_to_pass(self) -> None:
+        header = "     Running unittests src/lib.rs (/tmp/lib-test)\n"
+        listing = (
+            header
+            + "mod::alpha: test\nmod::beta: test\nmod::held: test\n3 tests, 0 benchmarks\n"
+        )
+        ignored = header + "mod::held: test\n1 test, 0 benchmarks\n"
+        run = (
+            header
+            + "running 3 tests\ntest mod::alpha ... ok\ntest mod::beta ... ok\ntest mod::held ... ignored\n"
+            + "test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+        )
+
+        def check(arguments: list[str], *, ok: bool) -> None:
+            command = ["cargo", "miri", "test", "--locked", "--lib", "--", *arguments]
+            with (
+                patch(
+                    "ci_plan.workspace._phase",
+                    side_effect=[(listing, 0), (ignored, 0), (run, 0)],
+                ) as phase,
+                redirect_stdout(io.StringIO()),
+            ):
+                if ok:
+                    self.assertEqual(run_workspace(command), 2)
+                else:
+                    with self.assertRaisesRegex(ValueError, "Miri filter"):
+                        run_workspace(command)
+                self.assertEqual(phase.call_args_list[-1].args[1], command)
+
+        check(["--test-threads=1", "alpha", "beta"], ok=True)
+        check(["--exact", "--test-threads=1", "mod::alpha", "mod::beta"], ok=True)
+        check(["mod::"], ok=True)
+        check(["alpha"], ok=False)
+        check(["mod::", "mod::"], ok=False)
+        check(["alpha", "missing"], ok=False)
+        check(["alpha", "held"], ok=False)
+        check(["--exact", "alpha"], ok=False)
+
+    def test_miri_selector_options_fail_closed(self) -> None:
+        for arguments in (
+            ["--test-threads"],
+            ["--test-threads=bad"],
+            ["--unknown", "alpha"],
+            [""],
+        ):
+            with self.subTest(arguments=arguments), self.assertRaises(ValueError):
+                run_workspace(["cargo", "miri", "test", "--", *arguments])
+
     def test_rustdoc_merged_footer_is_terminal_and_doc_only(self) -> None:
         header = "   Doc-tests a_simple_life\n"
         footer = "all doctests ran in 4.37s; merged doctests compilation took 4.37s\n"

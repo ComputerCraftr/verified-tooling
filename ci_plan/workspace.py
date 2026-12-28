@@ -129,6 +129,24 @@ def _results(
     return passed
 
 
+def _verify_selection(filters: tuple[str, ...], passed: set[str], exact: bool) -> None:
+    """Check both directions so a runner ignoring its filters cannot pass."""
+    if len(set(filters)) != len(filters):
+        raise ValueError("duplicate Miri filter")
+    covered: set[str] = set()
+    for selector in filters:
+        matches = {
+            name for name in passed if (name == selector if exact else selector in name)
+        }
+        if not selector or not matches:
+            raise ValueError(
+                f"Miri filter has no nonignored passing test: {selector!r}"
+            )
+        covered.update(matches)
+    if covered != passed:
+        raise ValueError("passing tests outside Miri filters")
+
+
 def validate_workspace(
     listing: str,
     ignored_listing: str,
@@ -136,6 +154,8 @@ def validate_workspace(
     exit_code: int,
     *,
     allow_incidental_empty: bool = False,
+    required_filters: tuple[str, ...] = (),
+    exact: bool = False,
 ) -> int:
     """Require exact per-harness names, ignored status, counts and passing results."""
     if type(exit_code) is not int or exit_code != 0:
@@ -147,6 +167,7 @@ def validate_workspace(
     ):
         raise ValueError("Cargo harnesses differ between listing and execution")
     total = 0
+    passed_names: set[str] = set()
     for listed_section, ignored_section, run_section in zip(
         listings, ignored, runs, strict=True
     ):
@@ -166,8 +187,11 @@ def validate_workspace(
             ignored_tests,
             allow_empty=header.startswith("Doc-tests ") or incidental,
         )
+        passed_names.update(all_tests - ignored_tests)
     if total == 0:
         raise ValueError("workspace selected no passing tests")
+    if required_filters:
+        _verify_selection(required_filters, passed_names, exact)
     return total
 
 
@@ -192,6 +216,30 @@ def _command(command: list[str]) -> tuple[list[str], list[str]]:
     ) or any(arg in ("--quiet", "-q", "--no-run") for arg in cargo):
         raise ValueError("unsupported Cargo/libtest output mode")
     return cargo, [arg for arg in arguments if arg != "--nocapture"]
+
+
+def _miri_filters(arguments: list[str]) -> tuple[tuple[str, ...], bool]:
+    """Extract libtest selectors without mistaking an option value for one."""
+    filters: list[str] = []
+    exact = False
+    index = 0
+    while index < len(arguments):
+        arg = arguments[index]
+        if arg == "--exact":
+            exact = True
+        elif arg == "--test-threads":
+            index += 1
+            if index == len(arguments) or not arguments[index].isdigit():
+                raise ValueError("invalid libtest thread count")
+        elif arg.startswith("--test-threads="):
+            if not arg.partition("=")[2].isdigit():
+                raise ValueError("invalid libtest thread count")
+        elif not arg or arg.startswith("-"):
+            raise ValueError(f"unsupported Miri libtest argument: {arg!r}")
+        else:
+            filters.append(arg)
+        index += 1
+    return tuple(filters), exact
 
 
 def _diagnostic(text: str) -> None:
@@ -252,6 +300,11 @@ def run_workspace(
 ) -> int:
     """Optionally compile first. Only executed and verified tests count."""
     cargo, arguments = _command(command)
+    filters, exact = (
+        _miri_filters(arguments)
+        if cargo[:3] == ["cargo", "miri", "test"]
+        else ((), False)
+    )
     if compile_timeout is not None:
         _compile_workspace(cargo, compile_timeout)
     outputs: list[str] = []
@@ -279,6 +332,8 @@ def run_workspace(
             outputs[2],
             codes[-1],
             allow_incidental_empty=incidental,
+            required_filters=filters,
+            exact=exact,
         )
     except ValueError:
         for text in outputs:
