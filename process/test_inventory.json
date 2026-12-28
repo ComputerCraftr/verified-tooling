@@ -697,6 +697,13 @@
       ],
       "sha256": "9183a68e6698d1cb15d594f7c1dd696efb6b273b6af8a5095e36ca2096875cdc"
     },
+    "tests/test_rust_static_literals.py": {
+      "cases": [
+        "test_rust_static_literals.RustStaticLiteralTests.test_fixture_contract",
+        "test_rust_static_literals.RustStaticLiteralTests.test_identity_and_inclusive_boundaries"
+      ],
+      "sha256": "4e7ee23bb8e212406133a01f22f71b46a177455a75bcd18d7566ab720b1429d9"
+    },
     "tests/test_rust_syn_adapter.py": {
       "cases": [
         "test_rust_syn_adapter.RustSynAdapterTests.test_batch_matches_independent_single_file_and_refuses_bad_records",
