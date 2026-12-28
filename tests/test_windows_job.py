@@ -108,6 +108,37 @@ class WindowsJobTests(unittest.TestCase):
         self.assertEqual(result.stdout, b"")
         self.assertIn(b"sent to stderr", result.stderr)
 
+    def test_non_file_standard_handle_refuses_before_child_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            marker = Path(temporary) / "child-started"
+            probe = "\n".join(
+                (
+                    "import ctypes,sys,process_group as g",
+                    "k=ctypes.WinDLL('kernel32',use_last_error=True)",
+                    "k.GetStdHandle.argtypes=[ctypes.c_uint32]; k.GetStdHandle.restype=ctypes.c_void_p",
+                    "k.SetStdHandle.argtypes=[ctypes.c_uint32,ctypes.c_void_p]; k.SetStdHandle.restype=ctypes.c_int",
+                    "k.CreateJobObjectW.argtypes=[ctypes.c_void_p,ctypes.c_wchar_p]; k.CreateJobObjectW.restype=ctypes.c_void_p",
+                    "k.CloseHandle.argtypes=[ctypes.c_void_p]; k.CloseHandle.restype=ctypes.c_int",
+                    "slot=(-11)&0xffffffff; original=k.GetStdHandle(slot); job=k.CreateJobObjectW(None,None)",
+                    "assert job and k.SetStdHandle(slot,job)",
+                    "try:",
+                    " try: g.run_group([sys.executable,'-c',\"from pathlib import Path; import sys; Path(sys.argv[1]).touch()\",sys.argv[1]])",
+                    " except OSError: pass",
+                    " else: raise AssertionError('non-file handle was admitted')",
+                    "finally:",
+                    " k.SetStdHandle(slot,original); k.CloseHandle(job)",
+                )
+            )
+            result = subprocess.run(
+                [sys.executable, "-c", probe, str(marker)],
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertEqual(
+                result.returncode, 0, result.stderr.decode(errors="replace")
+            )
+            self.assertFalse(marker.exists())
+
     def test_closed_descriptor_descendant_is_retired(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             marker = Path(temporary) / "grandchild"

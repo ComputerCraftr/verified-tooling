@@ -41,6 +41,7 @@ class _Kernel(Protocol):
     GetExitCodeProcess: _NativeFunction
     GetCurrentProcess: _NativeFunction
     GetStdHandle: _NativeFunction
+    GetFileType: _NativeFunction
     DuplicateHandle: _NativeFunction
     CloseHandle: _NativeFunction
     InitializeProcThreadAttributeList: _NativeFunction
@@ -181,6 +182,7 @@ def _api() -> _Kernel:
         (kernel.GetExitCodeProcess, [pointer, pointer], wintypes.BOOL),
         (kernel.GetCurrentProcess, [], pointer),
         (kernel.GetStdHandle, [dword], pointer),
+        (kernel.GetFileType, [pointer], dword),
         (
             kernel.DuplicateHandle,
             [pointer, pointer, pointer, pointer, dword, wintypes.BOOL, dword],
@@ -308,6 +310,11 @@ def run_group(
                 or original == ctypes.c_void_p(-1).value
             ):
                 raise OSError("standard stream handle unavailable")
+            # A stale standard handle may have been reused for the Job itself.
+            # Never inherit non-file handles, particularly the kill-on-close Job.
+            kind = kernel.GetFileType(original)
+            if kind is None or kind & 0x7FFF not in (1, 2, 3):
+                raise OSError("standard stream is not a file, pipe, or console")
             duplicate = wintypes.HANDLE()
             _checked(
                 kernel.DuplicateHandle(
@@ -315,7 +322,11 @@ def run_group(
                 ),
                 "DuplicateHandle",
             )
-            handles.append(_checked(duplicate.value, "duplicated standard stream"))
+            handle = _checked(duplicate.value, "duplicated standard stream")
+            handles.append(handle)
+            duplicate_kind = kernel.GetFileType(handle)
+            if duplicate_kind is None or duplicate_kind & 0x7FFF not in (1, 2, 3):
+                raise OSError("duplicated stream is not a file, pipe, or console")
         size = ctypes.c_size_t()
         kernel.InitializeProcThreadAttributeList(None, 2, 0, ctypes.byref(size))
         if not size.value:
