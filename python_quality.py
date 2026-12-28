@@ -56,12 +56,19 @@ def tracked_python(root: Path) -> list[str]:
 
 
 def parse_inventory(
-    root: Path, files: list[str], visit: Callable[[str, ast.Module], None] | None = None
+    root: Path,
+    files: list[str],
+    visit: Callable[[str, ast.Module], None] | None = None,
+    *,
+    collect: Callable[[str, bytes, ast.Module], None] | None = None,
 ) -> str:
     digest = hashlib.sha256()
     for name in sorted(files):
-        tree, receipt = source.parse_source(name, (root / name).read_bytes())
+        data = (root / name).read_bytes()
+        tree, receipt = source.parse_source(name, data)
         digest.update(receipt.json_bytes())
+        if collect is not None:
+            collect(name, data, tree)
         if visit is not None:
             visit(name, tree)
     return digest.hexdigest()
@@ -186,10 +193,16 @@ def check(root: Path, files: list[str]) -> None:
 
 
 def run(
-    root: Path, visit: Callable[[str, ast.Module], None] | None = None
+    root: Path,
+    visit: Callable[[str, ast.Module], None] | None = None,
+    *,
+    collect: Callable[[str, bytes, ast.Module], None] | None = None,
 ) -> list[str]:
     files = tracked_python(root)
-    print("Python AST inventory SHA-256", parse_inventory(root, files, visit))
+    print(
+        "Python AST inventory SHA-256",
+        parse_inventory(root, files, visit, collect=collect),
+    )
     check(root, files)
     return files
 

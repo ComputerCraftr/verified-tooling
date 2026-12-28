@@ -191,3 +191,20 @@ Consult the run for the exact commit before claiming platform coverage.
 `source_ast.python_call_graph.analyze_sources` parses UTF-8 bytes once per source using the shared provenance adapter and records SHA-256 source hashes. `analyze_trees` accepts already-parsed `ast.Module` values without modifying them, but does not authenticate those inputs. `analyze_git` pins one Git commit, reads its tracked Python blobs in one batch, and reports the commit and hashes. Gitlinks are refused unless every excluded path is explicitly supplied in `excluded_gitlinks`; excluded path/OID pairs are reported, and no claim is made about those dependencies. Paths which cannot form a Python import name receive distinct path-based identities.
 
 The graph gives every function, lambda, class body, and module body a path, qualified name and source position. It resolves unambiguous lexical functions, simple aliases and local imports, and some class-qualified methods. Ambiguous, external, shadowed, parameter-based and dynamic calls are reported separately. It is not a complete runtime call graph: Python rebinding, decorators, class mutation, inheritance, import hooks, reflection, dynamic dispatch, control flow and execution order can change calls. In particular, no absent edge or acyclic result proves a runtime property. `CallGraph.adjacency()` contains resolved edges only; consumers must inspect unresolved calls and excluded gitlinks before interpreting components.
+
+## Callable policies
+
+Python 3.12+ projects can use `source_ast.python_clones.analyze(files)` with
+a mapping of paths to UTF-8 bytes. To reuse the quality runner's parse,
+collect each (data, tree) pair with `python_quality.run(root, collect=...)`
+and pass that trusted inventory to `analyze_parsed`. Keep the tree unchanged.
+The receipt covers source bytes. It cannot attest arbitrary caller-supplied trees.
+
+`enforce(inventory)` rejects resolved cycles and same-scope duplicate
+implementation candidates. The full inventory retains declarations, constant
+lambdas and unresolved calls. Scope includes the module and lexical owner.
+Positional-only and ordinary local bindings may be renamed. Keyword-visible
+arguments, global references, call targets, control flow and literal values
+remain significant. Complex scopes fall back to exact AST structure. Adapters
+share `clone_policy` records, full-key verification and the iterative SCC
+implementation. A match warrants review and establishes no runtime equivalence.
