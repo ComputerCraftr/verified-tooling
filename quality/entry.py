@@ -198,6 +198,27 @@ def _check_python(
     return pending
 
 
+def _quality_targets(
+    root: Path, shared: bool, baseline: str | None, rust_manifest: str | None
+) -> set[str]:
+    if shared:
+        targets = {presets.MANIFEST}
+        targets.update(
+            name
+            for name in (".clang-format", ".clang-tidy", ".clangd")
+            if (root / name).exists()
+        )
+        if (root / "pyproject.toml").exists():
+            targets.add("pyproject.toml")
+    else:
+        targets = {p.relative_to(root).as_posix() for p in quality.configs(root)}
+    if baseline:
+        targets.add(baseline)
+    if rust_manifest:
+        targets.add(rust_manifest)
+    return targets
+
+
 def run(
     root: Path,
     *,
@@ -215,21 +236,7 @@ def run(
     if pins != _PINS:
         raise ValueError(f"quality version mismatch: {pins}")
     shared = root / "verified_tooling" == presets.DONOR
-    if shared:
-        targets = {presets.MANIFEST}
-        targets.update(
-            name
-            for name in (".clang-format", ".clang-tidy", ".clangd")
-            if (root / name).exists()
-        )
-        if (root / "pyproject.toml").exists():
-            targets.add("pyproject.toml")
-    else:
-        targets = {p.relative_to(root).as_posix() for p in quality.configs(root)}
-    if baseline:
-        targets.add(baseline)
-    if rust_manifest:
-        targets.add(rust_manifest)
+    targets = _quality_targets(root, shared, baseline, rust_manifest)
     snapshot = _adapter("git_inventory").snapshot_git(
         root,
         "HEAD",
