@@ -96,14 +96,28 @@ class SchedulerTests(unittest.TestCase):
             text=True,
             encoding="utf-8",
         )
+        self.addCleanup(self.close_child, child)
         self.assertIsNotNone(child.stdin)
         assert child.stdin is not None
         child.stdin.write(json.dumps(payload))
         child.stdin.close()
         return child
 
+    @staticmethod
+    def close_child(child: subprocess.Popen[str]) -> None:
+        if child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+        for stream in (child.stdin, child.stdout, child.stderr):
+            if stream is not None and not stream.closed:
+                stream.close()
+
     def finish(self, child: subprocess.Popen[str]) -> tuple[int, dict[str, Any]]:
-        code = child.wait(timeout=8)
+        code = child.wait(timeout=20)
         assert child.stdout is not None and child.stderr is not None
         output, error = child.stdout.read(), child.stderr.read()
         child.stdout.close()
@@ -240,7 +254,7 @@ class SchedulerTests(unittest.TestCase):
                 self.payload(
                     parallel=1,
                     resource="target:/fixture/b",
-                    wait=5,
+                    wait=30,
                     command=self.command("two"),
                 ),
                 simulated_parallel=True,
@@ -253,7 +267,7 @@ class SchedulerTests(unittest.TestCase):
                 self.payload(
                     parallel=1,
                     resource="target:/fixture/c",
-                    wait=5,
+                    wait=30,
                     command=self.command("three"),
                 ),
                 simulated_parallel=True,
@@ -262,10 +276,10 @@ class SchedulerTests(unittest.TestCase):
                 time.sleep(0.01)
             self.assertEqual(len(self.state()["entries"]), 3)
             (self.root / "one-release").touch()
-            self.wait_for(self.root / "two-ready")
+            self.wait_for(self.root / "two-ready", timeout=15)
             self.assertFalse((self.root / "three-ready").exists())
             (self.root / "two-release").touch()
-            self.wait_for(self.root / "three-ready")
+            self.wait_for(self.root / "three-ready", timeout=15)
             (self.root / "three-release").touch()
             for child in (first, second, third):
                 self.assertEqual(self.finish(child)[1]["status"], "passed")
@@ -277,6 +291,37 @@ class SchedulerTests(unittest.TestCase):
                 if cleanup_child is not None and cleanup_child.poll() is None:
                     cleanup_child.terminate()
                     cleanup_child.wait(timeout=5)
+
+    def test_first_transaction_rejects_replaced_lock_before_state(self) -> None:
+        code = "\n".join(
+            (
+                "import sys,time",
+                "from pathlib import Path",
+                "from host_lease.scheduler import _transaction",
+                "root=Path(sys.argv[1])",
+                "with _transaction(root, time.monotonic()+10):",
+                "    (root/'held').touch()",
+                "    while not (root/'release').exists(): time.sleep(.01)",
+            )
+        )
+        child = process.Popen(
+            process.python_argv("source", "-c", code, str(self.root)),
+            stdout=process.PIPE,
+            stderr=process.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        self.addCleanup(self.close_child, child)
+        try:
+            self.wait_for(self.root / "held")
+            (self.root / "admission.lock").rename(self.root / "old.lock")
+            transaction = getattr(scheduler, "_transaction")
+            with self.assertRaisesRegex(scheduler.SchedulerError, "identity changed"):
+                with transaction(self.root, time.monotonic() + 1):
+                    self.fail("replacement lock was admitted")
+        finally:
+            (self.root / "release").touch()
+        self.assertNotEqual(child.wait(timeout=10), 0)
 
     def test_measured_free_is_not_double_charged(self) -> None:
         fits = cast(

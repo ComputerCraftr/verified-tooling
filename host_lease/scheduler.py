@@ -262,6 +262,51 @@ def _available(root: Path) -> tuple[int, int, int, float]:
     return cpus, memory, free, load
 
 
+def _pin_admission_lock(directory: Path, identity: tuple[int, int]) -> None:
+    """Create once and then verify the private admission lock's inode pin."""
+    path = directory / "admission.identity"
+    encoded = (json.dumps(list(identity), separators=(",", ":")) + "\n").encode("ascii")
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(fd)
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_nlink != 1
+                or info.st_size > 256
+            ):
+                raise SchedulerError("unsafe admission identity")
+            current = os.read(fd, 257)
+        finally:
+            os.close(fd)
+        if current != encoded:
+            raise SchedulerError("admission lock identity changed")
+    else:
+        try:
+            info = os.fstat(fd)
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_nlink != 1
+            ):
+                raise SchedulerError("unsafe admission identity")
+            if os.write(fd, encoded) != len(encoded):
+                raise SchedulerError("short admission identity write")
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        root = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(root)
+        finally:
+            os.close(root)
+
+
 @contextmanager
 def _transaction(directory: Path, deadline: float) -> Iterator[tuple[int, int]]:
     fcntl = importlib.import_module("fcntl")
@@ -285,13 +330,15 @@ def _transaction(directory: Path, deadline: float) -> Iterator[tuple[int, int]]:
                 if remaining <= 0:
                     raise TimeoutError("admission transaction timed out")
                 time.sleep(min(0.02, remaining))
+        identity = (opened.st_dev, opened.st_ino)
+        _pin_admission_lock(directory, identity)
         visible = path.lstat()
-        if not stat.S_ISREG(visible.st_mode) or (visible.st_dev, visible.st_ino) != (
-            opened.st_dev,
-            opened.st_ino,
+        if (
+            not stat.S_ISREG(visible.st_mode)
+            or (visible.st_dev, visible.st_ino) != identity
         ):
             raise SchedulerError("admission lock identity changed")
-        yield opened.st_dev, opened.st_ino
+        yield identity
         visible = path.lstat()
         if (visible.st_dev, visible.st_ino) != (opened.st_dev, opened.st_ino):
             raise SchedulerError("admission lock identity changed")
