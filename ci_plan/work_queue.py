@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import time
 from typing import Literal
 import os
 
@@ -84,6 +85,7 @@ class Ticket:
     task: Task
     owner: str
     generation: str
+    claim_gen: int
 
 
 class Queue:
@@ -118,6 +120,12 @@ class Queue:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS work (id TEXT PRIMARY KEY, phase TEXT NOT NULL, generation TEXT, evidence TEXT)"
             )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS owners (generation TEXT PRIMARY KEY, owner TEXT NOT NULL, launched INTEGER DEFAULT 0)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS resume (id TEXT PRIMARY KEY, boot TEXT, token TEXT, deadline REAL)"
+            )
             db.execute("CREATE TABLE IF NOT EXISTS ready (plan TEXT PRIMARY KEY)")
             db.execute(
                 "CREATE TABLE IF NOT EXISTS attempts (generation TEXT PRIMARY KEY, id TEXT NOT NULL)"
@@ -150,6 +158,10 @@ class Queue:
             raise ValueError("unsafe dispatch directory")
         db = sqlite3.connect(path, timeout=5)
         try:
+            db.execute("PRAGMA busy_timeout=5000")
+            with claim.scheduler_lock.transaction(self.root, time.monotonic() + 5):
+                if db.execute("PRAGMA journal_mode=WAL").fetchone() != ("wal",):
+                    raise ValueError("WAL required")
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 yield db
@@ -196,8 +208,87 @@ class Queue:
                     "UPDATE work SET phase='running',generation=? WHERE id=?",
                     (generation, key),
                 )
-                return Ticket(task, owner, generation)
+                db.execute(
+                    "INSERT OR IGNORE INTO owners(generation,owner) VALUES (?,?)",
+                    (generation, owner),
+                )
+                number = db.execute(
+                    "SELECT COUNT(*) FROM attempts WHERE id=?", (key,)
+                ).fetchone()[0]
+                return Ticket(task, owner, generation, number)
         return None
+
+    def _check(self, db: sqlite3.Connection, ticket: Ticket) -> None:
+        key = ticket.task.key
+        row = db.execute(
+            "SELECT w.generation,o.owner,(SELECT COUNT(*) FROM attempts WHERE id=w.id) FROM work w JOIN owners o ON w.generation=o.generation WHERE w.id=?",
+            (key,),
+        ).fetchone()
+        if row != (ticket.generation, ticket.owner, ticket.claim_gen):
+            raise claim.ClaimBusy("stale owner or generation")
+
+    def heartbeat(self, ticket: Ticket, ttl: float) -> None:
+        with self._transaction() as db:
+            self._check(db, ticket)
+            claim.renew(
+                self.root, ticket.task.key, ticket.owner, ticket.generation, ttl=ttl
+            )
+
+    def launch(
+        self,
+        ticket: Ticket,
+        profile: Path,
+        command: tuple[str, ...],
+        resources: tuple[str, ...],
+        wait_seconds: int,
+    ) -> dict[str, object]:
+        """Authenticate command and executor in the caller. Reserve via the host scheduler once."""
+        task = ticket.task
+        request = task.request(wait_seconds=wait_seconds, resources=resources)
+        self.heartbeat(ticket, min(wait_seconds + task.timeout + 30, 86400))
+        with self._transaction() as db:
+            self._check(db, ticket)
+            if not db.execute(
+                "UPDATE owners SET launched=1 WHERE generation=? AND launched=0",
+                (ticket.generation,),
+            ).rowcount:
+                raise claim.ClaimBusy("already launched")
+        job = dict(
+            schema="verified-tooling-profile-job-v1",
+            profile=str(profile),
+            source=task.key,
+            scope=task.job,
+            toolchain=task.lane.manifest_sha256,
+            features=list(task.lane.identity.features),
+            request=request,
+            command=list(command),
+            retire_scratch=True,
+        )
+        with self._transaction() as db:
+            resume = db.execute(
+                "SELECT boot,token,deadline FROM resume WHERE id=?", (task.key,)
+            ).fetchone()
+            if (
+                resume
+                and resume[0] == claim.requeue.boot_identity()
+                and time.monotonic() < resume[2]
+            ):
+                job["resume_token"] = resume[1]
+        result: dict[str, object] = claim.scheduler.run_request(job, stdout=2)
+        if result.get("status") == "requeue":
+            with self._transaction() as db:
+                self._check(db, ticket)
+                db.execute(
+                    "INSERT OR REPLACE INTO resume VALUES (?,?,?,?)",
+                    (
+                        task.key,
+                        claim.requeue.boot_identity(),
+                        result["resume_token"],
+                        result["expires_monotonic"],
+                    ),
+                )
+            self._record(ticket, "waiting", None, admission_timeout=True)
+        return result
 
     def defer(self, ticket: Ticket) -> None:
         """Admission deadline elapsed before launch. Keep original plan order."""
@@ -240,11 +331,13 @@ class Queue:
         ticket: Ticket,
         phase: Literal["waiting", "qualified", "failed"],
         digest: str | None,
+        admission_timeout: bool = False,
     ) -> None:
         key = ticket.task.key
         if key not in self.tasks:
             raise ValueError("unknown task")
         with self._transaction() as db:
+            self._check(db, ticket)
             current, gen, old = db.execute(
                 "SELECT phase,generation,evidence FROM work WHERE id=?", (key,)
             ).fetchone()
@@ -254,6 +347,16 @@ class Queue:
                 return
             if current != "running":
                 raise ValueError("conflicting terminal receipt")
+            if (
+                phase == "waiting"
+                and not admission_timeout
+                and db.execute(
+                    "SELECT launched FROM owners WHERE generation=?", (gen,)
+                ).fetchone()[0]
+            ):
+                raise claim.ClaimBusy("scheduler launch already committed")
+            if phase != "waiting":
+                db.execute("DELETE FROM resume WHERE id=?", (key,))
             claim.release(self.root, key, ticket.owner, ticket.generation)
             db.execute(
                 "UPDATE work SET phase=?,evidence=? WHERE id=?", (phase, digest, key)

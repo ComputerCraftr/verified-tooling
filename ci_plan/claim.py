@@ -29,6 +29,7 @@ def _module(name: str) -> Any:
 requeue: Any = _module("host_lease.requeue")
 runtime: Any = _module("host_lease.runtime")
 platforms: Any = _module("host_lease.platforms")
+scheduler: Any = _module("host_lease.scheduler")
 scheduler_lock: Any = _module("host_lease.scheduler_lock")
 scheduler_storage: Any = _module("host_lease.scheduler_storage")
 process: Any = _module("process.python_process")
@@ -204,8 +205,14 @@ def acquire(
         return record
 
 
-def release(
-    directory: Path, item: str, owner: str, generation: str, *, wait: float = 5.0
+def _finish(
+    directory: Path,
+    item: str,
+    owner: str,
+    generation: str,
+    *,
+    wait: float,
+    renewal: float | None,
 ) -> None:
     """Release only the exact current process and generation; stale releases fail."""
     _name(item)
@@ -230,6 +237,8 @@ def release(
         records = _load(path)
         record = records.get(item)
         if record is None:
+            if renewal is not None:
+                raise ClaimBusy("no live claim")
             return
         if any(
             record[k] != v
@@ -243,5 +252,25 @@ def release(
             )
         ):
             raise ClaimBusy("claim owner or generation does not match")
-        del records[item]
+        if renewal is None:
+            del records[item]
+        else:
+            record["expires_ns"] = max(
+                record["expires_ns"],
+                time.time_ns() + max(1, int(renewal * 1_000_000_000)),
+            )
         scheduler_storage.atomic(path, cast(dict[str, object], records))
+
+
+def release(
+    directory: Path, item: str, owner: str, generation: str, *, wait: float = 5.0
+) -> None:
+    _finish(directory, item, owner, generation, wait=wait, renewal=None)
+
+
+def renew(
+    directory: Path, item: str, owner: str, generation: str, *, ttl: float
+) -> None:
+    if isinstance(ttl, bool) or not math.isfinite(ttl) or not 0 < ttl <= 86400:
+        raise ValueError("invalid heartbeat TTL")
+    _finish(directory, item, owner, generation, wait=5.0, renewal=ttl)

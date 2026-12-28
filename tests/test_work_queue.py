@@ -12,7 +12,7 @@ from ci_plan import claim
 from ci_plan.acceptance import TargetReceipt
 from ci_plan.landing import Execution, Lane
 from ci_plan.plan import Identity
-from ci_plan.work_queue import Queue, Task
+from ci_plan.work_queue import Queue, Task, Ticket
 
 MAC = frozenset({("macos", "arm64")})
 
@@ -138,3 +138,51 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(request["timeout_seconds"], 30)
         self.assertEqual(request["memory_bytes"], 1024)
         q.defer(old)
+
+    def test_process_recovery_fences_every_old_transition(self) -> None:
+        from concurrent.futures import ProcessPoolExecutor
+        import multiprocessing
+
+        with ProcessPoolExecutor(
+            max_workers=2, mp_context=multiprocessing.get_context("spawn")
+        ) as pool:
+            workers = [
+                pool.submit(_compete, self.root, self.first, g * 32) for g in ("a", "b")
+            ]
+            wins = [
+                result for work in workers if (result := work.result(20)) is not None
+            ]
+        self.assertEqual(len(wins), 1)
+        old = wins[0]
+        q = Queue(self.root, (self.first,))
+        new = q.take(
+            "next",
+            "c" * 32,
+            capabilities=MAC,
+            ttl=10,
+            retired=frozenset({old.generation}),
+        )
+        assert new
+        self.assertEqual(new.claim_gen, old.claim_gen + 1)
+        q.heartbeat(new, 20)
+        self.assertEqual(q.take("next", "c" * 32, capabilities=MAC, ttl=10), new)
+        for ticket in (
+            old,
+            replace(new, owner="other"),
+            replace(new, claim_gen=old.claim_gen),
+        ):
+            with self.assertRaises(claim.ClaimBusy):
+                q.heartbeat(ticket, 2)
+            with self.assertRaises(claim.ClaimBusy):
+                q.defer(ticket)
+            with self.assertRaises(claim.ClaimBusy):
+                q.ingest(
+                    ticket,
+                    f"{self.first.key}/{ticket.generation}".encode(),
+                    authenticate=self.decode,
+                )
+        q.defer(new)
+
+
+def _compete(root: Path, task: Task, gen: str) -> Ticket | None:
+    return Queue(root, (task,)).take("worker", gen, capabilities=MAC, ttl=0.00001)
