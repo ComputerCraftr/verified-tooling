@@ -13,7 +13,7 @@ from typing import TypedDict, cast
 from process import python_process as process
 from proof_import.projections import (
     Requirement,
-    byte_term,
+    typed_term,
     digest,
     stage,
     verify_receipt,
@@ -24,7 +24,7 @@ from source_ast.shared_provenance import Provenance, build_provenance
 
 RUST = b"fn sample() -> u8 { 3 }\n"
 CPP = b"int sample() { return 3; }\n"
-TEMPLATE = b'theory Native_Rust_Import imports Main begin\n{{PROJECTIONS}}\nlemma imported_bytes: "imp_sample = [102, 110, 32, 115, 97, 109, 112, 108, 101, 40, 41, 32, 45, 62, 32, 117, 56, 32, 123, 32, 51, 32, 125]"\n  by (simp add: imp_sample_def)\nend\n'
+TEMPLATE = b'theory Native_Rust_Import imports Main begin\n{{PROJECTIONS}}\nlemma imported_bytes: "imp_sample = [102, 110, 32, 115, 97, 109, 112, 108, 101, 40, 41, 32, 45, 62, 32, 117, 56, 32, 123, 32, 51, 32, 125]"\n  by (simp add: imp_sample_def)\nlemma imported_kind: "imp_sample_kind = [82, 117, 115, 116, 67, 97, 108, 108, 97, 98, 108, 101]"\n  by (simp add: imp_sample_kind_def)\nend\n'
 
 
 class Options(TypedDict):
@@ -51,7 +51,7 @@ def expected(
         kind,
         role,
         digest(content),
-        digest(byte_term("imp_sample", content)),
+        digest(typed_term("imp_sample", content, node.kind)),
     )
     return dict(
         expected_source_path=provenance.source_path,
@@ -156,7 +156,7 @@ class ImportTests(unittest.TestCase):
         values = ", ".join(str(value) for value in CPP.rstrip(b"\n"))
         template = (
             b"theory Native_Clang_Import imports Main begin\n{{PROJECTIONS}}\n"
-            + f'lemma imported_cpp_bytes: "imp_sample = [{values}]"\n  by (simp add: imp_sample_def)\nend\n'.encode()
+            + f'lemma imported_cpp_bytes: "imp_sample = [{values}]"\n  by (simp add: imp_sample_def)\nlemma imported_cpp_kind: "imp_sample_kind = [70, 117, 110, 99, 116, 105, 111, 110, 68, 101, 99, 108]"\n  by (simp add: imp_sample_kind_def)\nend\n'.encode()
         )
         node = next(node for node in nodes if node.kind == "FunctionDecl")
         opts = expected(prov, CPP, template, "FunctionDecl", node.role)

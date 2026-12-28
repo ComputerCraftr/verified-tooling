@@ -11,7 +11,7 @@ integer-literal occurrences. No semantics are inferred from a node kind.
 `projections.stage` requires independently pinned source path/digest, adapter and
 version, a template digest, an exact set of named node requirements and exact
 source-slice and generated-term digests. It emits only deterministic Isabelle
-`nat list` byte declarations, plus a canonical coverage receipt binding the
+`nat list` byte declarations for both the source slice and AST kind, plus a canonical coverage receipt binding the
 source, provenance, template, theory and each occurrence. Unrecognized adapters,
 facts, omitted or extra selections, and changed bytes fail closed. Consumers must
 pin their requirements and template outside the imported output, and must use an

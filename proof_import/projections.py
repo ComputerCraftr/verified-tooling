@@ -69,6 +69,13 @@ def byte_term(name: str, content: bytes) -> bytes:
     )
 
 
+def typed_term(name: str, content: bytes, kind: str) -> bytes:
+    """Expose both exact source bytes and the checked AST kind to Isabelle."""
+    if not kind.isascii() or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", kind):
+        raise ValueError("invalid AST kind")
+    return byte_term(name, content) + byte_term(name + "_kind", kind.encode("ascii"))
+
+
 def stage(
     source: bytes,
     provenance: Provenance,
@@ -127,6 +134,8 @@ def stage(
         requirement.kind not in supported for requirement in requirements
     ):
         raise ValueError("unsupported adapter or AST fact")
+    if set(names) & {name + "_kind" for name in names}:
+        raise ValueError("projection identifier collision")
     nodes = {node.path: node for node in provenance.nodes}
     if len({requirement.path for requirement in requirements}) != len(requirements):
         raise ValueError("multiple projections select one AST occurrence")
@@ -140,7 +149,7 @@ def stage(
         ):
             raise ValueError("unknown or changed AST occurrence")
         content = source[node.start : node.end]
-        declaration = byte_term(requirement.name, content)
+        declaration = typed_term(requirement.name, content, node.kind)
         if (
             digest(content) != requirement.source_sha256
             or digest(declaration) != requirement.term_sha256
