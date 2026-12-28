@@ -63,6 +63,9 @@ class QualityTest(unittest.TestCase):
     def test_same_paths_for_each_tool_and_stop_on_failure(self) -> None:
         files = ["nested/a.py", "nested/b b.py"]
         with patch.object(quality.process, "run") as launch:
+            launch.return_value.stdout = (
+                '{"summary":{"filesAnalyzed":2,"errorCount":0}}'
+            )
             quality.check(self.root, files)
             self.assertEqual(launch.call_count, 4)
             for call in launch.call_args_list:
@@ -70,6 +73,11 @@ class QualityTest(unittest.TestCase):
                     call.args[0][-2:], [str(self.root / name) for name in files]
                 )
                 self.assertTrue(call.kwargs["check"])
+            launch.return_value.stdout = (
+                '{"summary":{"filesAnalyzed":0,"errorCount":0}}'
+            )
+            with self.assertRaisesRegex(ValueError, "coverage mismatch"):
+                quality.check(self.root, files)
             launch.reset_mock()
             launch.side_effect = process.CalledProcessError(1, "ruff")
             with self.assertRaises(process.CalledProcessError):
@@ -79,11 +87,11 @@ class QualityTest(unittest.TestCase):
     def test_real_quality_cli(self) -> None:
         for text, diagnostic in (
             ("answer: int = 42\n", None),
-            ("answer=42\n", "Would reformat"),
+            ("answer=42\n", "unformatted:"),
             ("import os\n", "F401"),
             ("def identity(x):\n    return x\n", "no-untyped-def"),
             (
-                "def first(xs: list[int]) -> int:\n    return xs[0]\n\n\nvalues = []  # type: ignore[var-annotated]\nfirst(values)\n",
+                "def count(items: object) -> int:\n    if isinstance(items, list):\n        return len(items)\n    return 0\n",
                 "reportUnknown",
             ),
         ):

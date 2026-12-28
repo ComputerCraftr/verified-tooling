@@ -12,6 +12,8 @@ import importlib
 from importlib.metadata import version
 import json
 from pathlib import Path
+import subprocess
+import tempfile
 import tomllib
 from typing import Any
 
@@ -199,7 +201,6 @@ def check(root: Path, files: list[str]) -> None:
         ("ruff", ["format", "--check", "--config", str(ruff.resolve())]),
         ("ruff", ["check", "--config", str(ruff.resolve())]),
         ("mypy", ["--config-file", str(mypy.resolve())]),
-        ("pyright", ["--project", str(pyright.resolve())]),
     ):
         print(
             f"Checking {len(files)} sources with {module} {version(module)}", flush=True
@@ -208,6 +209,87 @@ def check(root: Path, files: list[str]) -> None:
             process.python_argv("source", "-m", module, *args, *paths),
             cwd=root,
             check=True,
+        )
+
+    check_pyright(root, pyright, files)
+
+
+def check_pyright(root: Path, config: Path, files: list[str]) -> None:
+    """Pyright 1.1.414 skips hidden descendants even with explicit argv."""
+    groups: dict[Path, list[str]] = {}
+    for name in files:
+        path = root / name
+        if (
+            Path(name).is_absolute()
+            or ".." in Path(name).parts
+            or path.parent.resolve() != root.resolve() / Path(name).parent
+        ):
+            raise ValueError("invalid Python source path")
+        base = root
+        for part in Path(name).parents:
+            if part.name.startswith("."):
+                base = root / part
+                break
+        groups.setdefault(base, []).append(str(path.absolute()))
+    for base, paths in groups.items():
+        if base == root:
+            _pyright(root, config, paths)
+            continue
+        # Keep original paths, package roots, configured interpreter and strictness.
+        settings = (
+            json.loads(config.read_bytes())
+            if config.suffix == ".json"
+            else tomllib.loads(config.read_text("utf-8"))["tool"]["pyright"]
+        )
+        extra = [
+            str((root / item).resolve()) for item in settings.get("extraPaths", [])
+        ]
+        with tempfile.NamedTemporaryFile(
+            dir=base, suffix=".json", delete=False
+        ) as handle:
+            temporary = Path(handle.name)
+        try:
+            temporary.write_text(
+                json.dumps(
+                    {
+                        "extends": str(config.resolve()),
+                        "extraPaths": [str(root.resolve()), *extra],
+                    }
+                ),
+                encoding="utf8",
+            )
+            _pyright(root, temporary, paths)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def _pyright(root: Path, config: Path, paths: list[str]) -> None:
+    print(
+        f"Checking {len(paths)} sources with pyright {version('pyright')}", flush=True
+    )
+    try:
+        result = process.run(
+            process.python_argv(
+                "source",
+                "-m",
+                "pyright",
+                "--outputjson",
+                "--project",
+                str(config.resolve()),
+                *paths,
+            ),
+            cwd=root,
+            check=True,
+            stdout=process.PIPE,
+            text=True,
+        )
+    except subprocess.CalledProcessError as error:
+        print(error.stdout, flush=True)
+        raise
+    summary = json.loads(result.stdout)["summary"]
+    if summary["filesAnalyzed"] != len(paths) or summary["errorCount"] != 0:
+        raise ValueError(
+            f"Pyright coverage mismatch for {len(paths)} sources: {summary}"
         )
 
 
