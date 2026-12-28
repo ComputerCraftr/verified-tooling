@@ -92,17 +92,21 @@ def run_controls(
     """Compile controls in distinct targets with bounded inherited environment."""
     controls = list(CONTROLS)
     if mode == "adapter":
-        controls.append(
-            (
-                "cognitive",
-                "pub fn value(mut x: u32) -> u32 { "
-                + " ".join(
-                    f"if x == {i} {{ x = x.wrapping_add(1); }}" for i in range(26)
+        # Clippy counts the entry plus each branch. Separate adjacent
+        # branches by lines so possible_missing_else remains independent.
+        for count, lint in ((24, None), (25, "clippy::cognitive_complexity")):
+            controls.append(
+                (
+                    f"cognitive-{count + 1}",
+                    "pub fn value(mut x: u32) -> u32 {\n"
+                    + "\n".join(
+                        f"if x == {i} {{ x = x.wrapping_add(1); }}"
+                        for i in range(count)
+                    )
+                    + "\nx }\n",
+                    lint,
                 )
-                + "x }\n",
-                "clippy::cognitive_complexity",
             )
-        )
     with tempfile.TemporaryDirectory(
         prefix="rust-quality-controls-", dir=parent
     ) as tmp:
