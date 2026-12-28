@@ -50,10 +50,42 @@ class WorkspaceTests(unittest.TestCase):
                 patch.dict("os.environ", {"CARGO_TARGET_DIR": str(root / "target")}),
                 redirect_stdout(io.StringIO()),
             ):
-                self.assertEqual(run_workspace(command, timeout=60), 3)
+                self.assertEqual(
+                    run_workspace(command, timeout=60, compile_timeout=60), 3
+                )
                 a.write_text("")
                 with self.assertRaisesRegex(ValueError, "no passing test"):
                     run_workspace(command, timeout=60)
+
+    def test_cold_build_has_separate_budget_and_never_counts_as_tests(self) -> None:
+        command = [
+            "cargo",
+            "test",
+            "--workspace",
+            "--release",
+            "--locked",
+            "--all-features",
+            "--",
+            "--nocapture",
+        ]
+        with patch("ci_plan.workspace._capture", return_value=("", 0)) as capture:
+            with self.assertRaisesRegex(ValueError, "missing or duplicate"):
+                run_workspace(command, compile_timeout=1800)
+            self.assertEqual(
+                capture.call_args_list[0].args, ([*command[:-2], "--no-run"], 1800)
+            )
+            self.assertEqual([c.args[1] for c in capture.call_args_list[1:]], [900] * 3)
+        with patch("ci_plan.workspace._capture", return_value=("", 101)) as capture:
+            with self.assertRaisesRegex(ValueError, "compilation failed"):
+                run_workspace(command, compile_timeout=1800)
+            capture.assert_called_once()
+        for unsupported in (
+            ["cargo", "miri", "test", "--workspace"],
+            ["cargo", "test", "--workspace", "--doc"],
+            ["cargo", "test", "--no-run"],
+        ):
+            with self.assertRaises(ValueError):
+                run_workspace(unsupported, compile_timeout=1800)
 
     def test_rustdoc_merged_footer_is_terminal_and_doc_only(self) -> None:
         header = "   Doc-tests a_simple_life\n"

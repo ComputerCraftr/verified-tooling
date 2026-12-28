@@ -14,6 +14,7 @@ import importlib
 import os
 import re
 import tempfile
+import time
 
 from .libtest import libtest_inventory
 
@@ -222,13 +223,45 @@ def _capture(command: list[str], timeout: int) -> tuple[str, int]:
         raise
 
 
-def run_workspace(command: list[str], *, timeout: int = 900) -> int:
-    """Run unmodified Cargo selection with nocapture removed and validate it."""
+def _phase(name: str, command: list[str], timeout: int) -> tuple[str, int]:
+    started = time.monotonic()
+    print(f"Cargo {name} started (limit {timeout}s)", flush=True)
+    try:
+        return _capture(command, timeout)
+    finally:
+        print(f"Cargo {name} elapsed {time.monotonic() - started:.3f}s", flush=True)
+
+
+def _compile_workspace(cargo: list[str], timeout: int) -> None:
+    if (
+        cargo[:2] != ["cargo", "test"]
+        or "--workspace" not in cargo
+        or "--doc" in cargo
+        or type(timeout) is not int
+        or timeout <= 0
+    ):
+        raise ValueError("invalid workspace compilation request")
+    log, status = _phase("test compilation", [*cargo, "--no-run"], timeout)
+    if status:
+        _diagnostic(log)
+        raise ValueError(f"Cargo test compilation failed: {status}")
+
+
+def run_workspace(
+    command: list[str], *, timeout: int = 900, compile_timeout: int | None = None
+) -> int:
+    """Optionally compile first. Only executed and verified tests count."""
     cargo, arguments = _command(command)
+    if compile_timeout is not None:
+        _compile_workspace(cargo, compile_timeout)
     outputs: list[str] = []
     codes: list[int] = []
-    for extra in (["--list"], ["--ignored", "--list"], []):
-        text, code = _capture([*cargo, "--", *arguments, *extra], timeout)
+    for name, extra in (
+        ("listing", ["--list"]),
+        ("ignored listing", ["--ignored", "--list"]),
+        ("execution", []),
+    ):
+        text, code = _phase(name, [*cargo, "--", *arguments, *extra], timeout)
         outputs.append(text)
         codes.append(code)
         if code != 0:
