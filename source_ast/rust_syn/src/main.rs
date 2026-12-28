@@ -4,6 +4,7 @@ mod alpha;
 mod batch;
 mod calls;
 mod effects;
+mod literals;
 
 use proc_macro2::{LineColumn, Span};
 use quote::ToTokens;

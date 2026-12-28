@@ -17,6 +17,7 @@ const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
 enum Mode {
     Callables,
     Effects,
+    RawLiterals,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +94,20 @@ fn render(data: &[u8], limit: usize) -> Result<Vec<u8>, String> {
         if index != 0 {
             output.write_all(b",").map_err(|error| error.to_string())?;
         }
+        if matches!(request.mode, Mode::RawLiterals) {
+            let report = crate::literals::analyze(&request.source, &request.path)?;
+            serde_json::to_writer(
+                &mut output,
+                &Output {
+                    path: &request.path,
+                    scope: &request.scope,
+                    mode: request.mode,
+                    report,
+                },
+            )
+            .map_err(|error| error.to_string())?;
+            continue;
+        }
         let report = crate::analyze(&request.source, &request.path, &request.scope)?;
         match request.mode {
             Mode::Callables => serde_json::to_writer(
@@ -104,6 +119,7 @@ fn render(data: &[u8], limit: usize) -> Result<Vec<u8>, String> {
                     report,
                 },
             ),
+            Mode::RawLiterals => return Err("invalid mode dispatch".into()),
             Mode::Effects => {
                 let effects = crate::effects::analyze(&request.source, report)?;
                 serde_json::to_writer(
