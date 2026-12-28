@@ -7,13 +7,31 @@ The standalone binary reads up to 8 MiB of UTF-8 Rust source on stdin:
 verified-tooling-rust-clone src/example.rs component-name < src/example.rs
 ```
 
+The optional `--effects` prefix emits `rust-effects-v1`, embedding the callable
+report and source-bound effect observations. `source_ast.rust_effects` validates
+the schema, callable references and exact UTF-8 spans. Import declarations retain
+their lexical target, binding, module, callable and absolute-path spelling; they
+are not resolved. Known fully qualified lock, allocator and drop spellings are
+only *potential* effects: `std` and `core` can be shadowed and execution is not
+established. Other calls and methods, including a receiver's `.lock()`, remain
+unknown with their source spelling and receiver. Macros, unmapped nested
+callables and block exits are explicit unknowns. Scope exits do not establish
+guard ownership, actual `Drop`, release order, control flow, or lock liveness.
+An enclosing simple `let` name, lexical scope-end offset and explicit drop
+argument are recorded where syntactically present, without asserting that the
+binding owns the call's result or that the scope exit executes.
+The embedded callable report's unsupported and unresolved counts remain
+essential; an empty fact list is never a safety or completeness claim.
+
 It emits one `typed-callables-v1` JSON object. Each callable has the fields of
 `source_ast.clone_policy.CallableRecord`; `source_ast.rust_syn_report.parse_report`
 validates the report against the exact source bytes and returns typed records. The report includes the SHA-256 and byte length of
 the exact source, byte spans, an unsupported-item count and unresolved-call
-count. Version 4 resolves only unambiguous calls between unconditional free
+count. Versions 4 and 5 resolve only unambiguous calls between unconditional free
 functions in the same inline module and file, with no conflicting binding or
-opaque syntax. All other calls are reported as unresolved. The shared
+opaque syntax. Version 5 also resolves explicit generic arguments on those same
+free-function paths; it does not resolve the type arguments themselves. All
+other calls are reported as unresolved. The shared
 `local_call_cycles` function finds cycles in these closed internal edges and
 returns the separate uncertainty counts; absence of a cycle is not a proof of
 absence of recursion. Unresolved expression paths and unknown attribute

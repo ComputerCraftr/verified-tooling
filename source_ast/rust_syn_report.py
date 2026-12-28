@@ -190,7 +190,7 @@ class RustCallCycles:
 
 
 def local_call_cycles(report: RustSynReport) -> RustCallCycles:
-    """Apply the shared SCC to a closed v4 report; do not infer absent calls.
+    """Apply the shared SCC to a closed v4 or v5 report; do not infer absent calls.
 
     Only the pinned producer's resolved edges are considered. The adapter and
     report validation do not prove Rust name resolution or macro expansion.
@@ -198,10 +198,11 @@ def local_call_cycles(report: RustSynReport) -> RustCallCycles:
     """
     from .clone_policy import call_components
 
-    if not report.callables or any(
-        record.adapter_version != "4" for record in report.callables
-    ):
-        raise ValueError("expected a nonempty version 4 Rust callable report")
+    versions = {record.adapter_version for record in report.callables}
+    if versions not in ({"4"}, {"5"}):
+        raise ValueError(
+            "expected a nonempty uniform version 4 or 5 Rust callable report"
+        )
     own = {record.identity: record.resolved_calls for record in report.callables}
     if len(own) != len(report.callables) or any(
         target not in own for targets in own.values() for target in targets

@@ -2,6 +2,7 @@
 //! Conservative syn callable extraction; not semantic equivalence or resolution.
 mod alpha;
 mod calls;
+mod effects;
 
 use proc_macro2::{LineColumn, Span};
 use quote::ToTokens;
@@ -241,7 +242,7 @@ impl Collector<'_> {
             identity: format!("{}::{name}@{start}", self.path),
             language: "rust",
             adapter: "syn",
-            adapter_version: "4",
+            adapter_version: "5",
             source_path: self.path.into(),
             qualified_name: name,
             start_byte: start,
@@ -414,9 +415,10 @@ fn analyze(source: &str, path: &str, scope: &str) -> Result<Report, String> {
 fn main() {
     let result = (|| -> Result<(), String> {
         let args: Vec<String> = std::env::args().skip(1).collect();
-        if args.len() != 2 {
+        if args.len() != 2 && !(args.len() == 3 && args[0] == "--effects") {
             return Err(
-                "usage: verified-tooling-rust-clone RELATIVE_PATH SCOPE < source.rs".into(),
+                "usage: verified-tooling-rust-clone [--effects] RELATIVE_PATH SCOPE < source.rs"
+                    .into(),
             );
         }
         let mut source = String::new();
@@ -428,11 +430,16 @@ fn main() {
         if source.len() as u64 > INPUT_LIMIT {
             return Err("Rust source exceeds 8 MiB limit".into());
         }
-        let report = analyze(&source, &args[0], &args[1])?;
-        println!(
-            "{}",
-            serde_json::to_string(&report).map_err(|error| error.to_string())?
-        );
+        let effect_mode = args.len() == 3;
+        let shift = usize::from(effect_mode);
+        let report = analyze(&source, &args[shift], &args[shift + 1])?;
+        let json = if effect_mode {
+            serde_json::to_string(&effects::analyze(&source, report)?)
+        } else {
+            serde_json::to_string(&report)
+        }
+        .map_err(|error| error.to_string())?;
+        println!("{json}");
         Ok(())
     })();
     if let Err(error) = result {
@@ -457,6 +464,39 @@ mod tests {
         assert_eq!(records[1].resolved_calls, vec![records[2].identity.clone()]);
         assert_eq!(records[2].resolved_calls, vec![records[1].identity.clone()]);
         assert!(records[3].resolved_calls.is_empty());
+        assert_eq!(report.unresolved_calls, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn generic_local_calls_resolve_without_guessing_other_paths() -> Result<(), String> {
+        let source = "fn a<T>(n:u8){if n>0{b::<T>(n-1)}} fn b<T>(n:u8){if n>0{self::a::<T>(n-1)}} fn other<T>(){ external::a::<T>(); }";
+        let report = analyze(source, "src/generic.rs", "engine")?;
+        assert_eq!(
+            report.callables[0].resolved_calls,
+            vec![report.callables[1].identity.clone()]
+        );
+        assert_eq!(
+            report.callables[1].resolved_calls,
+            vec![report.callables[0].identity.clone()]
+        );
+        assert!(report.callables[2].resolved_calls.is_empty());
+        assert_eq!(report.unresolved_calls, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn generic_const_argument_calls_are_not_lost() -> Result<(), String> {
+        let source =
+            "const fn n()->usize{1} fn target<const N:usize>(){} fn caller(){target::<{n()}>()}";
+        let report = analyze(source, "src/const.rs", "engine")?;
+        assert_eq!(
+            report.callables[2].resolved_calls,
+            vec![
+                report.callables[1].identity.clone(),
+                report.callables[0].identity.clone()
+            ]
+        );
         assert_eq!(report.unresolved_calls, 0);
         Ok(())
     }

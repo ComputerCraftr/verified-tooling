@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from pathlib import Path
 from process import python_process as subprocess
@@ -11,6 +12,7 @@ import tempfile
 import unittest
 
 from source_ast.clone_policy import group_candidates
+from source_ast.rust_effects import parse_effect_report
 from source_ast.rust_syn_report import local_call_cycles, parse_report
 
 
@@ -95,10 +97,62 @@ class RustSynAdapterTests(unittest.TestCase):
         report = parse_report(result.stdout, b"mod external;")
         self.assertEqual(report.unsupported_items, 1)
 
+    def test_effect_observations_bind_source_and_preserve_unknowns(self) -> None:
+        source = (
+            b"use std::sync::Mutex as M; fn f(m:&M<()>, p:*mut u8, l:std::alloc::Layout){"
+            b"let _guard=m.lock(); unsafe {std::alloc::realloc(p,l,8); } "
+            b"std::mem::drop(m); custom::realloc(); }"
+        )
+        result = subprocess.run(
+            [str(self.binary()), "--effects", "src/effects.rs", "engine"],
+            input=source,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        report = parse_effect_report(result.stdout, source)
+        self.assertTrue(
+            any(
+                f.kind == "reallocate" and f.certainty == "potential"
+                for f in report.facts
+            )
+        )
+        self.assertTrue(
+            any(
+                f.kind == "unknown-method"
+                and f.method == "lock"
+                and f.receiver == "m"
+                and f.enclosing_binding == "_guard"
+                and f.lexical_scope_end is not None
+                for f in report.facts
+            )
+        )
+        self.assertTrue(
+            any(
+                f.kind == "explicit-drop" and f.drop_argument == "m"
+                for f in report.facts
+            )
+        )
+        self.assertTrue(
+            any(
+                f.kind == "unknown-call" and f.qualified_path == "custom::realloc"
+                for f in report.facts
+            )
+        )
+        self.assertEqual(report.aliases[0].binding, "M")
+        with self.assertRaises(ValueError):
+            parse_effect_report(result.stdout, source + b" ")
+        altered = json.loads(result.stdout)
+        altered["facts"][0]["certainty"] = "definite"
+        with self.assertRaises(ValueError):
+            parse_effect_report(json.dumps(altered).encode(), source)
+
     def test_real_local_cycles_and_uncertain_calls(self) -> None:
         source = (
             b"fn direct(n:u8){if n>0 {direct(n-1)}} "
             b"fn a(){b()} fn b(){a()} fn leaf(){} "
+            b"fn ga<T>(n:u8){if n>0 {gb::<T>(n-1)}} "
+            b"fn gb<T>(n:u8){if n>0 {self::ga::<T>(n-1)}} "
             b"fn dynamic(f:fn()){f()} "
             b"#[cfg(any())] fn off_a(){off_b()} "
             b"#[cfg(any())] fn off_b(){off_a()}"
@@ -136,7 +190,7 @@ class RustSynAdapterTests(unittest.TestCase):
                 frozenset(by_id[identity] for identity in group)
                 for group in cycles.cycles
             },
-            {frozenset({"direct"}), frozenset({"a", "b"})},
+            {frozenset({"direct"}), frozenset({"a", "b"}), frozenset({"ga", "gb"})},
         )
         self.assertGreaterEqual(cycles.unresolved_calls, 3)
 

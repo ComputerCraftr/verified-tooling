@@ -68,13 +68,21 @@ impl<'ast> Visit<'ast> for Scanner {
             Expr::Path(path) if path.qself.is_none() && path.path.leading_colon.is_none() => {
                 let parts: Vec<_> = path.path.segments.iter().collect();
                 match parts.as_slice() {
-                    [name] if matches!(name.arguments, syn::PathArguments::None) => {
+                    [name]
+                        if matches!(
+                            name.arguments,
+                            syn::PathArguments::None | syn::PathArguments::AngleBracketed(_)
+                        ) =>
+                    {
                         Some((name.ident.to_string(), false))
                     }
                     [prefix, name]
                         if prefix.ident == "self"
                             && matches!(prefix.arguments, syn::PathArguments::None)
-                            && matches!(name.arguments, syn::PathArguments::None) =>
+                            && matches!(
+                                name.arguments,
+                                syn::PathArguments::None | syn::PathArguments::AngleBracketed(_)
+                            ) =>
                     {
                         Some((name.ident.to_string(), true))
                     }
