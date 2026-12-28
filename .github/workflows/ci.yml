@@ -36,6 +36,7 @@ jobs:
         run: cargo +1.101.0 build --locked
       - run: python -B -m process.process_checks --full
         env:
+          VERIFIED_CLANG_FORMAT: ${{ env.pythonLocation }}/bin/clang-format
           VERIFIED_CLANG: /usr/bin/clang++-18
           VERIFIED_CLANG_TIDY: /usr/bin/clang-tidy-18
           VERIFIED_TOOLING_RUST_CLONE_BIN: ${{ github.workspace }}/source_ast/rust_syn/target/debug/verified-tooling-rust-clone

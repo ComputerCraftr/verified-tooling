@@ -42,7 +42,15 @@ def main() -> None:
     )
     if full:
         suite.addTests(build_policy_suite(tests.parent))
-        modules.extend(["test_elf", "test_pe", "test_policy", "test_proof_import"])
+        modules.extend(
+            [
+                "test_elf",
+                "test_pe",
+                "test_policy",
+                "test_proof_import",
+                "test_clang_format_snapshot",
+            ]
+        )
     if os.name == "posix":
         suite.addTests(
             unittest.TestLoader().discover(str(tests.parent / "clients/tests"))
