@@ -231,3 +231,15 @@ retained as evidence, not treated as proved semantics. Language adapters own
 field extraction, wildcard coverage and the definition and completeness of
 cognitive scores. A declared capability is an adapter assertion, not a generic
 proof that the parser resolved dynamic behavior.
+
+Run `python -B -m source_ast.python_structure --repo . --revision HEAD` to
+audit committed Python sources. Use one `--exclude-gitlink PATH` per pinned
+dependency. The command emits JSON for the exact commit and fails on structural
+findings, resolved cycles or duplicate implementations. It reads each Python
+blob from the shared batch and passes one parse to all three analyses.
+
+The Python score counts nested decisions, else branches and short-circuit runs.
+Nested functions are scored separately. It counts explicit annotated class
+declarations as fields. Inherited and dynamically installed attributes fall
+outside that count. See the [adapter](source_ast/python_structure.py) for the
+specific syntax covered and [boundary tests](tests/test_python_structure.py).

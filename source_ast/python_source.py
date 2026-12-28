@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Iterator
 from dataclasses import dataclass
 import io
 import sys
@@ -21,6 +22,17 @@ class _Entry:
     start: int | None
     end: int | None
     children: list[_Entry]
+
+
+def child_roles(node: ast.AST) -> Iterator[tuple[str, ast.AST]]:
+    """Native occurrence roles shared by provenance and structural adapters."""
+    for field, value in ast.iter_fields(node):
+        if isinstance(value, ast.AST):
+            yield field, value
+        elif isinstance(value, list):
+            for index, item in enumerate(cast(list[object], value)):
+                if isinstance(item, ast.AST):
+                    yield f"{field}[{index}]", item
 
 
 def parse_source(name: str, source: bytes) -> tuple[ast.Module, Provenance]:
@@ -54,16 +66,10 @@ def parse_source(name: str, source: bytes) -> tuple[ast.Module, Provenance]:
         return result
 
     def collect(node: ast.AST, path: tuple[str, ...], role: str) -> _Entry:
-        children: list[_Entry] = []
-        for field, value in ast.iter_fields(node):
-            if isinstance(value, ast.AST):
-                child_role = field
-                children.append(collect(value, (*path, child_role), child_role))
-            elif isinstance(value, list):
-                for index, item in enumerate(cast(list[object], value)):
-                    if isinstance(item, ast.AST):
-                        child_role = f"{field}[{index}]"
-                        children.append(collect(item, (*path, child_role), child_role))
+        children = [
+            collect(child, (*path, role_name), role_name)
+            for role_name, child in child_roles(node)
+        ]
         attributes = (
             getattr(node, "lineno", None),
             getattr(node, "col_offset", None),
