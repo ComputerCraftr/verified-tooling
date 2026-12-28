@@ -116,7 +116,9 @@ def fixture_path(owner: str, requested: str, tracked: frozenset[str]) -> str:
         or str(name) != requested
         or len(name.parts) != 2
         or name.parts[0] != "fixtures"
-        or not name.name.endswith((".c.fixture", ".rs.fixture", ".thy.fixture"))
+        or not name.name.endswith(
+            (".c.fixture", ".rs.fixture", ".thy.fixture", ".py.fixture")
+        )
         or "\\" in requested
     ):
         raise ValueError("invalid adjacent fixture path")

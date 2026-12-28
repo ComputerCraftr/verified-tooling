@@ -48,9 +48,10 @@ class RustStaticLiteralTests(unittest.TestCase):
                 "tests/fixtures/example.c.fixture",
                 "tests/fixtures/example.rs.fixture",
                 "tests/fixtures/example.thy.fixture",
+                "tests/fixtures/example.py.fixture",
             }
         )
-        for suffix in ("c", "rs", "thy"):
+        for suffix in ("c", "rs", "thy", "py"):
             self.assertEqual(
                 fixture_path(
                     "tests/a.rs", f"fixtures/example.{suffix}.fixture", tracked

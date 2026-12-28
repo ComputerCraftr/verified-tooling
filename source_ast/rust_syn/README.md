@@ -29,7 +29,7 @@ syn; comments and ordinary quoted strings are not raw literals.
 
 `source_ast.rust_static_literals` validates report identity and supplies
 explicit size thresholds and an adjacent `fixtures/*.c.fixture`, `.rs.fixture`
-or `.thy.fixture` path contract against a caller-authenticated Git inventory.
+`.thy.fixture` or `.py.fixture` path contract against a caller-authenticated Git inventory.
 The caller must authenticate the adapter executable and report, select the
 program/theory scope and thresholds, and establish semantic correctness of any
 extraction. Literal size alone does not identify a program or theorem, and a
