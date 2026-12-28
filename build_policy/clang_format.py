@@ -65,6 +65,35 @@ def format_source(path: str, data: bytes, *, clang_format: Path) -> bytes:
     return cast(bytes, result.stdout)
 
 
+def _check_index(root: Path, revision: str) -> None:
+    patterns = ["*" + suffix for suffix in sorted(SUFFIXES)]
+    env = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
+    env.update(
+        GIT_NO_REPLACE_OBJECTS="1",
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_CONFIG_GLOBAL=os.devnull,
+    )
+    index = process.run(
+        [
+            "git",
+            "--no-replace-objects",
+            "diff",
+            "--cached",
+            "--quiet",
+            revision,
+            "--",
+            *patterns,
+        ],
+        cwd=root,
+        env=env,
+        timeout=30,
+    )
+    if index.returncode != 0:
+        raise ValueError("staged C source inventory differs from pinned commit")
+
+
 def check_snapshot(
     root: Path,
     *,
@@ -101,32 +130,7 @@ def check_snapshot(
     clang_safeguards.check_format_config(root, selected)
     for item in snapshot.files:
         clang_safeguards.check_format_content(item.data)
-    patterns = ["*" + suffix for suffix in sorted(SUFFIXES)]
-    env = {
-        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
-    }
-    env.update(
-        GIT_NO_REPLACE_OBJECTS="1",
-        GIT_CONFIG_NOSYSTEM="1",
-        GIT_CONFIG_GLOBAL=os.devnull,
-    )
-    index = process.run(
-        [
-            "git",
-            "--no-replace-objects",
-            "diff",
-            "--cached",
-            "--quiet",
-            snapshot.revision,
-            "--",
-            *patterns,
-        ],
-        cwd=root,
-        env=env,
-        timeout=30,
-    )
-    if index.returncode != 0:
-        raise ValueError("staged C source inventory differs from pinned commit")
+    _check_index(root, snapshot.revision)
     aggregate = hashlib.sha256()
     paths: list[str] = []
     for item in snapshot.files:
@@ -152,23 +156,7 @@ def check_snapshot(
         path = root / item.entry.path
         if path.resolve(strict=True) != path or path.read_bytes() != item.data:
             raise ValueError("tracked C source changed during checking")
-    index_again = process.run(
-        [
-            "git",
-            "--no-replace-objects",
-            "diff",
-            "--cached",
-            "--quiet",
-            snapshot.revision,
-            "--",
-            *patterns,
-        ],
-        cwd=root,
-        env=env,
-        timeout=30,
-    )
-    if index_again.returncode != 0:
-        raise ValueError("staged C source inventory changed during checking")
+    _check_index(root, snapshot.revision)
     clang_safeguards.check_ignored(root, selected)
     clang_safeguards.check_format_config(root, selected)
     again = inventory.snapshot_git(
