@@ -269,5 +269,7 @@ def run_group(
         if changed_reaper:
             try:
                 linux_reaper.restore()
+                if linux_reaper.has_children():
+                    raise GroupUnverified("unverified child outside the retired group")
             except OSError as error:
                 raise GroupUnverified("cannot restore child subreaper state") from error

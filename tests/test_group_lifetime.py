@@ -131,3 +131,29 @@ while not Path('ready').exists(): time.sleep(.01)
             with self.assertRaises(ChildProcessError):
                 os.waitpid(int((root / "ready").read_text()), os.WNOHANG)
             self.assertEqual(linux_reaper.active(), before)
+
+    def test_detached_adoptee_blocks_cleanup_without_signalling_it(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            leader = """import subprocess,sys
+from pathlib import Path
+peer=subprocess.Popen([sys.executable,'-B','-c',sys.argv[1]],start_new_session=True)
+Path("child").write_text(str(peer.pid))
+"""
+            peer = """from pathlib import Path
+import time
+for _ in range(150):
+    if Path("release").exists(): break
+    time.sleep(.02)
+"""
+            try:
+                with self.assertRaisesRegex(process_group.GroupUnverified, "outside"):
+                    process_group.run_group(
+                        process.python_argv("source", "-c", leader, peer),
+                        cwd=root,
+                        timeout=5,
+                    )
+            finally:
+                (root / "release").touch()
+                pid = int((root / "child").read_text())
+                self.assertEqual(os.waitpid(pid, 0), (pid, 0))

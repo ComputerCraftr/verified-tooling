@@ -28,13 +28,19 @@ def active() -> bool:
     return bool(current.value)
 
 
+def has_children() -> bool:
+    return bool(
+        (Path("/proc/self/task") / str(os.getpid()) / "children").read_bytes().strip()
+    )
+
+
 def acquire() -> bool:
     """Return whether we changed the setting, never reset an inherited policy."""
     if sys.platform != "linux" or active():
         return False
     tasks = Path("/proc/self/task")
     leader = tasks / str(os.getpid())
-    if list(tasks.iterdir()) != [leader] or (leader / "children").read_bytes().strip():
+    if list(tasks.iterdir()) != [leader] or has_children():
         return False
     _control(_SET_CHILD_SUBREAPER, 1)
     return True
