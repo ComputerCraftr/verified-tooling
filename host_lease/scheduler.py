@@ -65,6 +65,7 @@ from .platforms import supported
 from .docker_lifecycle import ContainerIdentity, observe
 from .profile import expand
 from .capacity import available as _available
+from .executor import target_headroom
 from .commands import process, groups as groups
 from .resources import resources, stored_resources, resources_conflict
 from . import legacy_bridge
@@ -481,6 +482,7 @@ def _fits(
     if any(claimed[name] > _integer(limits[name]) for name in claimed):
         return False
     cpus, memory, disk, load = _available(directory)
+    disk = target_headroom(keys, disk)
     incoming = cast(dict[str, object], entry["claims"])
     if (
         memory <= 0

@@ -255,3 +255,20 @@ Nested functions are scored separately. It counts explicit annotated class
 declarations as fields. Inherited and dynamically installed attributes fall
 outside that count. See the [adapter](source_ast/python_structure.py) for the
 specific syntax covered and [boundary tests](tests/test_python_structure.py).
+
+### Executor capacity
+
+The host profile sets the shared reservation ceiling. Each admission also checks
+the requesting process. Linux uses the online CPU count, process affinity and
+the tightest visible cgroup v2 CPU quota (rounded down to whole CPU units).
+Available memory is bounded by MemAvailable and the remaining memory.max
+headroom at every visible level. A missing controller at a delegated level
+adds no new limit. Unresolved membership, hybrid/v1 hierarchies or unavailable
+measurements refuse execution. Hidden ancestor limits still need a conservative
+host profile. Launch the scheduler inside the intended execution context.
+A Docker client cannot inspect future guest constraints from its own cgroup.
+
+An unsplit disk claim must fit independently on the runtime filesystem and
+each declared target, cache or prune volume. Nonexistent outputs use the closest
+existing ancestor. This assumes mount topology remains stable after admission.
+These are scheduling estimates, not enforced per-process quotas.

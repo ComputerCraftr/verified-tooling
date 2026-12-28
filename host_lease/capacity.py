@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 from .profile import mac_headroom
+from .executor import linux_limits
 from .scheduler_lock import SchedulerError
 from .commands import process
 
@@ -25,6 +26,7 @@ def available(root: Path) -> tuple[int, int, int, float]:
             if len(matches) != 1:
                 raise ValueError("missing or ambiguous MemAvailable")
             memory = int(matches[0]) * 1024
+            cpus, memory = linux_limits(cpus, memory)
         elif sys.platform == "darwin":
             hardware = process.check_output(
                 [

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import shutil
 import socket
 import subprocess
 import sys
@@ -83,9 +84,20 @@ class SchedulerTests(unittest.TestCase):
         self.assertTrue(path.exists(), f"timed out waiting for {path.name}")
 
     def start(
-        self, payload: dict[str, object], *, simulated_parallel: bool = False
+        self,
+        payload: dict[str, object],
+        *,
+        simulated_parallel: bool = False,
+        restrict_affinity: bool = False,
     ) -> subprocess.Popen[str]:
-        if simulated_parallel:
+        if restrict_affinity:
+            code = (
+                "import os; from host_lease import scheduler; "
+                "os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:2]); "
+                "assert len(os.sched_getaffinity(0))==2; scheduler.main()"
+            )
+            argv = process.python_argv("source", "-c", code)
+        elif simulated_parallel:
             code = "import host_lease.scheduler as s; s.sys.platform='linux'; s._available=lambda _: (8, 1<<40, 1<<40, 0.0); s.main()"
             argv = process.python_argv("source", "-c", code)
         else:
@@ -131,6 +143,28 @@ class SchedulerTests(unittest.TestCase):
         paths = list(self.root.glob("host-*/state.json"))
         self.assertEqual(len(paths), 1)
         return cast(dict[str, Any], json.loads(paths[0].read_bytes()))
+
+    @unittest.skipUnless(sys.platform == "linux", "native Linux affinity")
+    def test_native_linux_restricted_executor(self) -> None:
+        for units, expected in [(3, "timeout"), (1, "passed")]:
+            payload = self.payload(wait=0.35)
+            cast(dict[str, object], payload["request"])["cpu_units"] = units
+            code, result = self.finish(self.start(payload, restrict_affinity=True))
+            self.assertEqual((code, result["status"]), (int(units == 3), expected))
+            self.assertEqual(self.state()["entries"], [])
+
+    @unittest.skipUnless(sys.platform == "linux", "native Linux output mount")
+    def test_native_linux_target_mount(self) -> None:
+        # Exercise the actual mount with a read-only capacity probe. No large allocation.
+        target = Path("/dev/shm")
+        self.assertNotEqual(target.stat().st_dev, self.root.stat().st_dev)
+        free = shutil.disk_usage(target).free
+        payload = self.payload(resource=f"target:{target}/unused", wait=0.35)
+        cast(dict[str, object], payload["limits"])["disk_bytes"] = free + (1 << 30)
+        cast(dict[str, object], payload["request"])["disk_bytes"] = free + (1 << 29)
+        code, result = self.finish(self.start(payload))
+        self.assertEqual((code, result["status"]), (1, "timeout"))
+        self.assertEqual(self.state()["entries"], [])
 
     def test_one_slot_actual_contention_timeout(self) -> None:
         first = self.start(self.payload(command=self.command("one")))

@@ -20,6 +20,7 @@ def main() -> None:
                 "test_group_lifetime",
                 "test_host_lease",
                 "test_host_scheduler",
+                "test_executor",
                 "test_host_runtime",
                 "test_host_shard",
                 "test_host_requeue",
@@ -75,6 +76,8 @@ def _require_native(
         if not any(case.startswith(name + ".") for case in executed):
             raise SystemExit(f"::error::{name} did not execute on {sys.platform}")
     platform_cases = {
+        "test_host_scheduler.SchedulerTests.test_native_linux_target_mount": "linux",
+        "test_host_scheduler.SchedulerTests.test_native_linux_restricted_executor": "linux",
         "test_host_scheduler.SchedulerTests.test_macos_rejects_multiple_slots": "darwin",
         "test_host_scheduler.SchedulerTests.test_native_linux_two_overlap_and_third_times_out": "linux",
     }
