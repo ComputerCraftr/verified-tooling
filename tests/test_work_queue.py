@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Offline dispatch and receipt boundary controls."""
+
+from dataclasses import replace
+import hashlib
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+from ci_plan import claim
+from ci_plan.acceptance import TargetReceipt
+from ci_plan.landing import Execution, Lane
+from ci_plan.plan import Identity
+from ci_plan.work_queue import Queue, Task
+
+MAC = frozenset({("macos", "arm64")})
+
+
+@unittest.skipUnless(os.name == "posix", "POSIX coordinator store")
+class Dispatch(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        identity = Identity(
+            "a" * 40,
+            "b" * 40,
+            (("tools", "c" * 40),),
+            "macos",
+            "15",
+            "arm64",
+            "native",
+            (("rust", "1.101"),),
+            "release",
+            (),
+            "bin",
+            None,
+            ".",
+            "d" * 64,
+        )
+        self.first = Task(
+            "example",
+            "cross",
+            "mac",
+            Lane(identity, "d" * 64, ("bin",), ("case",)),
+            "e" * 64,
+            2,
+            1024,
+            4096,
+            30,
+        )
+        self.second = replace(self.first, job="native")
+        self.tasks = (self.first, self.second)
+
+    def decode(self, task: Task, generation: str, data: bytes) -> Execution:
+        # Synthetic, independently known envelope for this offline test.
+        if data != f"{task.key}/{generation}".encode():
+            raise ValueError("unknown envelope")
+        r = TargetReceipt(
+            task.job,
+            task.target,
+            11,
+            "success",
+            12,
+            task.lane.identity.revision,
+            task.plan_sha256,
+            hashlib.sha256(data).hexdigest(),
+            data,
+        )
+        return Execution(task.lane, "local", "mac", "receipt", r)
+
+    def test_fifo_after_timeout_and_exact_once_ready(self) -> None:
+        q = Queue(self.root, self.tasks)
+        self.assertIsNone(
+            q.take(
+                "linux", "e" * 32, capabilities=frozenset({("linux", "x86_64")}), ttl=10
+            )
+        )
+        old = q.take("mac", "a" * 32, capabilities=MAC, ttl=10)
+        assert old
+        q.defer(old)
+        q = Queue(self.root, self.tasks)
+        with self.assertRaises(claim.ClaimBusy):
+            q.take("mac", "a" * 32, capabilities=MAC, ttl=10)
+        for task, g in zip(self.tasks, ("b", "c"), strict=True):
+            self.assertIsNone(q.ready(lambda _: True))
+            ticket = q.take("mac", g * 32, capabilities=MAC, ttl=10)
+            assert ticket
+            self.assertEqual(ticket.task, task)
+            self.assertEqual(q.take("mac", g * 32, capabilities=MAC, ttl=10), ticket)
+            packet = f"{task.key}/{ticket.generation}".encode()
+            with self.assertRaises(ValueError):
+                q.ingest(ticket, b"forged", authenticate=self.decode)
+            for _ in range(2):
+                q.ingest(ticket, packet, authenticate=self.decode)
+        self.assertIsNone(q.ready(lambda _: False))
+        self.assertEqual(q.ready(lambda _: True), q.plan)
+        self.assertIsNone(Queue(self.root, self.tasks).ready(lambda _: True))
+
+    def test_stale_coverage_and_changed_caps_do_not_qualify(self) -> None:
+        q = Queue(self.root, (self.first,))
+        with self.assertRaises(ValueError):
+            Queue(self.root, (replace(self.first, memory=2048),))
+        ticket = q.take("mac", "b" * 32, capabilities=MAC, ttl=10)
+        assert ticket
+        packet = f"{self.first.key}/{ticket.generation}".encode()
+        good = self.decode(self.first, ticket.generation, packet)
+        for bad in (
+            replace(good, lane=replace(good.lane, tests=())),
+            replace(good, receipt=replace(good.receipt, evidence=b"bad")),
+        ):
+            with self.assertRaises(ValueError):
+                q.ingest(
+                    ticket, packet, authenticate=lambda _task, _generation, _packet: bad
+                )
+        failed = replace(good, receipt=replace(good.receipt, status="failure"))
+        q.ingest(
+            ticket, packet, authenticate=lambda _task, _generation, _packet: failed
+        )
+        self.assertEqual(q.snapshot()[self.first.key], "failed")
+        self.assertIsNone(q.ready(lambda _: True))
+
+    def test_live_generation_cannot_be_displaced_by_recovery_hint(self) -> None:
+        q = Queue(self.root, (self.first,))
+        old = q.take("mac", "a" * 32, capabilities=MAC, ttl=0.000001)
+        assert old
+        self.assertIsNone(
+            q.take(
+                "other",
+                "b" * 32,
+                capabilities=MAC,
+                ttl=1,
+                retired=frozenset({old.generation}),
+            )
+        )
+        request = old.task.request(wait_seconds=10, resources=("target:tmp",))
+        self.assertEqual(request["timeout_seconds"], 30)
+        self.assertEqual(request["memory_bytes"], 1024)
+        q.defer(old)

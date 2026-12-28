@@ -1,0 +1,295 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Private POSIX dispatch journal. Resource admission stays with host_lease.
+
+The coordinator supplies the immutable ordered plan and trusted receipt decoder.
+No command or endpoint is loaded from an inbox. A task is not a reservation.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+import hashlib
+import json
+from pathlib import Path
+import re
+import sqlite3
+from typing import Literal
+import os
+
+from . import claim
+from .acceptance import CIRun, landed_removals, validate_target_inventory
+from .landing import Execution, Lane
+
+
+@dataclass(frozen=True)
+class Task:
+    repo: str
+    job: str
+    target: str
+    lane: Lane
+    plan_sha256: str
+    cpu: int
+    memory: int
+    disk: int
+    timeout: int
+
+    def __post_init__(self) -> None:
+        for digest in (self.plan_sha256, self.lane.manifest_sha256):
+            if not re.fullmatch("[0-9a-f]{64}", digest):
+                raise ValueError("invalid plan digest")
+        for n in (self.cpu, self.memory, self.disk, self.timeout):
+            if type(n) is not int or n <= 0:
+                raise ValueError("invalid execution bounds")
+        for names in (self.lane.targets, self.lane.tests):
+            if (
+                not names
+                or len(set(names)) != len(names)
+                or any(not n.strip() for n in names)
+            ):
+                raise ValueError("missing or ambiguous inventory")
+        if not all(x.strip() for x in (self.repo, self.job, self.target)):
+            raise ValueError("incomplete task")
+
+    def request(
+        self, *, wait_seconds: int, resources: tuple[str, ...]
+    ) -> dict[str, object]:
+        """Supply the existing host profile request without mutating its limits."""
+        if (
+            type(wait_seconds) is not int
+            or wait_seconds <= 0
+            or not resources
+            or not all(resources)
+        ):
+            raise ValueError("missing admission scope")
+        return dict(
+            cpu_units=self.cpu,
+            memory_bytes=self.memory,
+            disk_bytes=self.disk,
+            timeout_seconds=self.timeout,
+            wait_seconds=wait_seconds,
+            resources=list(resources),
+        )
+
+    @property
+    def key(self) -> str:
+        return hashlib.sha256(
+            json.dumps(asdict(self), sort_keys=True).encode()
+        ).hexdigest()
+
+
+@dataclass(frozen=True)
+class Ticket:
+    task: Task
+    owner: str
+    generation: str
+
+
+class Queue:
+    """One coordinator store per repo, outside the checkout. Never pushes."""
+
+    def __init__(self, root: Path, tasks: tuple[Task, ...]):
+        self.root = root.resolve(strict=True)
+        if self.root != root.absolute():
+            raise ValueError("linked dispatch directory")
+        self.directory = claim.runtime.private_directory_identity(self.root)
+        if not tasks or len({(x.job, x.target) for x in tasks}) != len(tasks):
+            raise ValueError("empty or duplicate plan")
+        if (
+            len(
+                {
+                    (
+                        x.repo,
+                        x.lane.identity.revision,
+                        x.lane.identity.tree,
+                        x.lane.identity.links,
+                        x.plan_sha256,
+                    )
+                    for x in tasks
+                }
+            )
+            != 1
+        ):
+            raise ValueError("mixed source plan")
+        self.tasks = {x.key: x for x in tasks}
+        self.plan = hashlib.sha256("".join(self.tasks).encode()).hexdigest()
+        with self._transaction() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS work (id TEXT PRIMARY KEY, phase TEXT NOT NULL, generation TEXT, evidence TEXT)"
+            )
+            db.execute("CREATE TABLE IF NOT EXISTS ready (plan TEXT PRIMARY KEY)")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS attempts (generation TEXT PRIMARY KEY, id TEXT NOT NULL)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS batch (plan TEXT PRIMARY KEY, landed TEXT)"
+            )
+            existing = db.execute("SELECT plan FROM batch").fetchall()
+            if existing and existing != [(self.plan,)]:
+                raise ValueError("finish current plan before changing scope")
+            db.execute("INSERT OR IGNORE INTO batch VALUES (?, NULL)", (self.plan,))
+            db.executemany(
+                "INSERT OR IGNORE INTO work VALUES (?, 'waiting', NULL, NULL)",
+                [(key,) for key in self.tasks],
+            )
+
+    @contextmanager
+    def _transaction(self) -> Generator[sqlite3.Connection, None, None]:
+        path = self.root / "dispatch.sqlite"
+        if path.exists() and (
+            not path.is_file()
+            or path.stat().st_uid != os.getuid()
+            or path.stat().st_nlink != 1
+        ):
+            raise ValueError("unsafe dispatch state")
+        if (
+            path.is_symlink()
+            or claim.runtime.private_directory_identity(self.root) != self.directory
+        ):
+            raise ValueError("unsafe dispatch directory")
+        db = sqlite3.connect(path, timeout=5)
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                yield db
+        finally:
+            db.close()
+
+    def take(
+        self,
+        owner: str,
+        generation: str,
+        *,
+        capabilities: frozenset[tuple[str, str]],
+        ttl: float,
+        retired: frozenset[str] = frozenset(),
+    ) -> Ticket | None:
+        """Retired generations require independent scheduler/child retirement evidence."""
+        with self._transaction() as db:
+            previous = db.execute(
+                "SELECT id FROM attempts WHERE generation=?", (generation,)
+            ).fetchone()
+            for key, task in self.tasks.items():
+                if previous and previous[0] != key:
+                    continue
+                identity = task.lane.identity
+                if (identity.platform, identity.arch) not in capabilities:
+                    continue
+                phase, old = db.execute(
+                    "SELECT phase,generation FROM work WHERE id=?", (key,)
+                ).fetchone()
+                if previous and (old != generation or phase != "running"):
+                    raise claim.ClaimBusy("generation already consumed")
+                if phase == "running" and old != generation and old not in retired:
+                    continue
+                if phase not in {"waiting", "running"}:
+                    continue
+                try:
+                    claim.acquire(self.root, key, owner, generation, ttl=ttl)
+                except claim.ClaimBusy:
+                    continue
+                db.execute(
+                    "INSERT OR IGNORE INTO attempts VALUES (?,?)", (generation, key)
+                )
+                db.execute(
+                    "UPDATE work SET phase='running',generation=? WHERE id=?",
+                    (generation, key),
+                )
+                return Ticket(task, owner, generation)
+        return None
+
+    def defer(self, ticket: Ticket) -> None:
+        """Admission deadline elapsed before launch. Keep original plan order."""
+        self._record(ticket, "waiting", None)
+
+    def ingest(
+        self,
+        ticket: Ticket,
+        packet: bytes,
+        *,
+        authenticate: Callable[[Task, str, bytes], Execution],
+    ) -> None:
+        """Decoder verifies independently trusted provenance and actual inventories."""
+        if type(packet) is not bytes or not packet or len(packet) > 1048576:
+            raise ValueError("invalid inbox size")
+        task = ticket.task
+        result = authenticate(task, ticket.generation, packet)
+        r = result.receipt
+        if (
+            result.lane != task.lane
+            or not result.host.strip()
+            or not result.execution_id.strip()
+            or result.origin not in ("local", "hosted")
+        ):
+            raise ValueError("wrong execution")
+        validate_target_inventory(
+            CIRun(r.run_id, r.head_sha, (r,)),
+            task.lane.identity,
+            task.plan_sha256,
+            {task.job: (task.target,)},
+        )
+        self._record(
+            ticket,
+            "qualified" if r.status == "success" else "failed",
+            hashlib.sha256(packet).hexdigest(),
+        )
+
+    def _record(
+        self,
+        ticket: Ticket,
+        phase: Literal["waiting", "qualified", "failed"],
+        digest: str | None,
+    ) -> None:
+        key = ticket.task.key
+        if key not in self.tasks:
+            raise ValueError("unknown task")
+        with self._transaction() as db:
+            current, gen, old = db.execute(
+                "SELECT phase,generation,evidence FROM work WHERE id=?", (key,)
+            ).fetchone()
+            if gen != ticket.generation:
+                raise claim.ClaimBusy("stale generation")
+            if (current, old) == (phase, digest):
+                return
+            if current != "running":
+                raise ValueError("conflicting terminal receipt")
+            claim.release(self.root, key, ticket.owner, ticket.generation)
+            db.execute(
+                "UPDATE work SET phase=?,evidence=? WHERE id=?", (phase, digest, key)
+            )
+
+    def ready(self, authorize: Callable[[str], bool]) -> str | None:
+        """Emit once after fresh parent, exact CI and required-check assessment."""
+        with self._transaction() as db:
+            statuses = dict(db.execute("SELECT id,phase FROM work"))
+            if not all(statuses[k] == "qualified" for k in self.tasks):
+                return None
+            if db.execute("SELECT 1 FROM ready WHERE plan=?", (self.plan,)).fetchone():
+                return None
+        if authorize(self.plan) is not True:
+            return None
+        with self._transaction() as db:
+            if db.execute(
+                "INSERT OR IGNORE INTO ready VALUES (?)", (self.plan,)
+            ).rowcount:
+                return self.plan
+        return None
+
+    def confirm_main(self, checkout: Path, main_revision: str) -> None:
+        """Use freshly fetched origin/main; never update refs from the journal."""
+        identity = next(iter(self.tasks.values())).lane.identity
+        landed_removals(checkout, identity, main_revision, None, None)
+        with self._transaction() as db:
+            if not db.execute(
+                "SELECT 1 FROM ready WHERE plan=?", (self.plan,)
+            ).fetchone():
+                raise ValueError("plan has no landing assessment")
+            db.execute(
+                "UPDATE batch SET landed=? WHERE plan=? AND landed IS NULL",
+                (main_revision, self.plan),
+            )
+
+    def snapshot(self) -> dict[str, str]:
+        with self._transaction() as db:
+            return dict(db.execute("SELECT id,phase FROM work ORDER BY rowid"))

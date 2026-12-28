@@ -105,3 +105,32 @@ runs automatically. A pending retirement blocks new launches in that scheduler
 directory while existing jobs can finish. Reconcile the intent and recorded
 outcomes with the inventory before resuming admission. A missing outcome or
 unverified file remains a hold.
+
+## Keep a selected plan across dispatch turns
+
+One POSIX coordinator owns a private 0700 directory per immutable plan.
+Reconstruct `ci_plan.work_queue.Queue` from the same authenticated ordered
+tuple of tasks after restart. The journal refuses a different plan in that
+directory. Keep its plan source alongside the journal. Do not replicate the
+live SQLite database to a second host.
+
+* Give `take` only authorized, currently available platform and architecture
+  pairs. Use a fresh random generation per attempt. Linux work can run on
+  an authorized Linux executor. A macOS ARM task needs a native matching host.
+* Submit `task.request(...)` to the existing host scheduler. A dispatch ticket
+  owns no CPU, memory or resource lock. If admission times out before launch,
+  call `defer`. The next attempt retains its position. Never defer an
+  unverified running job. Recovery requires scheduler-confirmed retirement
+  plus the existing claim's owner death and expiry checks.
+* At an approved file or transport event call `ingest` with bounded bytes.
+  Supply an independent decoder that authenticates the envelope, task key,
+  generation, executor, measured caps and actual target/test inventories.
+  Never derive trust from fields in the packet. The journal checks the
+  resulting Execution against the selected lane and stores its packet digest.
+* Call `ready` with a trusted assessment over the current remote parent,
+  required checks and `assess_landing`. Its output is an idempotency key for a
+  human-reviewed landing, never a push. Call `confirm_main` after fetching
+  the authoritative main ref. Keep any separate consumer deletion checks.
+
+This library neither discovers hosts nor starts a listener. A failed task
+remains terminal for this batch. Preserve its evidence before planning a fix.
