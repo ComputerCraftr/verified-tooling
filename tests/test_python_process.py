@@ -85,7 +85,13 @@ class PythonProcessTests(unittest.TestCase):
             command, env=control, capture_output=True, text=True, check=True
         )
         self.assertEqual(child.stdout, "None\n")
-        regression = process.run_pip_regression(command, env=control)
+        # A Windows environment block cannot represent two independent
+        # values for differently cased spellings of the same variable.
+        # Keep the hostile aliases above for the normal sanitizer, but pass
+        # one unambiguous value to the intentional passthrough subprocess.
+        child_env = dict(os.environ)
+        child_env["PIP_NO_COMPILE"] = "1"
+        regression = process.run_pip_regression(command, env=child_env)
         self.assertEqual(regression.stdout, "1\n")
 
     def test_pip_install_is_explicit_and_rejects_compile_overrides(self) -> None:
