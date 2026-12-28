@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Supervise one POSIX process group without acquiring a host lease.
+"""Supervise one Windows Job or POSIX process group without taking a host lease.
 
-The direct child must remain exclusively reaped here, and SIGCHLD must have its
+On POSIX the direct child must remain exclusively reaped here, and SIGCHLD must have its
 default disposition. The exited leader remains unreaped until after all group
 signals; then the group must report ESRCH before success. New sessions/groups,
 supervisor crashes and external reapers are outside this bounded guarantee.
@@ -55,6 +55,23 @@ def run_group(
     """Run with inherited standard streams and require group quiescence."""
     import math
 
+    if os.name == "nt":
+        prefix = f"{__package__}." if __package__ else ""
+        backend = importlib.import_module(prefix + "process_group_windows")
+        return cast(
+            int,
+            backend.run_group(
+                command,
+                cwd=cwd,
+                env=env,
+                timeout=timeout,
+                cleanup_seconds=cleanup_seconds,
+                check=check,
+                on_spawn=on_spawn,
+                stdout=stdout,
+                stderr=stderr,
+            ),
+        )
     if os.name != "posix" or not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
         raise RuntimeError("supervision requires POSIX waitid(WNOWAIT)")
     if threading.current_thread() is not threading.main_thread():
