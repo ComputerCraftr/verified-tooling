@@ -41,6 +41,12 @@ class QualityTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "nested file.py " + expected):
                     quality.run(self.root, structure=True)
 
+    def test_pyright_uses_the_running_quality_environment(self) -> None:
+        self.source.write_text("import yaml\nanswer: str = yaml.__version__\n")
+        quality.check_pyright(
+            self.root, self.root / "pyrightconfig.json", [".hidden/nested file.py"]
+        )
+
     def test_inventory_and_overrides(self) -> None:
         (self.root / "untracked.py").touch()
         self.assertEqual(quality.tracked_python(self.root), [".hidden/nested file.py"])

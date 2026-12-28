@@ -13,6 +13,7 @@ from importlib.metadata import version
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import tomllib
 from typing import Any
@@ -274,6 +275,8 @@ def _pyright(root: Path, config: Path, paths: list[str]) -> None:
                 "-m",
                 "pyright",
                 "--outputjson",
+                "--pythonpath",
+                sys.executable,
                 "--project",
                 str(config.resolve()),
                 *paths,
