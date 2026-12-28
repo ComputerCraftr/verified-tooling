@@ -187,7 +187,7 @@ def source_snapshot(
     return current
 
 
-def validate_targets(
+def validate_target_inventory(
     ci_run: CIRun,
     identity: Identity,
     digest: str,
@@ -214,8 +214,7 @@ def validate_targets(
     for target_receipt in ci_run.targets:
         _oid(target_receipt.evidence_sha256, sha256=True)
         if (
-            target_receipt.status != "success"
-            or type(target_receipt.run_id) is not int
+            type(target_receipt.run_id) is not int
             or target_receipt.run_id != ci_run.run_id
             or target_receipt.head_sha != ci_run.head_sha
             or target_receipt.plan_sha256 != digest
@@ -225,6 +224,17 @@ def validate_targets(
             != target_receipt.evidence_sha256
         ):
             raise ValueError("invalid CI target receipt")
+
+
+def validate_targets(
+    ci_run: CIRun,
+    identity: Identity,
+    digest: str,
+    required_targets: dict[str, tuple[str, ...]],
+) -> None:
+    validate_target_inventory(ci_run, identity, digest, required_targets)
+    if any(target.status != "success" for target in ci_run.targets):
+        raise ValueError("invalid CI target receipt")
 
 
 def _coverage(

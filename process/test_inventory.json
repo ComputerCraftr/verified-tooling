@@ -153,6 +153,15 @@
       ],
       "sha256": "df858b99be522fdc8e7dab5782520e9d5f92ed47683a4001b8ed25930325681f"
     },
+    "tests/test_ci_landing.py": {
+      "cases": [
+        "test_ci_landing.LandingTests.test_configuration_inventory_and_evidence_are_exact",
+        "test_ci_landing.LandingTests.test_local_or_other_run_preserves_hosted_failure",
+        "test_ci_landing.LandingTests.test_never_substitute_a_started_cancelled_or_unrelated_job",
+        "test_ci_landing.LandingTests.test_required_and_other_checks_are_mandatory"
+      ],
+      "sha256": "42e6ee53cb516c9cf987d4251440d356936717a324cdbca8abe5651348012919"
+    },
     "tests/test_ci_plan.py": {
       "cases": [
         "test_ci_plan.Plans.test_compiled_selection_is_disjoint_and_nonempty",

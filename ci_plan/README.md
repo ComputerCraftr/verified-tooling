@@ -23,3 +23,22 @@ generation for each acquisition. A live or unidentifiable owner remains held
 after expiry; replacement requires expiry and confirmed same-host, same-boot
 owner death. Claims do not attest descendant-process retirement or protect
 against hostile processes under the same account.
+
+### Local landing after runner acquisition failure
+
+Use `ci_plan.landing.assess_landing` only outside the hosted verdict. Supply the
+trusted selected plan, original per-job results, complete expanded matrix from
+`workflow_targets`, and all server-required check results. Unknown protection
+rules block substitution. Supply the expected lane from the authorized source
+and workflow configuration, including the tooling gitlink, manifest digest,
+environment and complete expected passing test and target IDs.
+
+The trusted host adapter must authenticate run, attempt and job metadata before
+reporting `runner_not_acquired`. A cancellation with no runner and no steps
+alone cannot establish the cause. The execution resolver must verify the
+receipt against an independent trusted digest or signature, parse its actual
+coverage and bind host, execution, source and lane to that provenance. Never
+construct observed fields from expected values. Unauthenticated JSON is
+insufficient. A different hosted run needs a distinct successful job.
+Keep the original run, substitutions and local decision together. A returned
+decision never changes GitHub status or grants permission to bypass branch rules.

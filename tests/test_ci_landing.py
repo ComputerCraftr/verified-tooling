@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""An acquisition exception must never change hosted qualification."""
+
+from dataclasses import replace
+import hashlib
+import unittest
+
+from ci_plan.acceptance import CIRun, TargetReceipt, validate_targets
+from ci_plan.landing import Execution, Lane, Observation, Landing, assess_landing
+from ci_plan.plan import Identity
+from ci_plan.verdict import JobSpec, selected_plan
+
+
+class LandingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.source = Identity(
+            "1" * 40,
+            "2" * 40,
+            (("tools", "3" * 40),),
+            "macos",
+            "15",
+            "arm64",
+            "native",
+            (("rust", "1.101"),),
+            "release",
+            (),
+            "bin",
+            None,
+            ".",
+            "a" * 64,
+        )
+        self.plan = selected_plan(
+            revision=self.source.revision,
+            plan_sha256="4" * 64,
+            mode="full",
+            jobs=(JobSpec("selection", "selection"), JobSpec("cross", "platform")),
+        )
+        self.lane = Lane(self.source, "b" * 64, ("bin",), ("unit",))
+        data = b"hosted"
+        self.job = TargetReceipt(
+            "cross",
+            "mac",
+            11,
+            "cancelled",
+            12,
+            self.source.revision,
+            self.plan.plan_sha256,
+            hashlib.sha256(data).hexdigest(),
+            data,
+        )
+        self.other = replace(self.job, job_id=14, status="success", target="other")
+        self.observation = Observation(self.job, 0, 0, "runner_not_acquired")
+        evidence = b"authenticated job transcript"
+        self.good = Execution(
+            self.lane,
+            "local",
+            "host",
+            "id",
+            replace(
+                self.job,
+                job_id=21,
+                run_id=22,
+                status="success",
+                evidence=evidence,
+                evidence_sha256=hashlib.sha256(evidence).hexdigest(),
+            ),
+        )
+        self.required = {"quality": "success"}
+        self.results = {"selection": "success", "cross": "cancelled"}
+
+    def decide(
+        self, proof: Execution, observation: Observation | None = None
+    ) -> Landing:
+        return assess_landing(
+            self.plan,
+            self.results,
+            CIRun(12, self.source.revision, (self.job, self.other)),
+            {("cross", "mac"): self.lane, ("cross", "other"): self.lane},
+            required_checks=self.required,
+            observe=lambda _: observation or self.observation,
+            resolve=lambda _, _lane: proof,
+        )
+
+    def test_local_or_other_run_preserves_hosted_failure(self) -> None:
+        for execution in (self.good, replace(self.good, origin="hosted")):
+            result = self.decide(execution)
+            self.assertFalse(result.hosted.passed)
+            self.assertEqual(result.substitutions, ((11, execution),))
+            self.assertEqual(self.results["cross"], "cancelled")
+        with self.assertRaises(ValueError):
+            validate_targets(
+                CIRun(12, self.source.revision, (self.job,)),
+                self.source,
+                self.plan.plan_sha256,
+                {"cross": ("mac",)},
+            )
+
+    def test_never_substitute_a_started_cancelled_or_unrelated_job(self) -> None:
+        o = self.observation
+        for item in (
+            replace(o, runner_id=2),
+            replace(o, steps=1),
+            replace(o, reason="timeout"),
+            replace(o, receipt=self.other),
+        ):
+            with self.assertRaises(ValueError):
+                self.decide(self.good, item)
+        for status in ("failure", "skipped"):
+            self.other = replace(self.other, status=status)
+            with self.assertRaises(ValueError):
+                self.decide(self.good)
+
+    def test_configuration_inventory_and_evidence_are_exact(self) -> None:
+        src = self.source
+        for source in (
+            replace(src, arch="other"),
+            replace(src, tools=(("rust", "old"),)),
+            replace(src, environment_digest="e" * 64),
+            replace(src, tree="6" * 40),
+            replace(src, links=(("tools", "7" * 40),)),
+        ):
+            with self.assertRaises(ValueError):
+                self.decide(
+                    replace(self.good, lane=replace(self.lane, identity=source))
+                )
+        r = self.good.receipt
+        for bad in (
+            replace(r, evidence=b"tampered"),
+            replace(r, head_sha="8" * 40),
+            replace(r, plan_sha256="9" * 64),
+            replace(r, status="failure"),
+            replace(r, target="other"),
+        ):
+            with self.assertRaises(ValueError):
+                self.decide(replace(self.good, receipt=bad))
+        for lane in (
+            replace(self.lane, tests=()),
+            replace(self.lane, targets=()),
+            replace(self.lane, tests=("other",)),
+            replace(self.lane, manifest_sha256="f" * 64),
+        ):
+            with self.assertRaises(ValueError):
+                self.decide(replace(self.good, lane=lane))
+        self.lane = replace(self.lane, tests=())
+        with self.assertRaises(ValueError):
+            self.decide(replace(self.good, lane=self.lane))
+
+    def test_required_and_other_checks_are_mandatory(self) -> None:
+        self.results["selection"] = "failure"
+        with self.assertRaises(ValueError):
+            self.decide(self.good)
+        self.results["selection"] = "success"
+        for checks in ({"cross": "cancelled"}, {"quality": "failure"}, {}):
+            self.required = checks
+            with self.assertRaises(ValueError):
+                self.decide(self.good)
