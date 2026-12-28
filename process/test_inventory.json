@@ -512,6 +512,13 @@
       ],
       "sha256": "01e14b40e4e9137b3e38c21bf4f492f9781ac394fd315594ae9dd7d28d82391e"
     },
+    "tests/test_platform_matrix.py": {
+      "cases": [
+        "test_platform_matrix.PlatformTests.test_only_exact_locked_archives_round_trip",
+        "test_platform_matrix.PlatformTests.test_published_matrix_distinguishes_guest_from_host"
+      ],
+      "sha256": "4f89fab4cda01c897d90e561e39bb3e3c6983b205cb81bc9bf141365ce2e950f"
+    },
     "tests/test_process_coverage.py": {
       "cases": [
         "test_process_coverage.ProcessCoverageTests.test_critical_skipped_case_is_refused",

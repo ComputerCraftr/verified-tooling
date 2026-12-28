@@ -29,3 +29,25 @@ destination parent during publication. The default byte limit is 256 MiB.
 
 Run small local controls with `python3 -m unittest tests.test_guest_adapter`. These
 fixtures do not establish FreeBSD guest, network transport or platform CI coverage.
+
+### Hosted platform rows and registry archives
+
+Use `platform_matrix.matrix` to produce the literal include rows for the
+supported subset. The workflow contract tests compare the checked-in matrix
+to the typed declarations. Each entry identifies the execution OS, architecture,
+release, host runner, execution mode, Python version, Rust toolchain and lane.
+A VM row runs the guest commands only. A platform with a full test inventory
+must not also run the process subset. Keep the final verdict outside the matrix.
+The tooling guest runs process controls without an application Cargo workspace,
+so it has no application dependency cache.
+
+For guests that build Cargo projects, call `archive_key` after observing the
+actual guest and computing the dependency/configuration digest. Use only the
+primary key. On an exact hit pass the actual matched key to `transfer_archives`
+on the guest. On a miss run the required guest checks first, then collect with
+`matched_key=None` and `trusted_success=True` only on an authenticated,
+permitted producer push. The caller owns event/ref verification and transport.
+Save only the returned archive directory. Archive receipts report operation,
+key, file count and bytes. A collection receipt proves neither hosted upload
+nor later reuse; record a subsequent successful verified restore separately.
+Never use prefix fallbacks, whole build directories or a post-checkout VM cache.
