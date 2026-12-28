@@ -22,7 +22,21 @@ jobs:
         run: python -B -m git_support.commit_policy check "$BEFORE" "$GITHUB_SHA"
       - run: python -B -m pip install --no-compile -r requirements-quality.txt
       - run: python -B -m quality.python_quality
+      - name: Check Rust syntax adapter formatting
+        working-directory: source_ast/rust_syn
+        run: cargo fmt --all -- --check
+      - name: Lint Rust syntax adapter
+        working-directory: source_ast/rust_syn
+        run: cargo clippy --locked --all-targets -- -D warnings -D clippy::cognitive_complexity
+      - name: Test Rust syntax adapter
+        working-directory: source_ast/rust_syn
+        run: cargo test --locked
+      - name: Build adapter for cross-language controls
+        working-directory: source_ast/rust_syn
+        run: cargo build --locked
       - run: python -B -m process.process_checks --full
+        env:
+          VERIFIED_TOOLING_RUST_CLONE_BIN: ${{ github.workspace }}/source_ast/rust_syn/target/debug/verified-tooling-rust-clone
   process:
     strategy:
       fail-fast: false

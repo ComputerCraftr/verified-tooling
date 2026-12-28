@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Adapted from ASimpleLife commit 63792215; see ../ORIGIN.md.
+//! Conservative alpha normalization of locally bound values.
+//!
+//! Unknown binding syntax falls back to exact syntax; paths and members are
+//! never renamed unless an unqualified expression resolves to a local binding.
+use quote::ToTokens;
+use std::collections::HashMap;
+use syn::visit_mut::{self, VisitMut};
+use syn::{Block, Expr, FnArg, Ident, Local, Pat, Signature};
+
+const PREFIX: &str = "__source_policy_local_";
+
+#[derive(Default)]
+struct Normalizer {
+    scopes: Vec<HashMap<String, Ident>>,
+    next: usize,
+    unsupported: bool,
+    unresolved_values: usize,
+}
+
+impl Normalizer {
+    fn enter(&mut self) {
+        self.scopes.push(HashMap::new());
+    }
+
+    fn leave(&mut self) {
+        self.scopes.pop();
+    }
+
+    fn binding(&mut self, pattern: &mut Pat, refutable: bool) {
+        let mut pending = vec![pattern];
+        while let Some(pattern) = pending.pop() {
+            match pattern {
+                Pat::Ident(pattern)
+                    if !refutable
+                        || pattern.by_ref.is_some()
+                        || pattern.mutability.is_some()
+                        || pattern.subpat.is_some() =>
+                {
+                    let normalized =
+                        Ident::new(&format!("{PREFIX}{}", self.next), pattern.ident.span());
+                    self.next += 1;
+                    if let Some(scope) = self.scopes.last_mut() {
+                        scope.insert(pattern.ident.to_string(), normalized.clone());
+                        pattern.ident = normalized;
+                        if let Some((_, nested)) = &mut pattern.subpat {
+                            pending.push(nested);
+                        }
+                    } else {
+                        self.unsupported = true;
+                    }
+                }
+                Pat::Tuple(pattern) => pending.extend(pattern.elems.iter_mut().rev()),
+                Pat::TupleStruct(pattern) => pending.extend(pattern.elems.iter_mut().rev()),
+                Pat::Slice(pattern) => pending.extend(pattern.elems.iter_mut().rev()),
+                Pat::Type(pattern) => pending.push(&mut pattern.pat),
+                Pat::Reference(pattern) => pending.push(&mut pattern.pat),
+                Pat::Paren(pattern) => pending.push(&mut pattern.pat),
+                Pat::Wild(_) | Pat::Lit(_) | Pat::Path(_) | Pat::Range(_) | Pat::Rest(_) => {}
+                _ => self.unsupported = true,
+            }
+        }
+    }
+}
+
+impl VisitMut for Normalizer {
+    fn visit_block_mut(&mut self, block: &mut Block) {
+        self.enter();
+        for stmt in &mut block.stmts {
+            self.visit_stmt_mut(stmt);
+        }
+        self.leave();
+    }
+
+    fn visit_local_mut(&mut self, local: &mut Local) {
+        if !local.attrs.is_empty() {
+            self.unsupported = true;
+        }
+        if let Some(init) = &mut local.init {
+            self.visit_expr_mut(&mut init.expr);
+            if let Some((_, diverge)) = &mut init.diverge {
+                self.visit_expr_mut(diverge);
+            }
+        }
+        let refutable = local
+            .init
+            .as_ref()
+            .is_some_and(|init| init.diverge.is_some());
+        self.binding(&mut local.pat, refutable);
+    }
+
+    fn visit_expr_path_mut(&mut self, path: &mut syn::ExprPath) {
+        let mut bound = false;
+        if path.qself.is_none()
+            && path.path.leading_colon.is_none()
+            && path.path.segments.len() == 1
+        {
+            let segment = &mut path.path.segments[0];
+            if matches!(segment.arguments, syn::PathArguments::None) {
+                let original = segment.ident.to_string();
+                if let Some(normalized) = self.scopes.iter().rev().find_map(|s| s.get(&original)) {
+                    segment.ident = normalized.clone();
+                    bound = true;
+                } else if original.starts_with(PREFIX) {
+                    self.unsupported = true;
+                }
+            }
+        }
+        if !bound {
+            self.unresolved_values += 1;
+        }
+    }
+
+    fn visit_field_value_mut(&mut self, field: &mut syn::FieldValue) {
+        if field.colon_token.is_none() {
+            // Shorthand encodes both a field name and a value binding. Retain
+            // the member spelling while normalizing only the value expression.
+            field.colon_token = Some(Default::default());
+        }
+        self.visit_expr_mut(&mut field.expr);
+    }
+
+    fn visit_expr_for_loop_mut(&mut self, expr: &mut syn::ExprForLoop) {
+        self.visit_expr_mut(&mut expr.expr);
+        self.enter();
+        self.binding(&mut expr.pat, false);
+        self.visit_block_mut(&mut expr.body);
+        self.leave();
+    }
+
+    fn visit_expr_closure_mut(&mut self, expr: &mut syn::ExprClosure) {
+        self.enter();
+        for pattern in &mut expr.inputs {
+            self.binding(pattern, false);
+        }
+        self.visit_expr_mut(&mut expr.body);
+        self.leave();
+    }
+
+    fn visit_expr_match_mut(&mut self, expr: &mut syn::ExprMatch) {
+        self.visit_expr_mut(&mut expr.expr);
+        for arm in &mut expr.arms {
+            self.enter();
+            // A bare name in a refutable pattern may resolve to a constant.
+            if let Pat::Guard(guard) = &mut arm.pat {
+                self.binding(&mut guard.pat, true);
+                self.visit_expr_mut(&mut guard.guard);
+            } else {
+                self.binding(&mut arm.pat, true);
+            }
+            self.visit_expr_mut(&mut arm.body);
+            self.leave();
+        }
+    }
+
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        if matches!(expr, Expr::Let(_) | Expr::Macro(_) | Expr::Verbatim(_)) {
+            self.unsupported = true;
+            return;
+        }
+        visit_mut::visit_expr_mut(self, expr);
+    }
+
+    fn visit_item_mut(&mut self, _item: &mut syn::Item) {
+        self.unsupported = true;
+    }
+
+    fn visit_macro_mut(&mut self, _mac: &mut syn::Macro) {
+        self.unsupported = true;
+    }
+}
+
+pub(crate) fn alpha_pair(signature: &Signature, block: &Block) -> Option<(String, String, usize)> {
+    let mut signature = signature.clone();
+    let mut block = block.clone();
+    signature.ident = Ident::new("__implementation", signature.ident.span());
+    let mut normalizer = Normalizer::default();
+    normalizer.enter();
+    for argument in &mut signature.inputs {
+        if let FnArg::Typed(argument) = argument {
+            normalizer.binding(&mut argument.pat, false);
+        }
+    }
+    normalizer.visit_block_mut(&mut block);
+    (!normalizer.unsupported).then(|| {
+        (
+            signature.to_token_stream().to_string(),
+            block.to_token_stream().to_string(),
+            normalizer.unresolved_values,
+        )
+    })
+}

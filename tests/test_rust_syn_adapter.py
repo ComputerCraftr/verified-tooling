@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Cross-language controls for actual syn output and the shared policy."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from pathlib import Path
+from process import python_process as subprocess
+import tempfile
+import unittest
+
+from source_ast.clone_policy import group_candidates
+from source_ast.rust_syn_report import parse_report
+
+
+class RustSynAdapterTests(unittest.TestCase):
+    def binary(self) -> Path:
+        path = os.environ.get("VERIFIED_TOOLING_RUST_CLONE_BIN")
+        if path is None:
+            self.skipTest(
+                "set VERIFIED_TOOLING_RUST_CLONE_BIN to the built syn adapter"
+            )
+        binary = Path(path)
+        self.assertTrue(binary.is_file(), "configured syn adapter is absent")
+        return binary
+
+    def test_real_syn_records_feed_shared_candidate_policy(self) -> None:
+        binary = self.binary()
+        source = (
+            'const LABEL:&str="café"; '
+            "fn a(x:u8)->u8 { let y=x+2; y } "
+            "fn b(q:u8)->u8 { let r=q+2; r } "
+            "fn c(q:u8)->u8 { let r=q+3; r } "
+            'fn d(x:u8) { println!("{}", x); target(x); } '
+            "fn target(x:u8) { let _ = x; }"
+        ).encode()
+        with tempfile.TemporaryDirectory(prefix="verified-rust-clone-") as temporary:
+            compiled = subprocess.run(
+                [
+                    "rustc",
+                    "--edition=2021",
+                    "--crate-type=lib",
+                    "--emit=metadata",
+                    "-o",
+                    str(Path(temporary) / "fixture.rmeta"),
+                    "-",
+                ],
+                input=source,
+                capture_output=True,
+                timeout=20,
+            )
+            self.assertEqual(
+                compiled.returncode, 0, compiled.stderr.decode(errors="replace")
+            )
+        result = subprocess.run(
+            [str(binary), "src/example.rs", "engine"],
+            input=source,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        report = parse_report(result.stdout, source)
+        self.assertEqual(report.source_sha256, hashlib.sha256(source).hexdigest())
+        self.assertEqual(report.source_bytes, len(source))
+        self.assertEqual(report.unsupported_items, 0)
+        self.assertEqual(report.unresolved_calls, 2)
+        records = report.callables
+        with self.assertRaises(ValueError):
+            parse_report(result.stdout, source + b" ")
+        for record in records:
+            self.assertTrue(
+                source[record.start_byte : record.end_byte].startswith(b"fn ")
+            )
+        groups = group_candidates(records)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(
+            {record.qualified_name for record in groups[0].records}, {"a", "b"}
+        )
+        self.assertEqual(
+            next(
+                record for record in records if record.qualified_name == "d"
+            ).normalization,
+            "exact",
+        )
+
+    def test_external_module_is_reported(self) -> None:
+        result = subprocess.run(
+            [str(self.binary()), "src/external.rs", "engine"],
+            input=b"mod external;",
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        report = parse_report(result.stdout, b"mod external;")
+        self.assertEqual(report.unsupported_items, 1)
+
+    def test_malformed_rust_is_refused(self) -> None:
+        result = subprocess.run(
+            [str(self.binary()), "src/bad.rs", "engine"],
+            input=b"fn {",
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(b"Rust parse failed", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
