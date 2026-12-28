@@ -4,13 +4,28 @@
 from __future__ import annotations
 
 import os
+import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from typing import TypedDict
 from unittest import mock
 
-from ci_plan.change_scope import ScopePolicy, parse_policy, select
+from ci_plan.change_scope import (
+    ScopePolicy,
+    parse_policy,
+    select,
+    select_commit,
+    validate_scoped_results,
+)
 from process import python_process as process
+
+
+class ScopeOptions(TypedDict):
+    policy_path: str
+    policy_sha256: str
+    excluded_gitlinks: frozenset[str]
 
 
 class ChangeScopeTests(unittest.TestCase):
@@ -61,6 +76,78 @@ class ChangeScopeTests(unittest.TestCase):
         self.git("add", "-A", "--", ".", ":!verified_tooling")
         self.git("commit", "-qm", "change")
         return self.git("rev-parse", "HEAD")
+
+    def test_authenticated_commit_closure_and_exact_results(self) -> None:
+        declaration = {
+            "scope": {
+                "documentation": False,
+                "owners": [
+                    {"path": "src/core/", "domain": "core"},
+                    {"path": "src/app/", "domain": "app"},
+                ],
+                "dependencies": [{"consumer": "app", "dependency": "core"}],
+                "platforms": ["linux", "windows"],
+            },
+            "full_on": ["src/core/abi/", "safety.rs"],
+            "targets": {"core": ["core_test"], "app": ["app_test"]},
+        }
+        raw = json.dumps(declaration).encode()
+        self.write("policy.json", raw.decode())
+        base = self.commit()
+        self.write("src/core/a.rs", "fn a() { let _ = 1; }\n")
+        candidate = self.commit()
+        options = ScopeOptions(
+            policy_path="policy.json",
+            policy_sha256=hashlib.sha256(raw).hexdigest(),
+            excluded_gitlinks=frozenset({"verified_tooling"}),
+        )
+        selected = select_commit(self.root, base, candidate, **options)
+        self.assertEqual(selected.selection.affected, ("app", "core"))
+        self.assertEqual(selected.targets, ("app_test", "core_test"))
+        validate_scoped_results(
+            selected, (("core_test", "success"), ("app_test", "success"))
+        )
+        for bad in (
+            (),
+            (("core_test", "success"),),
+            (("core_test", "success"), ("app_test", "failed")),
+            (("core_test", "success"), ("app_test", "success"), ("extra", "success")),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate_scoped_results(selected, bad)
+        with self.assertRaisesRegex(ValueError, "digest"):
+            select_commit(
+                self.root,
+                base,
+                candidate,
+                policy_path="policy.json",
+                policy_sha256="a" * 64,
+                excluded_gitlinks=frozenset({"verified_tooling"}),
+            )
+        self.write("src/core/abi/new.rs", "changed")
+        safety = self.commit()
+        full = select_commit(self.root, candidate, safety, **options)
+        self.assertEqual(full.selection.mode, "full")
+        with self.assertRaises(ValueError):
+            validate_scoped_results(full, (("core_test", "success"),))
+        self.write("misc/unknown", "changed")
+        unknown = self.commit()
+        self.assertEqual(
+            select_commit(self.root, safety, unknown, **options).selection.mode, "full"
+        )
+        self.write("policy.json", raw.decode() + " ")
+        changed_policy = self.commit()
+        new_options = ScopeOptions(
+            policy_path="policy.json",
+            policy_sha256=hashlib.sha256(raw + b" ").hexdigest(),
+            excluded_gitlinks=frozenset({"verified_tooling"}),
+        )
+        self.assertEqual(
+            select_commit(
+                self.root, unknown, changed_policy, **new_options
+            ).selection.mode,
+            "full",
+        )
 
     def test_reverse_reachability_keeps_platforms(self) -> None:
         self.write("src/core/a.rs", "fn a() { let _ = 1; }\n")

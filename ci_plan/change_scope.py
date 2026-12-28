@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import importlib
+import hashlib
+import json
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -288,3 +290,122 @@ def select(root: Path, base: str, candidate: str, policy: ScopePolicy) -> Select
         )
     except (OSError, ValueError, UnicodeError, TimeoutError, process.SubprocessError):
         return _full(policy, "unavailable or invalid diff")
+
+
+@dataclass(frozen=True)
+class ScopedCommit:
+    """Authenticated declaration and derived scoped obligations, not a release."""
+
+    base: str
+    candidate: str
+    policy_sha256: str
+    selection: Selection
+    targets: tuple[str, ...]
+
+
+def _unique_json(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate scope declaration field")
+    return result
+
+
+def select_commit(
+    root: Path,
+    base: str,
+    candidate: str,
+    *,
+    policy_path: str,
+    policy_sha256: str,
+    excluded_gitlinks: frozenset[str],
+) -> ScopedCommit:
+    """Derive scoped work from caller-authorized tree bytes and dependency claims.
+
+    The caller authenticates the candidate and supplies a complete conservative
+    ownership/dependency declaration; this does not prove those claims. Full
+    release qualification and actual job execution are separate obligations.
+    """
+    path = _path(policy_path)
+    if path.endswith("/") or re.fullmatch(r"[0-9a-f]{64}", policy_sha256) is None:
+        raise ValueError("invalid source-bound scope authority")
+    source = inventory.snapshot_git(
+        root,
+        candidate,
+        targets=frozenset({path}),
+        excluded_gitlinks=excluded_gitlinks,
+        max_object_bytes=1048576,
+        max_total_bytes=1048576,
+    )
+    if source.revision != candidate or len(source.files) != 1:
+        raise ValueError("scope declaration missing from candidate")
+    raw = source.files[0].data
+    if hashlib.sha256(raw).hexdigest() != policy_sha256:
+        raise ValueError("scope declaration digest mismatch")
+    document: object = json.loads(raw, object_pairs_hook=_unique_json)
+    if not isinstance(document, dict):
+        raise ValueError("invalid scope declaration")
+    obj = cast(dict[str, object], document)
+    if set(obj) != {"scope", "full_on", "targets"}:
+        raise ValueError("invalid scope declaration fields")
+    policy = parse_policy(obj["scope"])
+    full_on = obj["full_on"]
+    targets = obj["targets"]
+    if not isinstance(full_on, list) or not full_on or not isinstance(targets, dict):
+        raise ValueError("missing safety boundaries or targets")
+    boundaries = tuple(_path(x) for x in cast(list[object], full_on))
+    if len(boundaries) != len(set(boundaries)):
+        raise ValueError("duplicate full-work boundary")
+    target_map = cast(dict[str, object], targets)
+    domains = {domain for _, domain in policy.owners}
+    if set(target_map) != domains or not domains:
+        raise ValueError("target domains do not match owners")
+    by_domain: dict[str, tuple[str, ...]] = {}
+    for domain, value in target_map.items():
+        if not isinstance(value, list):
+            raise ValueError("invalid target declaration")
+        names = tuple(_domain(x) for x in cast(list[object], value))
+        if not names or len(names) != len(set(names)) or len(names) > 128:
+            raise ValueError("missing or duplicate target")
+        by_domain[domain] = names
+    try:
+        changes = _changes(root, base, candidate)
+    except (OSError, ValueError, UnicodeError, TimeoutError, process.SubprocessError):
+        return ScopedCommit(
+            base, candidate, policy_sha256, _full(policy, "invalid diff"), ()
+        )
+    if any(
+        name == boundary or (boundary.endswith("/") and name.startswith(boundary))
+        for name, _, _ in changes
+        for boundary in (*boundaries, path)
+    ) or any(
+        any(
+            part.lower().split(".")[0] in {"abi", "safety", "security"}
+            for part in PurePosixPath(name).parts
+        )
+        for name, _, _ in changes
+    ):
+        selection = _full(policy, "safety or scope declaration changed")
+    else:
+        selection = select(root, base, candidate, policy)
+    jobs = tuple(
+        sorted({job for domain in selection.affected for job in by_domain[domain]})
+    )
+    if selection.mode == "scoped" and not jobs:
+        raise ValueError("scoped selection has no targets")
+    return ScopedCommit(base, candidate, policy_sha256, selection, jobs)
+
+
+def validate_scoped_results(
+    selection: ScopedCommit,
+    results: tuple[tuple[str, str], ...],
+) -> None:
+    """Check caller-authenticated results for exactly the selected scoped jobs."""
+    if selection.selection.mode != "scoped" or not selection.targets:
+        raise ValueError("not a nonempty scoped qualification")
+    found = dict(results)
+    if (
+        len(found) != len(results)
+        or set(found) != set(selection.targets)
+        or any(status != "success" for status in found.values())
+    ):
+        raise ValueError("missing, unexpected or unsuccessful scoped result")
