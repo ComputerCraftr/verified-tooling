@@ -152,6 +152,8 @@ mandatory in CI because local hooks can be skipped.
 
 Install the exact versions in `requirements-quality.txt` with
 `python3 -B -m pip install --no-compile -r requirements-quality.txt`.
+Consumers can include this manifest from their own requirements file and pin
+project-specific dependencies separately.
 Run `python3 -B -m quality.python_quality` at this repository root or
 `python3 -B -m verified_tooling.quality.python_quality .` in a consumer.
 Consumers install their own pinned tool versions. The runner reports
