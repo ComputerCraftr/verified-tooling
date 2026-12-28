@@ -11,14 +11,13 @@ a process crash can still release the kernel lock. No arbitrary PID is killed.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 import importlib
 import json
 import math
 import os
 from pathlib import Path
-import signal
 import stat
 import subprocess
 import sys
@@ -40,6 +39,27 @@ process = cast(
     importlib.import_module(
         f"{_prefix}.python_process" if _prefix else "python_process"
     ),
+)
+
+
+class _GroupModule(Protocol):
+    GroupUnverified: type[RuntimeError]
+
+    def run_group(
+        self,
+        command: Sequence[str],
+        *,
+        cwd: Path | None,
+        env: Mapping[str, str] | None,
+        timeout: float | None,
+        cleanup_seconds: float,
+        check: Callable[[], None],
+    ) -> int: ...
+
+
+_groups = cast(
+    _GroupModule,
+    importlib.import_module(f"{_prefix}.process_group" if _prefix else "process_group"),
 )
 
 
@@ -151,147 +171,23 @@ class Lease:
             raise RuntimeError("child supervision requires the acquiring main thread")
         self.assert_current()
         self._verify_receipt()
-        pending: list[int] = []
 
-        def on_signal(signum: int, _frame: object) -> None:
-            if not pending:
-                pending.append(signum)
-
-        previous = {
-            sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)
-        }
-        for sig in previous:
-            signal.signal(sig, on_signal)
-        child: subprocess.Popen[str] | None = None
-        if not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
-            for sig, handler in previous.items():
-                signal.signal(sig, handler)
-            raise RuntimeError("process-group supervision requires waitid(WNOWAIT)")
-        if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
-            for sig, handler in previous.items():
-                signal.signal(sig, handler)
-            raise RuntimeError("process-group supervision requires default SIGCHLD")
-
-        def exited() -> bool:
-            assert child is not None
-            try:
-                return (
-                    os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-                    is not None
-                )
-            except (ChildProcessError, OSError) as error:
-                self._unsafe = True
-                raise RuntimeError(
-                    "child identity or exclusive reaping lost"
-                ) from error
-
-        def group_probe() -> bool:
-            assert child is not None
-            try:
-                os.killpg(child.pid, 0)
-                return True
-            except ProcessLookupError:
-                return False
-            except PermissionError:
-                # This includes an unreaped zombie on macOS. It does not prove
-                # the group is empty: an inaccessible live member may remain.
-                return True
-            except OSError as error:
-                self._unsafe = True
-                raise RuntimeError("cannot verify child process group") from error
-
-        def signal_group(signum: int) -> None:
-            assert child is not None
-            exited()  # The unreaped child pins this process-group identity.
-            try:
-                os.killpg(child.pid, signum)
-            except PermissionError:
-                # No member can be signalled; the post-reap probe remains
-                # mandatory and will fail closed if an inaccessible member lives.
-                pass
-            except OSError as error:
-                self._unsafe = True
-                raise RuntimeError(
-                    "cannot signal pinned child process group"
-                ) from error
-
-        def signalable() -> bool:
-            assert child is not None
-            exited()
-            try:
-                os.killpg(child.pid, 0)
-                return True
-            except PermissionError:
-                return False
-            except ProcessLookupError:
-                return False
-            except OSError as error:
-                self._unsafe = True
-                raise RuntimeError("cannot probe pinned child process group") from error
-
-        def finish_group(*, stop: bool) -> None:
-            assert child is not None
-            if not stop and not exited():
-                raise RuntimeError("group cleanup started before leader exit")
-            signal_group(signal.SIGTERM)
-            deadline = time.monotonic() + cleanup_seconds
-            while not exited() or signalable():
-                if time.monotonic() >= deadline:
-                    signal_group(signal.SIGKILL)
-                    deadline = time.monotonic() + cleanup_seconds
-                    while not exited():
-                        if time.monotonic() >= deadline:
-                            self._unsafe = True
-                            raise RuntimeError("child process did not exit")
-                        time.sleep(0.05)
-                    break
-                time.sleep(0.05)
-            # The leader was not reaped before the last signal, so its PID and
-            # group could not be recycled while they were being signalled.
-            child.wait()
-            deadline = time.monotonic() + cleanup_seconds
-            while group_probe():
-                if time.monotonic() >= deadline:
-                    self._unsafe = True
-                    raise RuntimeError("child process group did not disappear")
-                time.sleep(0.05)
+        def check() -> None:
+            self.assert_current()
+            self._verify_receipt()
 
         try:
-            child = process.Popen(
-                list(command),
+            return _groups.run_group(
+                command,
                 cwd=cwd,
                 env=env,
-                start_new_session=True,
-                text=True,
-                encoding="utf-8",
+                timeout=timeout,
+                cleanup_seconds=cleanup_seconds,
+                check=check,
             )
-            deadline = None if timeout is None else time.monotonic() + timeout
-            try:
-                while True:
-                    self.assert_current()
-                    self._verify_receipt()
-                    if pending:
-                        raise InterruptedError(
-                            f"child interrupted by signal {pending[0]}"
-                        )
-                    if exited():
-                        finish_group(stop=False)
-                        if pending:
-                            raise InterruptedError(
-                                f"child interrupted by signal {pending[0]}"
-                            )
-                        assert child.returncode is not None
-                        return child.returncode
-                    if deadline is not None and time.monotonic() >= deadline:
-                        raise TimeoutError("leased child timed out")
-                    time.sleep(0.05)
-            except BaseException:
-                if not self._unsafe and child.returncode is None:
-                    finish_group(stop=True)
-                raise
-        finally:
-            for sig, handler in previous.items():
-                signal.signal(sig, handler)
+        except _groups.GroupUnverified:
+            self._unsafe = True
+            raise
 
 
 @contextmanager

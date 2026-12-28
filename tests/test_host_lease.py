@@ -533,7 +533,8 @@ class HostLeaseTests(unittest.TestCase):
         repo = Path(__file__).resolve().parents[1]
         package = self.root / "verified_tooling"
         package.mkdir()
-        shutil.copyfile(repo / "python_process.py", package / "python_process.py")
+        for name in ("python_process.py", "process_group.py"):
+            shutil.copyfile(repo / name, package / name)
         shutil.copytree(
             repo / "host_lease",
             package / "host_lease",

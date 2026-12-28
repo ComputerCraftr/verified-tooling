@@ -1,0 +1,187 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Supervise one POSIX process group without acquiring a host lease.
+
+The direct child must remain exclusively reaped here, and SIGCHLD must have its
+default disposition. The exited leader remains unreaped until after all group
+signals; then the group must report ESRCH before success. New sessions/groups,
+supervisor crashes and external reapers are outside this bounded guarantee.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+import os
+import importlib
+from pathlib import Path
+import signal
+import subprocess
+import threading
+import time
+from typing import Any, Protocol, cast
+
+
+class _ProcessModule(Protocol):
+    def Popen(self, *args: Any, **kwargs: Any) -> subprocess.Popen[str]: ...
+
+
+process = cast(
+    _ProcessModule,
+    importlib.import_module(
+        f"{__package__}.python_process" if __package__ else "python_process"
+    ),
+)
+
+
+class GroupUnverified(RuntimeError):
+    """The group could not be proven empty; caller must retain owned state."""
+
+
+class GroupInterrupted(InterruptedError):
+    def __init__(self, signum: int) -> None:
+        super().__init__(f"child interrupted by signal {signum}")
+        self.signum = signum
+
+
+def run_group(
+    command: Sequence[str],
+    *,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
+    timeout: float | None = None,
+    cleanup_seconds: float = 3.0,
+    check: Callable[[], None] | None = None,
+    on_spawn: Callable[[int], None] | None = None,
+) -> int:
+    """Run with inherited standard streams and require group quiescence."""
+    import math
+
+    if os.name != "posix" or not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
+        raise RuntimeError("supervision requires POSIX waitid(WNOWAIT)")
+    if threading.current_thread() is not threading.main_thread():
+        raise RuntimeError("supervision requires the main thread")
+    if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
+        raise RuntimeError("supervision requires default SIGCHLD")
+    if not command or any(not isinstance(part, str) or not part for part in command):
+        raise ValueError("command must contain nonempty strings")
+    for value in (timeout, cleanup_seconds):
+        if value is not None and (
+            isinstance(value, bool) or not math.isfinite(value) or value <= 0
+        ):
+            raise ValueError("timeout must be positive and finite")
+    pending: list[int] = []
+
+    def on_signal(signum: int, _frame: object) -> None:
+        if not pending:
+            pending.append(signum)
+
+    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+    for sig in previous:
+        signal.signal(sig, on_signal)
+    child: subprocess.Popen[str] | None = None
+    unsafe = False
+
+    def exited() -> bool:
+        nonlocal unsafe
+        assert child is not None
+        try:
+            return (
+                os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                is not None
+            )
+        except (ChildProcessError, OSError) as error:
+            unsafe = True
+            raise GroupUnverified("child identity or exclusive reaping lost") from error
+
+    def signal_group(signum: int) -> None:
+        nonlocal unsafe
+        assert child is not None
+        exited()
+        try:
+            os.killpg(child.pid, signum)
+        except PermissionError:
+            pass
+        except OSError as error:
+            unsafe = True
+            raise GroupUnverified("cannot signal pinned child process group") from error
+
+    def probe(*, pinned: bool) -> bool:
+        nonlocal unsafe
+        assert child is not None
+        if pinned:
+            exited()
+        try:
+            os.killpg(child.pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return not pinned
+        except OSError as error:
+            unsafe = True
+            raise GroupUnverified("cannot probe child process group") from error
+
+    def finish(*, stop: bool, signum: int = signal.SIGTERM) -> None:
+        nonlocal unsafe
+        assert child is not None
+        if not stop and not exited():
+            raise RuntimeError("group cleanup started before leader exit")
+        signal_group(signum)
+        deadline = time.monotonic() + cleanup_seconds
+        while not exited() or probe(pinned=True):
+            if time.monotonic() >= deadline:
+                signal_group(signal.SIGKILL)
+                deadline = time.monotonic() + cleanup_seconds
+                while not exited():
+                    if time.monotonic() >= deadline:
+                        unsafe = True
+                        raise GroupUnverified("child process did not exit")
+                    time.sleep(0.05)
+                break
+            time.sleep(0.05)
+        child.wait()
+        deadline = time.monotonic() + cleanup_seconds
+        while probe(pinned=False):
+            if time.monotonic() >= deadline:
+                unsafe = True
+                raise GroupUnverified("child process group did not disappear")
+            time.sleep(0.05)
+
+    try:
+        if check is not None:
+            check()
+        child = process.Popen(
+            list(command),
+            cwd=cwd,
+            env=env,
+            start_new_session=True,
+            text=True,
+            encoding="utf-8",
+        )
+        deadline = None if timeout is None else time.monotonic() + timeout
+        try:
+            if on_spawn is not None:
+                on_spawn(child.pid)
+            while True:
+                if check is not None:
+                    check()
+                if pending:
+                    raise GroupInterrupted(pending[0])
+                if exited():
+                    finish(stop=False)
+                    if pending:
+                        raise GroupInterrupted(pending[0])
+                    assert child.returncode is not None
+                    return child.returncode
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise TimeoutError("supervised child timed out")
+                time.sleep(0.05)
+        except BaseException as error:
+            if not unsafe and child.returncode is None:
+                signum = (
+                    error.signum
+                    if isinstance(error, GroupInterrupted)
+                    else signal.SIGTERM
+                )
+                finish(stop=True, signum=signum)
+            raise
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
