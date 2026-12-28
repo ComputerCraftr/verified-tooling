@@ -3,6 +3,7 @@
 """Compare Git-tracked Isabelle sources with a pinned commit using Pure lexers."""
 
 import argparse
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 import os
 import stat
@@ -42,6 +43,29 @@ def source(name: str) -> bool:
     )
 
 
+def _record(
+    entry: bytes, tree: bool, seen: set[str], allow_gitlink: bool
+) -> tuple[str, str, str]:
+    metadata, sep, path = entry.partition(b"\t")
+    fields = metadata.split(b" ")
+    if not sep or len(fields) != 3:
+        raise ValueError("invalid Git record")
+    mode, middle, last = (part.decode("ascii") for part in fields)
+    oid, stage = (last, middle) if tree else (middle, last)
+    name = os.fsdecode(path)
+    if not name or name in seen or (not tree and stage != "0"):
+        raise ValueError("duplicate or unmerged Git entry")
+    seen.add(name)
+    if mode == "160000":
+        if not allow_gitlink or name != "verified_tooling":
+            raise ValueError("unauthorized gitlink")
+        if tree and stage != "commit":
+            raise ValueError("invalid gitlink kind")
+    elif tree and stage not in {"blob", "tree"}:
+        raise ValueError("unexpected Git object kind")
+    return name, mode, oid
+
+
 def records(
     raw: bytes, *, tree: bool, allow_gitlink: bool = False, all_files: bool = False
 ) -> dict[str, tuple[str, str]]:
@@ -50,25 +74,12 @@ def records(
     if not raw.endswith(b"\0"):
         raise ValueError("unterminated Git records")
     records: dict[str, tuple[str, str]] = {}
+    seen: set[str] = set()
     for entry in raw[:-1].split(b"\0"):
-        metadata, sep, path = entry.partition(b"\t")
-        fields = metadata.split(b" ")
-        if not sep or len(fields) != 3:
-            raise ValueError("invalid Git record")
-        mode, middle, last = (part.decode("ascii") for part in fields)
-        oid, stage = (last, middle) if tree else (middle, last)
-        name = os.fsdecode(path)
-        if not name or name in records or (not tree and stage != "0"):
-            raise ValueError("duplicate or unmerged Git entry")
+        name, mode, oid = _record(entry, tree, seen, allow_gitlink)
         if mode == "160000":
-            if not allow_gitlink or name != "verified_tooling":
-                raise ValueError("unauthorized gitlink")
-            if tree and stage != "commit":
-                raise ValueError("invalid gitlink kind")
             records[name] = (mode, oid)
             continue
-        if tree and stage not in {"blob", "tree"}:
-            raise ValueError("unexpected Git object kind")
         if source(name) or name == ".gitmodules" or all_files:
             if source(name) and mode not in {"100644", "100755"}:
                 raise ValueError("unsafe Isabelle source mode")
@@ -302,7 +313,13 @@ def check_dependency_stable(
             raise ValueError("verified_tooling source changed during comparison")
 
 
-def check(repo: Path, base: str, isabelle: str) -> Report:
+Inventory = dict[str, tuple[str, str]]
+Dynamic = Callable[[Path, Path, Path], None]
+
+
+def _inputs(
+    repo: Path, base: str, isabelle: str, strict: bool
+) -> tuple[Path, str, Inventory, Inventory, list[str]]:
     root = repo.resolve(strict=True)
     if not root.is_dir() or not base or base.startswith("-") or not isabelle:
         raise ValueError("invalid repository, revision or Isabelle executable")
@@ -329,6 +346,10 @@ def check(repo: Path, base: str, isabelle: str) -> Report:
         tree=True,
         allow_gitlink=True,
     )
+    if strict and set(paths) != {name for name in baseline if source(name)}:
+        raise ValueError(
+            "dynamic control requires identical tracked source inventories"
+        )
     missing = sorted(name for name in set(baseline) - set(index) if source(name))
     if missing:
         raise ValueError(
@@ -336,6 +357,50 @@ def check(repo: Path, base: str, isabelle: str) -> Report:
         )
     if any(baseline[name][0] != index[name][0] for name in baseline if source(name)):
         raise ValueError("tracked Isabelle source mode changed")
+    return root, revision, index, baseline, paths
+
+
+def _stage(
+    root: Path,
+    directory: Path,
+    paths: list[str],
+    index: Inventory,
+    baseline: Inventory,
+    old_blobs: Iterator[bytes],
+    jobs: list[str],
+    dynamic: bool,
+) -> tuple[list[tuple[bytes, tuple[int, ...]]], list[str]]:
+    added: list[str] = []
+    snapshots: list[tuple[bytes, tuple[int, ...]]] = []
+    total_bytes = 0
+    for i, name in enumerate(paths):
+        new, identity = read_source(root, name, index[name][0])
+        total_bytes += len(new)
+        if total_bytes > 256 * 1024 * 1024:
+            raise ValueError("Isabelle sources exceed total size limit")
+        snapshots.append((new, identity))
+        if name in baseline:
+            old = next(old_blobs)
+        else:
+            old = new
+            added.append(name)
+        (directory / f"{i}.old").write_bytes(old)
+        (directory / f"{i}.new").write_bytes(new)
+        if dynamic:
+            for side, content in (("old", old), ("new", new)):
+                target = directory / side / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+        jobs.append(f"{i} {'ml' if name.endswith('.ML') else 'outer'}")
+    return snapshots, added
+
+
+def check(
+    repo: Path, base: str, isabelle: str, *, dynamic: Dynamic | None = None
+) -> Report:
+    root, revision, index, baseline, paths = _inputs(
+        repo, base, isabelle, dynamic is not None
+    )
     old_oids = [baseline[name][1] for name in paths if name in baseline]
     module_oid = (
         index.get(".gitmodules", ("", ""))[1] if "verified_tooling" in index else ""
@@ -351,26 +416,19 @@ def check(repo: Path, base: str, isabelle: str) -> Report:
             max_total_bytes=256 * 1024 * 1024,
         )
     )
-    added: list[str] = []
     with tempfile.TemporaryDirectory(prefix="isabelle-lexical-control-") as temp:
         directory = Path(temp)
         jobs: list[str] = []
-        snapshots: list[tuple[bytes, tuple[int, ...]]] = []
-        total_bytes = 0
-        for i, name in enumerate(paths):
-            new, identity = read_source(root, name, index[name][0])
-            total_bytes += len(new)
-            if total_bytes > 256 * 1024 * 1024:
-                raise ValueError("Isabelle sources exceed total size limit")
-            snapshots.append((new, identity))
-            if name in baseline:
-                old = next(old_blobs)
-            else:
-                old = new
-                added.append(name)
-            (directory / f"{i}.old").write_bytes(old)
-            (directory / f"{i}.new").write_bytes(new)
-            jobs.append(f"{i} {'ml' if name.endswith('.ML') else 'outer'}")
+        snapshots, added = _stage(
+            root,
+            directory,
+            paths,
+            index,
+            baseline,
+            old_blobs,
+            jobs,
+            dynamic is not None,
+        )
         dependency: tuple[DependencyReport, ...] = ()
         dependency_state = None
         if module_oid:
@@ -383,10 +441,19 @@ def check(repo: Path, base: str, isabelle: str) -> Report:
                 directory,
                 jobs,
             )
+            if dynamic and any(
+                name.endswith(".thy") or name.rsplit("/", 1)[-1] in ("ROOT", "ROOTS")
+                for name in child_snapshots
+            ):
+                raise ValueError(
+                    "dynamic dependency theories require explicit session integration"
+                )
             dependency = (report,)
             dependency_state = (module_snapshot, child_snapshots)
         (directory / "jobs").write_text("\n".join(jobs) + "\n", encoding="ascii")
         run_lexer(isabelle, root, directory)
+        if dynamic:
+            dynamic(root, directory / "old", directory / "new")
         for name, snapshot in zip(paths, snapshots, strict=True):
             if read_source(root, name, index[name][0]) != snapshot:
                 raise ValueError(f"source changed during comparison: {name}")
