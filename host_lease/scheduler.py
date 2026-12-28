@@ -16,9 +16,8 @@ The module emits one `verified-tooling-scheduler-receipt-v1` JSON line on stdout
 child stdout and stderr go to stderr. Python callers may use `run_request`.
 Receipts identify job_id, generation, status, exit_code and private scratch;
 errors before enrollment instead contain schema, status and error. The CLI exits
-zero only for status passed. Claimed capacity is a caller-supplied reservation,
-not enforcement of the actual child usage. Live free memory and disk are
-separate incremental admission checks. Unsupported probes fail closed.
+zero only for status passed. Capacity claims are not usage enforcement.
+Live free memory and disk are separate incremental admission checks. Unsupported probes fail closed.
 
 A dead owner with an absent known group receives an abandoned receipt before
 release. A missing launch-group identity, live/unknown owner or surviving group
@@ -56,13 +55,14 @@ import signal
 import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from typing import cast
 from uuid import uuid4
 
 from .runtime import RuntimePaths, create_run_scratch, resource_directory
+from . import scratch_retirement
+from .scheduler_storage import atomic as _atomic
 from .platforms import supported
 from .docker_lifecycle import ContainerIdentity, observe, stop_owned
 from .profile import expand
@@ -94,27 +94,6 @@ _STATE_SCHEMA = "verified-tooling-scheduler-state-v1"
 
 class SchedulerCancelled(SchedulerError):
     """A waiting request received an interrupt."""
-
-
-def _atomic(path: Path, value: dict[str, object]) -> None:
-    if path.is_symlink() or (path.exists() and not path.is_file()):
-        raise SchedulerError("unsafe scheduler record")
-    fd, temporary = tempfile.mkstemp(prefix=".scheduler-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as out:
-            json.dump(value, out, sort_keys=True, separators=(",", ":"))
-            out.write("\n")
-            out.flush()
-            os.fsync(out.fileno())
-        os.replace(temporary, path)
-        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
 
 
 def _ps_env() -> dict[str, str]:
@@ -386,8 +365,24 @@ def _recover(directory: Path, state: dict[str, object]) -> list[dict[str, object
                 probed_pending = entry
                 continue
         scratch_value = cast(str, entry["scratch"])
+        group_safe = (entry["group"] is not None and _group_absent(entry)) or (
+            entry["group"] is None and phase in {"waiting", "reserved"}
+        )
         if scratch_value:
             scratch = Path(scratch_value)
+            if (
+                scratch.parent == directory
+                and not group_safe
+                and scratch_retirement.pending(scratch)
+            ):
+                result.append(entry)
+                continue
+            if (
+                scratch.parent == directory
+                and group_safe
+                and scratch_retirement.resume(scratch, entry)
+            ):
+                continue
             if (
                 scratch.parent != directory
                 or scratch.is_symlink()
@@ -454,6 +449,8 @@ def _recover(directory: Path, state: dict[str, object]) -> list[dict[str, object
             durable["docker"] = entry["docker"]
             durable["docker_observation"] = docker_result
             _atomic(receipt, durable)
+        if scratch_value and group_safe:
+            scratch_retirement.recover(scratch, entry, _atomic)
     result.extend(deferred)
     if probed_pending is not None:
         result.append(probed_pending)
@@ -753,6 +750,8 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
         if paths.resource_dir != directory:
             raise SchedulerError("resource directory changed after admission")
         update("reserved", admitted_scratch=str(paths.run_dir))
+        if request["_retire_scratch"]:
+            scratch_retirement.mark(paths.run_dir, entry, _atomic)
         if docker_config is not None:
             command = [
                 *command[:4],
@@ -828,12 +827,17 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
                 last_probe = time.monotonic()
                 check_docker()
 
+        def tree_retired() -> None:
+            if request["_retire_scratch"] and paths is not None:
+                scratch_retirement.attest(paths.run_dir, entry, _atomic)
+
         try:
             spawn_may_exist = True
             exit_code = groups.run_group(
                 command,
                 timeout=_duration(request["timeout_seconds"], maximum=86400),
                 on_spawn=started,
+                on_tree_retired=tree_retired,
                 check=check_cancelled,
                 stdout=stdout,
             )
@@ -886,6 +890,8 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             result["docker"] = entry["docker"]
             result["docker_observation"] = last_docker_observation
         update("completed", receipt=result)
+        if request["_retire_scratch"] and paths is not None:
+            scratch_retirement.retire(paths.run_dir, entry, result, _atomic)
         update("completed", remove=True)
         return result
     except BaseException as error:

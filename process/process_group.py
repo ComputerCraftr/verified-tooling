@@ -86,10 +86,15 @@ def run_group(
     cleanup_seconds: float = 3.0,
     check: Callable[[], None] | None = None,
     on_spawn: Callable[[int], None] | None = None,
+    on_tree_retired: Callable[[], None] | None = None,
     stdout: int | None = None,
     stderr: int | None = None,
 ) -> int:
-    """Run with inherited standard streams and require group quiescence."""
+    """Run with inherited standard streams and require group quiescence.
+
+    The optional tree callback fires only after an exclusive Linux subreaper
+    has verified that no adopted descendants remain. Other platforms omit it.
+    """
     import math
 
     if os.name == "nt":
@@ -279,5 +284,12 @@ def run_group(
                     linux_reaper.restore()
                 if linux_reaper.has_children():
                     raise GroupUnverified("unverified child outside the retired group")
+                if (
+                    on_tree_retired is not None
+                    and not unsafe
+                    and child is not None
+                    and child.returncode is not None
+                ):
+                    on_tree_retired()
             except OSError as error:
                 raise GroupUnverified("cannot restore child subreaper state") from error

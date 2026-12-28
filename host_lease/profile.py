@@ -79,7 +79,7 @@ def expand(value: object) -> object:
         "request",
         "command",
     }
-    optional = {"docker", "resume_token", "requeue_seconds"}
+    optional = {"docker", "resume_token", "requeue_seconds", "retire_scratch"}
     if not required <= set(job) <= required | optional or not isinstance(
         job["profile"], str
     ):
@@ -87,6 +87,14 @@ def expand(value: object) -> object:
     path = Path(job["profile"])
     profile = _read(path)
     shard = {name: job[name] for name in ("source", "scope", "toolchain", "features")}
+    if job.get("retire_scratch", False) is True:
+        features = job["features"]
+        if (
+            not isinstance(features, list)
+            or "verified-tooling:retire-scratch-v1" in features
+        ):
+            raise ValueError("invalid retirement shard features")
+        shard["features"] = [*features, "verified-tooling:retire-scratch-v1"]
     shard.update(host=socket.gethostname(), platform=sys.platform)
     result: dict[str, object] = {
         "schema": "verified-tooling-scheduler-request-v2",

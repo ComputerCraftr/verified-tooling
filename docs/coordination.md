@@ -85,3 +85,9 @@ claim fits current headroom after the reserve gets first consideration. Older
 tickets that do not fit retain their position. A younger job never displaces
 an active job. This exception is limited to host-wide Mac memory pressure.
 Per-executor Linux limits cannot establish what another queued worker can use.
+
+### Optional run scratch retirement
+
+Scheduler jobs retain scratch by default. A raw scheduler request or profile job may opt in with `"retire_scratch": true`; this policy is included in fair-shard identity. The scheduler only removes a private run after its existing supervisor has verified that the child group and, on Linux, an exclusive subreaper's adopted descendants are gone. It publishes and syncs a compact sibling `retired-<job_id>.json` before removal; that record contains the original receipt. The returned receipt's `scratch` path can therefore be absent for opted-in jobs.
+
+Only the scheduler's intent, descendant attestation, receipt, and optional empty `stdout.log` and `stderr.log` are disposable. Bytecode, nested directories, nonempty logs, links, unexpected files, missing records and uncertain ownership hold the scratch. A dead owner can be recovered only after a durable descendant attestation and an absent process group. macOS and any run where the Linux subreaper could not establish exclusive tracking retain scratch; a process escaping the supervised group is never assumed dead. Existing requests and their in-scratch receipts are unchanged.

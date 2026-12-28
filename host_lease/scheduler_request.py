@@ -29,6 +29,8 @@ def validate(
     keys = {"schema", "runtime_root", "limits", "request", "command"}
     if has_key(value, "docker"):
         keys.add("docker")
+    if has_key(value, "retire_scratch"):
+        keys.add("retire_scratch")
     if has_key(value, "shard"):
         keys.add("shard")
     if has_key(value, "resume_token"):
@@ -42,6 +44,12 @@ def validate(
         if "shard" not in payload:
             raise ValueError("fair scheduler request requires a shard")
         fair_id: str | None = shard_id(payload["shard"])
+        shard = cast(dict[str, object], payload["shard"])
+        features = cast(list[object], shard["features"])
+        if ("verified-tooling:retire-scratch-v1" in features) != (
+            payload.get("retire_scratch", False) is True
+        ):
+            raise ValueError("retirement policy differs from shard identity")
         requeue_window = duration(payload.get("requeue_seconds", 60), maximum=300)
         token_value = payload.get("resume_token")
         legacy = payload.get("legacy_lock")
@@ -125,6 +133,10 @@ def validate(
             assert isinstance(arg, str)
             if arg.startswith(("-l", "--label", "--cidfile")):
                 raise ValueError("Docker label and CID are scheduler-owned")
+    retire_scratch = payload.get("retire_scratch", False)
+    if type(retire_scratch) is not bool:
+        raise ValueError("retire_scratch must be boolean")
+    request["_retire_scratch"] = retire_scratch
     request["_requeue_seconds"] = requeue_window
     request["_resume_token"] = token_value
     request["_legacy_lock"] = legacy
