@@ -196,6 +196,14 @@
       ],
       "sha256": "7a0b4b9dd04f7fa19ffda86760da439f12dd1b92e3a909dd6564e802d6a2bb20"
     },
+    "tests/test_clang_safeguards.py": {
+      "cases": [
+        "test_clang_safeguards.ClangSafeguardTests.test_format_markers_and_path_escape_are_refused",
+        "test_clang_safeguards.ClangSafeguardTests.test_real_format_entry_enforces_safeguards",
+        "test_clang_safeguards.ClangSafeguardTests.test_scoped_ignore_and_format_configuration"
+      ],
+      "sha256": "fdfbb24612bcbbe212357a2aa8933fd2989897262310d66c0c04a9c791c09d20"
+    },
     "tests/test_clang_structure.py": {
       "cases": [
         "test_clang_structure.ClangStructureTests.test_native_namespace_fields_functions_and_tidy_threshold",
@@ -205,6 +213,24 @@
         "test_clang_structure.ClangStructureTests.test_untrusted_macro_location_is_refused"
       ],
       "sha256": "0f1b1bebb3b8e63b4fd65f04d851e0fa9d8df52f7f129aa13eb4b076ed509e7d"
+    },
+    "tests/test_clang_tidy_plan.py": {
+      "cases": [
+        "test_clang_tidy_plan.ClangTidyPlanTests.test_context_and_malformed_database_controls",
+        "test_clang_tidy_plan.ClangTidyPlanTests.test_dependency_output_rejects_duplicates_and_links"
+      ],
+      "sha256": "307e476763edf8db17eec7028d99385d70b3c33039e9562f53e6ea32e57c4391"
+    },
+    "tests/test_clang_tidy_snapshot.py": {
+      "cases": [
+        "test_clang_tidy_snapshot.ClangTidySnapshotTests.test_external_dependency_requires_exact_authority",
+        "test_clang_tidy_snapshot.ClangTidySnapshotTests.test_quality_entry_runs_real_selected_plan",
+        "test_clang_tidy_snapshot.ClangTidySnapshotTests.test_real_c_translation_unit_and_header",
+        "test_clang_tidy_snapshot.ClangTidySnapshotTests.test_real_context_coverage_and_fail_closed_controls",
+        "test_clang_tidy_snapshot.ClangTidySnapshotTests.test_real_include_cleaner_rejects_unused_guarded_header",
+        "test_clang_tidy_snapshot.ClangTidySnapshotTests.test_real_namespace_and_complexity_threshold"
+      ],
+      "sha256": "5256152e1b3c85105003e8670eb9969012778d53619bbf130a0bbb2431c61160"
     },
     "tests/test_clone_policy.py": {
       "cases": [

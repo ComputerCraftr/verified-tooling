@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
+from . import clang_safeguards
+
 _prefix = (__package__ or "").rpartition(".")[0]
 process: Any = importlib.import_module(
     f"{_prefix}.process.python_process" if _prefix else "process.python_process"
@@ -94,6 +96,11 @@ def check_snapshot(
     )
     if not snapshot.files:
         raise ValueError("C source inventory is empty")
+    selected = tuple(item.entry.path for item in snapshot.files)
+    clang_safeguards.check_ignored(root, selected)
+    clang_safeguards.check_format_config(root, selected)
+    for item in snapshot.files:
+        clang_safeguards.check_format_content(item.data)
     patterns = ["*" + suffix for suffix in sorted(SUFFIXES)]
     env = {
         key: value for key, value in os.environ.items() if not key.startswith("GIT_")
@@ -162,6 +169,8 @@ def check_snapshot(
     )
     if index_again.returncode != 0:
         raise ValueError("staged C source inventory changed during checking")
+    clang_safeguards.check_ignored(root, selected)
+    clang_safeguards.check_format_config(root, selected)
     again = inventory.snapshot_git(
         root,
         revision,

@@ -36,3 +36,41 @@ their corresponding `.c` or `.h` filename. The formatter digest identifies the
 invoked executable; if that executable is a launcher, it does not authenticate a
 separate binary or runtime loaded by the launcher. The caller owns toolchain
 provenance and checkout isolation.
+
+`clang_tidy.check_snapshot` is an opt-in, POSIX-oriented gate for an explicitly
+selected set of tracked C/C++ translation units and headers. The caller supplies
+an exact commit, an independently authenticated `selection_digest`, and
+separately pinned compilation-database, compiler, tidy and preset SHA-256
+digests. Each selected translation unit
+must have at least one distinct argument-array compile context with an explicit
+matching `--target` and `-std`; shell commands, response files, plugins,
+suppression flags and unrecognized flags are refused. The compiler and tidy
+executable hashes, exact version strings, resource directory, original and
+actual arguments, dependency outputs, source hashes and nonempty per-job
+receipts are returned. Compiler and tidy version numbers must match.
+
+The compiler discovers dependencies for each translation unit and for each
+selected header in every owning context. Every in-tree dependency must be in the
+Git-selected source inventory; every external dependency needs an exact caller
+SHA-256, and unused external entries and unowned headers are errors. The checker
+runs the canonical preset's real clang-tidy on each TU and header context, with
+warnings as errors and cognitive threshold 25. Header runs append an explicit
+header language; dependency and tidy invocations also add `--no-default-config`
+and an authenticated compiler resource directory. It rejects source suppression
+markers, ignored selected files, format-disable settings, symlinks, stale inputs,
+unknown diagnostics and incomplete tool output. A caller must still authenticate
+the tools, expected plan, flags and external manifest, and exclude concurrent
+source or tool writers. The receipt covers only the explicitly selected contexts;
+it does not prove total project coverage, runtime behavior, generated code or
+that an executable's dynamically loaded components are trustworthy.
+
+`quality --clang-plan /absolute/plan.json --clang-plan-sha256 SHA256` opts into
+this gate. The plan is an external UTF-8 JSON object with exact `revision`,
+`selection_sha256`, `compile_database_sha256`, `compiler_sha256`, `tidy_sha256`,
+`preset_sha256`, `translation_units`, `headers`,
+`compile_database`, `clang`, `clang_tidy`, `compiler_version`, `tidy_version`,
+`target` and `external_dependencies` fields. The independently pinned plan
+hash binds the intended selection and database hash; constructing both from an
+untrusted database and accepting the result as its own authority is insufficient.
+The plan and database must be regular non-symlink files outside the checkout.
+The existing clang-format gate is separate and its behavior is unchanged.

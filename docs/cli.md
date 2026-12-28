@@ -116,3 +116,12 @@ callers and keep them stopped. All participants must share the same profile and
 lock identity. Unknown process retirement, an unverified Docker container or an
 unavailable engine retains the reservation rather than proving cleanup. See
 [coordination](coordination.md) and the [client guide](../clients/README.md).
+
+An explicitly authorized C/C++ compile-context check may be added to `vt-quality`
+with `--clang-plan /absolute/plan.json --clang-plan-sha256 EXPECTED_SHA256`.
+Both flags are required together. The expected plan digest must come from the
+caller’s independent authority; the plan binds the exact Git revision, selected
+TUs and headers, compilation-database and tool digests, tool versions, target and external
+dependency digests. The supported flags and limitations are documented in
+[Native build policy](../build_policy/README.md). This option does not imply that
+unselected files or generated sources were checked.

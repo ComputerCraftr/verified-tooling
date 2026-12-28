@@ -178,6 +178,8 @@ def run(
     rust_manifest: str | None = None,
     rust_mode: str = "production",
     teardown_exceptions: tuple[TeardownException, ...] = (),
+    clang_plan: Path | None = None,
+    clang_plan_sha256: str | None = None,
 ) -> list[str]:
     root = root.resolve(strict=True)
     pins = {name: version(name) for name in _PINS}
@@ -213,6 +215,18 @@ def run(
             raise ValueError("Rust manifest outside tracked inventory")
         native = rust.run(root, rust_manifest, rust_mode)
         verify_generation(root, snapshot)
+    clang = None
+    if (clang_plan is None) != (clang_plan_sha256 is None):
+        raise ValueError("clang plan requires an independent expected SHA-256")
+    if clang_plan is not None and clang_plan_sha256 is not None:
+        prefix = (__package__ or "").rpartition(".")[0]
+        module = importlib.import_module(
+            ".".join(filter(None, (prefix, "build_policy", "clang_tidy_quality")))
+        )
+        clang = module.run(
+            root, snapshot.revision, links, clang_plan, clang_plan_sha256
+        )
+        verify_generation(root, snapshot)
     ids = [(f.entry.path, f.entry.mode, f.sha256) for f in snapshot.files]
     print(
         json.dumps(
@@ -221,6 +235,7 @@ def run(
                 revision=snapshot.revision,
                 tools=pins,
                 rust=native,
+                clang=clang,
                 excluded_gitlinks={e.path: e.oid for e in snapshot.excluded_gitlinks},
                 selected=len(ids),
                 inventory_sha256=hashlib.sha256(json.dumps(ids).encode()).hexdigest(),
@@ -237,6 +252,8 @@ def main() -> None:
     parser.add_argument("--baseline")
     parser.add_argument("--gitlink", action="append", default=[])
     parser.add_argument("--rust-manifest")
+    parser.add_argument("--clang-plan", type=Path)
+    parser.add_argument("--clang-plan-sha256")
     parser.add_argument(
         "--rust-mode", choices=("adapter", "production"), default="production"
     )
@@ -247,4 +264,6 @@ def main() -> None:
         baseline=args.baseline,
         rust_manifest=args.rust_manifest,
         rust_mode=args.rust_mode,
+        clang_plan=args.clang_plan,
+        clang_plan_sha256=args.clang_plan_sha256,
     )

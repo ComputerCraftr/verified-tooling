@@ -1,0 +1,4 @@
+Checks: '-*,google-build-using-namespace,clang-analyzer-*,bugprone-*,performance-*,misc-include-cleaner,misc-no-recursion,portability-*,readability-*'
+WarningsAsErrors: '*'
+CheckOptions:
+  readability-function-cognitive-complexity.Threshold: '25'
