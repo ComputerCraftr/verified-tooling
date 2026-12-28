@@ -1,0 +1,238 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Compare Cargo's complete per-harness listings with its actual libtest runs.
+
+Cargo progress lines identify harnesses. Captured child output is displayed and
+bounded; unsupported or ambiguous formats fail closed. This is execution evidence,
+not proof that the test suite itself is complete or adequate.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import importlib
+import os
+import re
+import tempfile
+
+from .libtest import libtest_inventory
+
+_prefix = (__package__ or "").rpartition(".")[0]
+process = importlib.import_module(
+    f"{_prefix}.process.python_process" if _prefix else "process.python_process"
+)
+OUTPUT_LIMIT = 32 * 1024 * 1024
+_HEADER = re.compile(r"^\s*(Running .+ \(.+\)|Doc-tests .+)$")
+_RUNNING = re.compile(r"running ([0-9]+) tests?")
+_SUMMARY = re.compile(
+    r"test result: (ok|FAILED)\. ([0-9]+) passed; ([0-9]+) failed; "
+    r"([0-9]+) ignored; ([0-9]+) measured; ([0-9]+) filtered out; "
+    r"finished in [0-9]+(?:\.[0-9]+)?s"
+)
+
+
+@dataclass(frozen=True)
+class Harness:
+    name: str
+    lines: tuple[str, ...]
+
+
+def _sections(output: str) -> tuple[Harness, ...]:
+    result: list[Harness] = []
+    name: str | None = None
+    lines: list[str] = []
+    for line in output.splitlines():
+        header = _HEADER.fullmatch(line)
+        if header:
+            if name is not None:
+                result.append(Harness(name, tuple(lines)))
+            name, lines = header[1], []
+        elif name is None:
+            if line.lstrip().startswith(
+                ("test result:", "running ", "test ")
+            ) or line.endswith((": test", ": benchmark")):
+                raise ValueError("libtest output without Cargo harness boundary")
+        else:
+            lines.append(line)
+    if name is not None:
+        result.append(Harness(name, tuple(lines)))
+    if not result or len({item.name for item in result}) != len(result):
+        raise ValueError("missing or duplicate Cargo harness")
+    return tuple(result)
+
+
+def _inventory(harness: Harness) -> set[str]:
+    nonempty = [line for line in harness.lines if line]
+    if not nonempty or not re.fullmatch(r"[0-9]+ tests?, 0 benchmarks?", nonempty[-1]):
+        raise ValueError("missing listing totals or unsupported benchmarks")
+    return libtest_inventory("\n".join(nonempty))
+
+
+def _results(
+    harness: Harness, listed: set[str], ignored: set[str], *, allow_empty: bool
+) -> int:
+    lines = [line for line in harness.lines if line]
+    if len(lines) < 2 or not (running := _RUNNING.fullmatch(lines[0])):
+        raise ValueError("missing libtest running count")
+    summary = _SUMMARY.fullmatch(lines[-1])
+    if summary is None:
+        raise ValueError("missing or malformed libtest summary")
+    cases: dict[str, str] = {}
+    for line in lines[1:-1]:
+        progress = re.fullmatch(r"test (.+) has been running for over 60 seconds", line)
+        if progress:
+            if progress[1] not in listed:
+                raise ValueError("progress for unknown test")
+            continue
+        match = re.fullmatch(r"test (.+) \.\.\. (ok|FAILED|ignored(?:, .*)?)", line)
+        if not match:
+            raise ValueError("malformed or extra test outcome")
+        name, status = match.groups()
+        if name not in listed and name.endswith(" - should panic"):
+            name = name.removesuffix(" - should panic")
+        if name not in listed or name in cases:
+            raise ValueError("missing, duplicate or unexpected test name")
+        cases[name] = "ignored" if status.startswith("ignored") else status
+    passed = len(listed - ignored)
+    if (
+        int(running[1]) != len(listed)
+        or set(cases) != listed
+        or {name for name, status in cases.items() if status == "ignored"} != ignored
+        or any(status == "FAILED" for status in cases.values())
+        or summary[1] != "ok"
+        or tuple(int(summary[i]) for i in range(2, 6)) != (passed, 0, len(ignored), 0)
+    ):
+        raise ValueError("libtest listing, outcomes and summary disagree")
+    if passed == 0 and (listed or not allow_empty):
+        raise ValueError("selected harness has no passing test")
+    return passed
+
+
+def validate_workspace(
+    listing: str,
+    ignored_listing: str,
+    run: str,
+    exit_code: int,
+    *,
+    allow_incidental_empty: bool = False,
+) -> int:
+    """Require exact per-harness names, ignored status, counts and passing results."""
+    if type(exit_code) is not int or exit_code != 0:
+        raise ValueError("Cargo test failed")
+    listings, ignored, runs = map(_sections, (listing, ignored_listing, run))
+    names = tuple(item.name for item in listings)
+    if names != tuple(item.name for item in ignored) or names != tuple(
+        item.name for item in runs
+    ):
+        raise ValueError("Cargo harnesses differ between listing and execution")
+    total = 0
+    for listed_section, ignored_section, run_section in zip(
+        listings, ignored, runs, strict=True
+    ):
+        all_tests = _inventory(listed_section)
+        ignored_tests = _inventory(ignored_section)
+        if not ignored_tests <= all_tests:
+            raise ValueError("ignored tests missing from inventory")
+        header = run_section.name.replace("\\", "/")
+        incidental = allow_incidental_empty and (
+            header.startswith("Running unittests src/main.rs (")
+            or header.startswith("Running unittests src/bin/")
+            or header.startswith("Running tests/")
+        )
+        total += _results(
+            run_section,
+            all_tests,
+            ignored_tests,
+            allow_empty=header.startswith("Doc-tests ") or incidental,
+        )
+    if total == 0:
+        raise ValueError("workspace selected no passing tests")
+    return total
+
+
+def _command(command: list[str]) -> tuple[list[str], list[str]]:
+    if command[:2] == ["cargo", "test"]:
+        start = 2
+    elif command[:3] == ["cargo", "miri", "test"]:
+        start = 3
+    else:
+        raise ValueError("expected Cargo or Cargo Miri test")
+    if "--" in command:
+        split = command.index("--")
+        if split < start or "--" in command[split + 1 :]:
+            raise ValueError("invalid Cargo arguments")
+        cargo, arguments = command[:split], command[split + 1 :]
+    else:
+        cargo, arguments = command[:], []
+    if any(
+        arg in ("--list", "--ignored", "--include-ignored", "--quiet", "-q")
+        or arg.startswith(("--format", "--report-time", "--skip"))
+        for arg in arguments
+    ) or any(arg in ("--quiet", "-q", "--no-run") for arg in cargo):
+        raise ValueError("unsupported Cargo/libtest output mode")
+    return cargo, [arg for arg in arguments if arg != "--nocapture"]
+
+
+def _diagnostic(text: str) -> None:
+    if text:
+        print(text[-65536:], end="", flush=True)
+
+
+def _capture(command: list[str], timeout: int) -> tuple[str, int]:
+    with tempfile.TemporaryFile() as output:
+        env = os.environ | {"CARGO_TERM_COLOR": "never", "NO_COLOR": "1"}
+        try:
+            result = process.run(
+                command, stdout=output, stderr=process.STDOUT, env=env, timeout=timeout
+            )
+        except BaseException:
+            output.seek(0, os.SEEK_END)
+            output.seek(max(0, output.tell() - 65536))
+            _diagnostic(output.read().decode("utf-8", errors="replace"))
+            raise
+        output.seek(0)
+        raw: bytes = output.read(OUTPUT_LIMIT + 1)
+    if len(raw) > OUTPUT_LIMIT:
+        _diagnostic(raw[:OUTPUT_LIMIT].decode("utf-8", errors="replace"))
+        raise ValueError("Cargo test output exceeds limit")
+    try:
+        return raw.decode("utf-8"), result.returncode
+    except UnicodeDecodeError:
+        _diagnostic(raw.decode("utf-8", errors="replace"))
+        raise
+
+
+def run_workspace(command: list[str], *, timeout: int = 900) -> int:
+    """Run unmodified Cargo selection with nocapture removed and validate it."""
+    cargo, arguments = _command(command)
+    outputs: list[str] = []
+    codes: list[int] = []
+    for extra in (["--list"], ["--ignored", "--list"], []):
+        text, code = _capture([*cargo, "--", *arguments, *extra], timeout)
+        outputs.append(text)
+        codes.append(code)
+        if code != 0:
+            _diagnostic(text)
+            raise ValueError(f"Cargo test command failed: {code}")
+    incidental = "--workspace" in cargo and not any(
+        arg in ("--lib", "--bins", "--bin", "--tests", "--test")
+        or arg.startswith(("--bin=", "--test="))
+        for arg in cargo
+    )
+    try:
+        count = validate_workspace(
+            outputs[0],
+            outputs[1],
+            outputs[2],
+            codes[-1],
+            allow_incidental_empty=incidental,
+        )
+    except ValueError:
+        for text in outputs:
+            _diagnostic(text)
+        raise
+    digest = hashlib.sha256(outputs[0].encode("utf-8")).hexdigest()
+    print(
+        f"Verified {count} passing tests; harness inventory sha256={digest}", flush=True
+    )
+    return count

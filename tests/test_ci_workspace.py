@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Real Cargo workspace and fail-closed libtest controls."""
+
+from contextlib import chdir, redirect_stdout
+import io
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from ci_plan.workspace import run_workspace, validate_workspace
+from process import python_process as process
+
+
+class WorkspaceTests(unittest.TestCase):
+    def test_real_workspace_and_empty_library(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, chdir(temp):
+            root = Path(temp)
+            (root / "Cargo.toml").write_text(
+                '[workspace]\nmembers=["a","b"]\nresolver="2"\n'
+            )
+            for name in ("a", "b"):
+                (root / name / "src").mkdir(parents=True)
+                (root / name / "Cargo.toml").write_text(
+                    f'[package]\nname="{name}"\nversion="0.1.0"\nedition="2021"\n'
+                )
+            a = root / "a/src/lib.rs"
+            a.write_text(
+                "//! ```\n//! assert_eq!(1, 1);\n//! ```\n#[test] fn works() {}\n#[ignore] #[test] fn held() {}\n"
+            )
+            (root / "a/src/main.rs").write_text("fn main() {}\n")
+            (root / "a/tests").mkdir()
+            (root / "a/tests/cfg_empty.rs").write_text(
+                "#![cfg(any())]\n#[test] fn absent() {}\n"
+            )
+            (root / "b/src/lib.rs").write_text("#[test] fn other() {}\n")
+            process.run(
+                ["cargo", "generate-lockfile", "--offline"], check=True, timeout=30
+            )
+            command = [
+                "cargo",
+                "test",
+                "--locked",
+                "--offline",
+                "--workspace",
+                "--",
+                "--nocapture",
+            ]
+            with (
+                patch.dict("os.environ", {"CARGO_TARGET_DIR": str(root / "target")}),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(run_workspace(command, timeout=60), 3)
+                a.write_text("")
+                with self.assertRaisesRegex(ValueError, "no passing test"):
+                    run_workspace(command, timeout=60)
+
+    def test_matching_names_status_counts_and_boundaries(self) -> None:
+        header = "     Running unittests src/lib.rs (/tmp/lib-test)\n"
+        listing = header + "a: test\nb: test\n\n2 tests, 0 benchmarks\n"
+        ignored = header + "b: test\n\n1 test, 0 benchmarks\n"
+        run = (
+            header
+            + "\nrunning 2 tests\ntest a ... ok\ntest b ... ignored\n\ntest result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+        )
+        self.assertEqual(validate_workspace(listing, ignored, run, 0), 1)
+        for bad in (
+            run.replace("test a ... ok", "test wrong ... ok"),
+            run.replace("test a ... ok", "test a ... ok\ntest a ... ok"),
+            run.replace("test a ... ok", ""),
+            run.replace("test b ... ignored", "test b ... ok"),
+            run.replace("1 passed", "0 passed"),
+            run.replace("Running unittests", "Running tests"),
+            run.replace("test result: ok", "test result: FAILED"),
+            run + header,
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate_workspace(listing, ignored, bad, 0)
+        with self.assertRaises(ValueError):
+            validate_workspace(listing, ignored, run, 1)
+        with self.assertRaises(ValueError):
+            validate_workspace(listing, listing, run, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
