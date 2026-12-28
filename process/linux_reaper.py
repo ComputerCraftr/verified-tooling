@@ -61,3 +61,20 @@ def drain(group: int) -> None:
             return
         if not pid:
             return
+
+
+def reap_exited_adoptees() -> None:
+    """Retire only waitable children of our exclusive, formerly childless owner.
+
+    Called after group retirement, while adoption is still enabled. An adopted
+    process can have changed sessions before exiting. It cannot be reaped by
+    waitpid(-pgid). Never signal such a process or wait for a live child here.
+    """
+    leader = Path("/proc/self/task") / str(os.getpid())
+    for token in (leader / "children").read_bytes().split():
+        pid = int(token)
+        if pid <= 1:
+            raise ChildProcessError("invalid adopted child identity")
+        # Exact positive PID, no P_ALL or group signalling. WNOHANG leaves
+        # a live child untouched for the final fail-closed children check.
+        os.waitpid(pid, os.WNOHANG)

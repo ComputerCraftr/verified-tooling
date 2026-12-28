@@ -157,3 +157,33 @@ for _ in range(150):
                 (root / "release").touch()
                 pid = int((root / "child").read_text())
                 self.assertEqual(os.waitpid(pid, 0), (pid, 0))
+
+    def test_exited_new_session_child_is_reaped_before_next_group(self) -> None:
+        from process import linux_reaper
+
+        # Leave a confirmed zombie for the outer owner, independent of timing.
+        leader = """import os
+from pathlib import Path
+pid=os.fork()
+if pid==0:
+    os.setsid()
+    os._exit(0)
+os.waitid(os.P_PID,pid,os.WEXITED|os.WNOWAIT)
+Path('child').write_text(str(pid))
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for code in (0, 7):
+                self.assertEqual(
+                    process_group.run_group(
+                        process.python_argv(
+                            "source", "-c", leader + f"raise SystemExit({code})"
+                        ),
+                        cwd=root,
+                        timeout=5,
+                    ),
+                    code,
+                )
+                with self.assertRaises(ChildProcessError):
+                    os.waitpid(int((root / "child").read_text()), os.WNOHANG)
+                self.assertFalse(linux_reaper.has_children())

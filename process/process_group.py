@@ -268,7 +268,15 @@ def run_group(
             signal.signal(sig, handler)
         if changed_reaper:
             try:
-                linux_reaper.restore()
+                try:
+                    if (
+                        not unsafe
+                        and child is not None
+                        and child.returncode is not None
+                    ):
+                        linux_reaper.reap_exited_adoptees()
+                finally:
+                    linux_reaper.restore()
                 if linux_reaper.has_children():
                     raise GroupUnverified("unverified child outside the retired group")
             except OSError as error:
