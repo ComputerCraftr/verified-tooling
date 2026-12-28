@@ -69,7 +69,7 @@ jobs:
           arch: x86_64
           copyback: "false"
           disable-cache: true
-          prepare: env ASSUME_ALWAYS_YES=yes pkg install -y python312 rust
+          prepare: env ASSUME_ALWAYS_YES=yes pkg install -y python312 py312-pip rust
           run: |
             set -e
             python3.12 -B -m build_policy.native_identity

@@ -302,7 +302,9 @@ class ManifestSelection:
 
     workspace_manifest: Path
     members: tuple[Path, ...]
-    targets: dict[cargo_events.Target, bool] = field(default_factory=dict)
+    targets: dict[cargo_events.Target, bool] = field(
+        default_factory=dict[cargo_events.Target, bool]
+    )
 
 
 def metadata_selection(
