@@ -97,6 +97,11 @@ def main() -> None:
     expected = test_inventory.authenticate(
         root, paths, reference, reference_prefixes=prefixes, snapshot=snapshot
     )
+    _execute(tests, modules, full, expected)
+
+
+def _execute(tests: Path, modules: list[str], full: bool, expected: set[str]) -> None:
+    """Verify discovery before launching the authenticated platform plan."""
     patterns = ["test*.py"] if full else [f"{name}.py" for name in modules]
     suite = unittest.TestSuite(
         unittest.TestLoader().discover(str(tests), pattern=pattern)
