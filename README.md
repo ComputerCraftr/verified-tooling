@@ -53,6 +53,16 @@ python3 -B isabelle_format/dynamic_fixtures.py --isabelle /path/to/isabelle
 
 The caller must provide external serialization for native Isabelle processes. Fixtures use temporary directories and an isolated Isabelle user home. The fixture driver requires expected diagnostics for each negative, including a missing parent, to avoid treating unrelated compiler failures as success.
 
+### Git-authenticated multi-session comparison (experimental)
+
+`isabelle_format/multi_check.py` prepares old and new source trees from one pinned Git baseline and tracked worktree inventory, checks raw Pure and ML tokens, then uses Isabelle2026's session dependency resolver to compare per-theory dynamic keyword token/spans and native ROOT/ROOTS structures. Supply every owning session and session root explicitly; all tracked theories must resolve exactly once, otherwise it refuses. It refuses source additions/deletions, nonidentical source modes, unresolved imports, session ownership changes, unverified gitlinks and any dynamic theory contained in a dependency gitlink. It assumes concurrent Git and source writers are excluded during execution. The separate checker for verified_tooling is used only for authenticated ML lexing, not as an implicit session owner.
+
+```sh
+python3 -B isabelle_format/multi_check.py --repo /path/to/project --base COMMIT --isabelle /path/to/isabelle --session-dir proofs --session FIRST_SESSION --session SECOND_SESSION
+```
+
+External host serialization is required around native Isabelle processes. The comparison does not build sessions, evaluate proofs or terms, establish runtime semantics, automatically generate Rust_Import theories, or prove equivalence beyond its checked lexical and session-structure model. Generated or untracked theory dependencies cause refusal; they are not silently treated as authenticated Git sources.
+
 ## Python AST adapter
 
 When this repository is checked out as the `verified_tooling` Gitlink, import `parse_source` from `verified_tooling.source_ast.python_source`. The same module also supports direct import as `source_ast.python_source` when the tooling root itself is on `sys.path`:
