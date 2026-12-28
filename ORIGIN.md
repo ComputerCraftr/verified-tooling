@@ -36,3 +36,5 @@ configuration derive from that same revision. The process-group supervisor
 was extracted from this repository's host lease.
 
 `graph_scc.py` and `source_ast/python_call_graph.py` are independently authored BSD-3-Clause implementations. The Python adapter uses the standard-library AST, the shared `source_ast.python_source` provenance parser, and the repository’s bounded Git object reader; it is a conservative static analysis and not a runtime-completeness proof.
+
+`source_ast/git_inventory.py` and `source_ast/structural_catalog.py` are original BSD-3-Clause work. They use the bounded Git object reader and typed provenance contracts in this repository; no third-party checker was copied.

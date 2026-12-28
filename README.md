@@ -208,3 +208,26 @@ arguments, global references, call targets, control flow and literal values
 remain significant. Complex scopes fall back to exact AST structure. Adapters
 share `clone_policy` records, full-key verification and the iterative SCC
 implementation. A match warrants review and establishes no runtime equivalence.
+
+## Structural catalog
+
+`snapshot_git(root, revision, targets=..., excluded_gitlinks=...)` in
+`source_ast.git_inventory` pins a Git commit and reads exact regular-file
+targets through one bounded `cat-file` batch. It reports every unselected tree
+entry and every explicitly excluded gitlink by path, mode and object ID; it does
+not authenticate or analyze excluded submodules. Selected symlinks, missing
+paths, unknown gitlinks and Git repository/object overrides are refused.
+Worktree changes are not part of the committed snapshot.
+
+`source_ast.structural_catalog.catalog` validates source bytes and canonical
+`shared_provenance` spans before assessing typed adapter facts. Default limits
+are inclusive: 1000 physical file lines, 300 physical function-span lines, 24
+adapter-reported fields per owner and cognitive score 25. Any adapter-reported
+wildcard is a finding, including in tests. Optional typed-node depth, fanout,
+byte-span and repeated child-field-node limits are configurable. An adapter
+must declare its fact capabilities; missing capabilities are reported as
+unsupported. `ownership`, `ignored`, `test_mutator` and `unresolved` facts are
+retained as evidence, not treated as proved semantics. Language adapters own
+field extraction, wildcard coverage and the definition and completeness of
+cognitive scores. A declared capability is an adapter assertion, not a generic
+proof that the parser resolved dynamic behavior.
