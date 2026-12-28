@@ -90,6 +90,7 @@ def _require_native(
     platform_cases = {
         "test_group_lifetime.AdoptionTests.test_lone_supervisor_reaps_before_returning": "linux",
         "test_group_lifetime.AdoptionTests.test_detached_adoptee_blocks_cleanup_without_signalling_it": "linux",
+        "test_group_lifetime.AdoptionTests.test_exited_new_session_child_is_reaped_before_next_group": "linux",
         "test_host_scheduler.SchedulerTests.test_macos_idle_headroom_keeps_old_ticket": "darwin",
         "test_host_scheduler.SchedulerTests.test_native_linux_target_mount": "linux",
         "test_host_scheduler.SchedulerTests.test_native_linux_restricted_executor": "linux",
