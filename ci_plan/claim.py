@@ -213,6 +213,7 @@ def _finish(
     *,
     wait: float,
     renewal: float | None,
+    parent_pid: int | None = None,
 ) -> None:
     """Release only the exact current process and generation; stale releases fail."""
     _name(item)
@@ -229,6 +230,10 @@ def _finish(
     directory = Path(os.path.abspath(directory))
     identity = runtime.private_directory_identity(directory)
     host, boot, pid = socket.gethostname(), requeue.boot_identity(), os.getpid()
+    if parent_pid is not None:
+        if type(parent_pid) is not int or parent_pid <= 1 or parent_pid != os.getppid():
+            raise ClaimBusy("receipt receiver lost its claimant")
+        pid = parent_pid
     start = _start(pid)
     with scheduler_lock.transaction(directory, time.monotonic() + wait):
         if runtime.private_directory_identity(directory) != identity:
@@ -240,7 +245,7 @@ def _finish(
             if renewal is not None:
                 raise ClaimBusy("no live claim")
             return
-        if any(
+        if (parent_pid is not None and os.getppid() != pid) or any(
             record[k] != v
             for k, v in (
                 ("owner", owner),
@@ -274,3 +279,24 @@ def renew(
     if isinstance(ttl, bool) or not math.isfinite(ttl) or not 0 < ttl <= 86400:
         raise ValueError("invalid heartbeat TTL")
     _finish(directory, item, owner, generation, wait=5.0, renewal=ttl)
+
+
+def finish_receipt(
+    directory: Path,
+    item: str,
+    owner: str,
+    generation: str,
+    parent_pid: int | None,
+    *,
+    committed: bool,
+) -> None:
+    """Fence intake by the original claimant or its direct child on this host."""
+    _finish(
+        directory,
+        item,
+        owner,
+        generation,
+        wait=5.0,
+        renewal=None if committed else 1.0,
+        parent_pid=parent_pid,
+    )

@@ -129,7 +129,10 @@ live SQLite database to a second host.
   resulting Execution against the selected lane and stores its packet digest.
 * Call `ready` with a trusted assessment over the current remote parent,
   required checks and `assess_landing`. Its output is an idempotency key for a
-  human-reviewed landing, never a push. Call `confirm_main` after fetching
+  human-reviewed landing, never a push. On restart, poll
+  `pending_landing(authorize)` with the same fresh checks. It returns the
+  same key until main is confirmed, even if the first delivery was lost.
+  Deduplicate by that key. Call `confirm_main` after fetching
   the authoritative main ref. Keep any separate consumer deletion checks.
 
 This library neither discovers hosts nor starts a listener. A failed task
@@ -140,7 +143,13 @@ Use `ticket.claim_gen` and its random generation token together. Renew with
 profile at most once for that attempt. It preserves a live requeue token
 until expiry and leaves pending work in its original order. Use local storage
 with SQLite WAL and POSIX locks. The coordinator must keep the same process
-identity through receipt ingest.
+identity through receipt ingest. It may spawn a direct child on the same
+host to call `deliver(..., claimant_parent=original_pid)`. Pass the expected
+PID from the claimant, never from the receipt. The receiver checks the parent
+relationship, start time, host, boot, owner and generation. If the receiver
+dies before commit, the live claimant can spawn another receiver for the
+same packet. A dead claimant requires separate retirement and recovery.
+A receiver cannot take over the original claimant’s heartbeat or launch work.
 
 For offline delivery, `ci_plan.receipt_spool.stage` publishes one packet per
 attempt into a private sender directory. Use independently provisioned random

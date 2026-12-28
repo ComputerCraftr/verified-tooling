@@ -300,6 +300,7 @@ class Queue:
         packet: bytes,
         *,
         authenticate: Callable[[Task, str, bytes], Execution],
+        claimant_parent: int | None = None,
     ) -> None:
         """Decoder verifies independently trusted provenance and actual inventories."""
         if type(packet) is not bytes or not packet or len(packet) > 1048576:
@@ -324,6 +325,7 @@ class Queue:
             ticket,
             "qualified" if r.status == "success" else "failed",
             hashlib.sha256(packet).hexdigest(),
+            claimant_parent=claimant_parent,
         )
 
     def _record(
@@ -332,6 +334,7 @@ class Queue:
         phase: Literal["waiting", "qualified", "failed"],
         digest: str | None,
         admission_timeout: bool = False,
+        claimant_parent: int | None = None,
     ) -> None:
         key = ticket.task.key
         if key not in self.tasks:
@@ -357,13 +360,29 @@ class Queue:
                 raise claim.ClaimBusy("scheduler launch already committed")
             if phase != "waiting":
                 db.execute("DELETE FROM resume WHERE id=?", (key,))
-            claim.renew(self.root, key, ticket.owner, ticket.generation, ttl=1)
+            if claimant_parent is not None and phase == "waiting":
+                raise claim.ClaimBusy("receipt receiver cannot defer")
+            claim.finish_receipt(
+                self.root,
+                key,
+                ticket.owner,
+                ticket.generation,
+                claimant_parent,
+                committed=False,
+            )
             db.execute(
                 "UPDATE work SET phase=?,evidence=? WHERE id=?", (phase, digest, key)
             )
 
         # A rolled-back transaction must retain its owner and permit retry.
-        claim.release(self.root, key, ticket.owner, ticket.generation)
+        claim.finish_receipt(
+            self.root,
+            key,
+            ticket.owner,
+            ticket.generation,
+            claimant_parent,
+            committed=True,
+        )
 
     def ready(self, authorize: Callable[[str], bool]) -> str | None:
         """Emit once after fresh parent, exact CI and required-check assessment."""
@@ -379,6 +398,26 @@ class Queue:
             if db.execute(
                 "INSERT OR IGNORE INTO ready VALUES (?)", (self.plan,)
             ).rowcount:
+                return self.plan
+        return None
+
+    def pending_landing(self, authorize: Callable[[str], bool]) -> str | None:
+        """Poll the same durable key until main is confirmed, including after a lost return."""
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT 1 FROM ready JOIN batch USING(plan) WHERE plan=? AND landed IS NULL",
+                (self.plan,),
+            ).fetchone()
+            if not row or dict(
+                db.execute("SELECT id,phase FROM work")
+            ) != dict.fromkeys(self.tasks, "qualified"):
+                return None
+        if authorize(self.plan) is not True:
+            return None
+        with self._transaction() as db:
+            if db.execute(
+                "SELECT landed FROM batch WHERE plan=?", (self.plan,)
+            ).fetchone() == (None,):
                 return self.plan
         return None
 

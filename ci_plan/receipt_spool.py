@@ -88,6 +88,8 @@ def deliver(
     packet: bytes,
     key: bytes,
     decode: Callable[[bytes], Execution],
+    *,
+    claimant_parent: int | None = None,
 ) -> bytes:
     """The trusted decoder derives actual coverage from evidence, never the request."""
     if not 0 < len(packet) <= 1048576:
@@ -100,7 +102,10 @@ def deliver(
     if not hmac.compare_digest(packet, expected):
         raise ValueError("unauthenticated or stale envelope")
     queue.ingest(
-        ticket, packet, authenticate=lambda _task, _gen, _packet: decode(payload)
+        ticket,
+        packet,
+        authenticate=lambda _task, _gen, _packet: decode(payload),
+        claimant_parent=claimant_parent,
     )
     return hmac.digest(key, b"vt-ack-v1\x00" + packet, "sha256")
 

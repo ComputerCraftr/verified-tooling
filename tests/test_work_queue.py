@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Offline dispatch and receipt boundary controls."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import replace
+import multiprocessing
+import signal
+import sqlite3
 import hashlib
 import os
 from pathlib import Path
@@ -183,6 +188,65 @@ class Dispatch(unittest.TestCase):
                 )
         q.defer(new)
 
+    def test_receiver_and_ready_consumer_crash(self) -> None:
+        key = os.urandom(32)
+        q = Queue(self.root, (self.first,))
+        ticket = q.take("mac", "f" * 32, capabilities=MAC, ttl=60)
+        assert ticket
+        body = f"{self.first.key}/{ticket.generation}".encode()
+        path = receipt_spool.stage(self.root, ticket, body, key)
+        packet = path.read_bytes()
+        context = multiprocessing.get_context("spawn")
+
+        def run(action: str, expected: int) -> None:
+            child = context.Process(
+                target=_receive,
+                args=(self.root, ticket, packet, key, os.getpid(), action),
+            )
+            child.start()
+            try:
+                child.join(15)
+                self.assertEqual(child.exitcode, expected)
+            finally:
+                if child.is_alive():
+                    child.kill()
+                    child.join()
+                child.close()
+
+        run("wrong-parent", 0)
+        run("wrong-start", 0)
+        run("before-commit", -signal.SIGKILL)
+        self.assertEqual(q.snapshot(), {self.first.key: "running"})
+        q.heartbeat(ticket, 60)
+        self.assertTrue(path.exists())
+        run("retry", 0)
+        self.assertEqual(q.snapshot(), {self.first.key: "qualified"})
+        self.assertIsNone(q.take("other", "1" * 32, capabilities=MAC, ttl=30))
+        ack = receipt_spool.deliver(
+            q,
+            ticket,
+            packet,
+            key,
+            lambda data: self.decode(self.first, ticket.generation, data),
+        )
+        receipt_spool.acknowledge(self.root, ticket, key, ack)
+        run("after-ready", -signal.SIGKILL)
+        restarted = Queue(self.root, (self.first,))
+        self.assertIsNone(restarted.ready(lambda _: True))
+        self.assertIsNone(restarted.pending_landing(lambda _: False))
+        self.assertEqual(restarted.pending_landing(lambda _: True), q.plan)
+        with sqlite3.connect(self.root / "dispatch.sqlite") as db:
+            self.assertEqual(
+                db.execute("SELECT evidence FROM work").fetchall(),
+                [(hashlib.sha256(packet).hexdigest(),)],
+            )
+            self.assertEqual(
+                db.execute("SELECT plan FROM ready").fetchall(), [(q.plan,)]
+            )
+            db.execute("UPDATE batch SET landed=?", ("a" * 40,))
+        db.close()
+        self.assertIsNone(restarted.pending_landing(lambda _: True))
+
     def test_spool_replays_after_rollback_and_lost_ack(self) -> None:
         import secrets
         import sqlite3
@@ -241,3 +305,54 @@ class Dispatch(unittest.TestCase):
 
 def _compete(root: Path, task: Task, gen: str) -> Ticket | None:
     return Queue(root, (task,)).take("worker", gen, capabilities=MAC, ttl=0.00001)
+
+
+class _CrashBeforeCommit(Queue):
+    @contextmanager
+    def _transaction(self) -> Generator[sqlite3.Connection, None, None]:
+        with super()._transaction() as db:
+            yield db
+            if db.execute("SELECT phase FROM work").fetchone() == ("qualified",):
+                os.kill(os.getpid(), signal.SIGKILL)
+
+
+def _receive(
+    root: Path, ticket: Ticket, packet: bytes, key: bytes, parent: int, action: str
+) -> None:
+    from unittest.mock import patch
+
+    if action == "wrong-start":
+        with patch.object(claim, "_start", return_value="different process start"):
+            _attempt_delivery(root, ticket, packet, key, parent, action)
+    else:
+        _attempt_delivery(root, ticket, packet, key, parent, action)
+
+
+def _attempt_delivery(
+    root: Path, ticket: Ticket, packet: bytes, key: bytes, parent: int, action: str
+) -> None:
+    task = ticket.task
+    queue = (_CrashBeforeCommit if action == "before-commit" else Queue)(root, (task,))
+    if action == "after-ready":
+        if queue.ready(lambda _: True) == queue.plan:
+            os.kill(os.getpid(), signal.SIGKILL)
+        raise AssertionError("missing ready plan")
+
+    def decode(body: bytes) -> Execution:
+        return Dispatch().decode(task, ticket.generation, body)
+
+    try:
+        receipt_spool.deliver(
+            queue,
+            ticket,
+            packet,
+            key,
+            decode,
+            claimant_parent=os.getpid() if action == "wrong-parent" else parent,
+        )
+    except claim.ClaimBusy:
+        if action not in ("wrong-parent", "wrong-start"):
+            raise
+    else:
+        if action != "retry":
+            raise AssertionError("unexpected receipt commit")
