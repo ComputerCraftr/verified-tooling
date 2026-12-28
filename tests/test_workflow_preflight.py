@@ -13,6 +13,7 @@ from unittest import mock
 
 from git_support.workflow_preflight import Authority, verify
 from process import python_process as process
+from ci_plan import reusable
 
 
 class WorkflowPreflightTests(unittest.TestCase):
@@ -123,6 +124,65 @@ class WorkflowPreflightTests(unittest.TestCase):
         self.commit(self.root)
         with self.assertRaisesRegex(ValueError, "does not match"):
             self.check()
+
+    def test_reusable_entry_checks_executing_sha_and_exact_workflow(self) -> None:
+        (self.tool / "additional").write_text("new revision")
+        self.commit(self.tool)
+        tooling_sha = self.git(self.tool, "rev-parse", "HEAD")
+        linked = self.root / "verified_tooling"
+        self.git(linked, "fetch", "-q", str(self.tool), tooling_sha)
+        self.git(linked, "checkout", "-q", tooling_sha)
+        (self.root / ".github/ci").mkdir()
+        (self.root / reusable.PLAN_PATH).write_text(
+            '{"schema":"rust-focused-plan-v1","profile":"release",'
+            '"selectors":["hashlife::kernels::"],"environment":{}}\n'
+        )
+        workflow = self.root / ".github/workflows/ci.yml"
+        workflow.write_text(
+            "name: test\non: [push]\njobs:\n  scalar-fallback:\n    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@"
+            + tooling_sha
+            + "\n"
+        )
+        self.commit(self.root)
+        env = {
+            "CALLER_REPOSITORY": "ComputerCraftr/ASimpleLife",
+            "CALLER_WORKFLOW_REF": "ComputerCraftr/ASimpleLife/.github/workflows/ci.yml@refs/heads/main",
+            "CALLER_JOB": "scalar-fallback",
+            "CALLER_SHA": self.git(self.root, "rev-parse", "HEAD"),
+            "WORKFLOW_CONTEXT_JSON": json.dumps(
+                {
+                    "workflow_repository": reusable.WORKFLOW_REPOSITORY,
+                    "workflow_file_path": reusable.WORKFLOW_FILE,
+                    "workflow_sha": tooling_sha,
+                }
+            ),
+        }
+        reusable.authorize(self.root, self.tool, env)
+        with self.assertRaisesRegex(ValueError, "executing workflow differs"):
+            reusable.authorize(
+                self.root,
+                self.tool,
+                {
+                    **env,
+                    "WORKFLOW_CONTEXT_JSON": json.dumps(
+                        {
+                            "workflow_repository": reusable.WORKFLOW_REPOSITORY,
+                            "workflow_file_path": reusable.WORKFLOW_FILE,
+                            "workflow_sha": self.second,
+                        }
+                    ),
+                },
+            )
+        workflow.write_text(
+            workflow.read_text().replace("rust-focused.yml", "other.yml")
+        )
+        self.commit(self.root)
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            reusable.authorize(
+                self.root,
+                self.tool,
+                {**env, "CALLER_SHA": self.git(self.root, "rev-parse", "HEAD")},
+            )
 
     def test_dirty_checkout_and_plan_mutation_are_refused(self) -> None:
         (self.root / "plan.toml").write_text("version = 2\n")

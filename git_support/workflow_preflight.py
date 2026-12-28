@@ -124,12 +124,12 @@ def verify(
     workflow_path: str,
     job: str,
     plan_path: str,
-    plan_sha256: str,
+    plan_sha256: str | None,
+    expected_workflow: str | None = None,
 ) -> Authority:
     """Check exact clean Git checkouts and bind selected workflow and plan bytes."""
-    if (
-        re.fullmatch(r"[0-9a-f]{40}", caller_commit) is None
-        or re.fullmatch(r"[0-9a-f]{64}", plan_sha256) is None
+    if re.fullmatch(r"[0-9a-f]{40}", caller_commit) is None or (
+        plan_sha256 is not None and re.fullmatch(r"[0-9a-f]{64}", plan_sha256) is None
     ):
         raise ValueError("expected full caller SHA-1 and plan SHA-256")
     workflow_path, plan_path = _path(workflow_path), _path(plan_path)
@@ -168,7 +168,8 @@ def verify(
     workflow, plan = files[workflow_path], files[plan_path]
     _checkout_bytes(root, workflow_path, workflow)
     _checkout_bytes(root, plan_path, plan)
-    if hashlib.sha256(plan).hexdigest() != plan_sha256:
+    digest = hashlib.sha256(plan).hexdigest()
+    if plan_sha256 is not None and digest != plan_sha256:
         raise ValueError("plan digest mismatch")
     uses = _workflow_uses(workflow, job)
     prefix = "ComputerCraftr/verified-tooling/.github/workflows/"
@@ -178,6 +179,7 @@ def verify(
         or not separator
         or not name
         or "/" in name
+        or (expected_workflow is not None and name != expected_workflow)
         or revision != tooling_commit
     ):
         raise ValueError("reusable workflow does not match tooling gitlink")
@@ -190,7 +192,7 @@ def verify(
         workflow_path,
         hashlib.sha256(workflow).hexdigest(),
         plan_path,
-        plan_sha256,
+        digest,
         job,
     )
 

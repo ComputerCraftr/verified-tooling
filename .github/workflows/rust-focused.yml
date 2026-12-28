@@ -1,0 +1,60 @@
+name: Rust focused verification
+on:
+  workflow_call:
+    inputs:
+      caller-job:
+        required: true
+        type: string
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  RUSTUP_TOOLCHAIN: '1.101.0'
+  PYTHONPATH: ${{ github.workspace }}/tooling
+  CALLER_SHA: ${{ github.sha }}
+  BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+  CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
+  CALLER_JOB: ${{ inputs.caller-job }}
+  CALLER_REPOSITORY: ${{ github.repository }}
+jobs:
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: source
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Authenticate reusable workflow identity
+        id: workflow-identity
+        env:
+          WORKFLOW_CONTEXT_JSON: ${{ toJSON(job) }}
+        run: python3 -I -B -c 'import json,os,re,sys; j=json.loads(os.environ["WORKFLOW_CONTEXT_JSON"]); s=j.get("workflow_sha", ""); (isinstance(s,str) and re.fullmatch("[0-9a-f]{40}",s) and j.get("workflow_repository")=="ComputerCraftr/verified-tooling" and j.get("workflow_file_path")==".github/workflows/rust-focused.yml") or sys.exit("invalid reusable workflow identity"); open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8").write("sha="+s+"\n")'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ComputerCraftr/verified-tooling
+          ref: ${{ steps.workflow-identity.outputs.sha }}
+          path: tooling
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install pinned YAML parser
+        run: python3 -B -m pip install --no-compile PyYAML==6.0.3
+      - name: Verify caller, plan and reusable workflow pin
+        id: scope
+        env:
+          WORKFLOW_CONTEXT_JSON: ${{ toJSON(job) }}
+        run: python3 -P -B -m ci_plan.reusable verify
+      - name: Install fixed Rust toolchain
+        if: steps.scope.outputs.run_rust == 'true'
+        run: rustup toolchain install 1.101.0 --profile minimal
+      - name: Run focused shared plan
+        env:
+          WORKFLOW_CONTEXT_JSON: ${{ toJSON(job) }}
+        run: python3 -P -B -m ci_plan.reusable run
