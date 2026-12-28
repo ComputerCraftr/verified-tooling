@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
-from . import pyright_runtime, python_quality as quality
+from . import pyright_runtime, python_quality as quality, teardown_guard
 
 
 def _adapter(name: str) -> Any:
@@ -115,6 +115,7 @@ def parse_selection(
     files: tuple[Any, ...],
     expected: set[str],
     visit: Callable[[str, ast.Module], None] | None,
+    teardown_exceptions: tuple[teardown_guard.ExceptionEntry, ...] = (),
 ) -> tuple[list[str], dict[str, object]]:
     parsed: dict[str, tuple[bytes, ast.Module]] = {}
     observed: set[str] = set()
@@ -140,6 +141,9 @@ def parse_selection(
     clones = _adapter("python_clones")
     inventory = clones.analyze_parsed(parsed)
     clones.enforce(inventory)
+    teardown_duplicates = teardown_guard.duplicates(inventory, teardown_exceptions)
+    if teardown_duplicates:
+        raise ValueError(f"duplicate local teardown runners: {teardown_duplicates}")
     return list(parsed), dict(
         ast_sha256=digest.hexdigest(),
         python_files=len(parsed),
@@ -158,6 +162,7 @@ def run(
     visit: Callable[[str, ast.Module], None] | None = None,
     rust_manifest: str | None = None,
     rust_mode: str = "production",
+    teardown_exceptions: tuple[teardown_guard.ExceptionEntry, ...] = (),
 ) -> list[str]:
     root = root.resolve(strict=True)
     pins = {name: version(name) for name in _PINS}
@@ -180,7 +185,9 @@ def run(
     expected: set[str] = (
         baseline_entries((root / baseline).read_bytes()) if baseline else set()
     )
-    names, counts = parse_selection(snapshot.files, expected, visit)
+    names, counts = parse_selection(
+        snapshot.files, expected, visit, teardown_exceptions
+    )
     quality.check(root, names, verify_output=True)
     verify_generation(root, snapshot)
     native = None

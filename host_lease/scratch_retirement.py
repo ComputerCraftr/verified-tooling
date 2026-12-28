@@ -88,7 +88,19 @@ def _record(path: Path) -> dict[str, object]:
         if not os.path.samestat(info, opened):
             raise ValueError("retirement record changed")
         with os.fdopen(fd, "rb", closefd=False) as stream:
-            raw: object = json.load(stream)
+            data = stream.read(65537)
+        after = os.fstat(fd)
+        visible = path.lstat()
+        if (
+            len(data) != info.st_size
+            or not os.path.samestat(info, after)
+            or not os.path.samestat(info, visible)
+            or info.st_mtime_ns != after.st_mtime_ns
+            or info.st_ctime_ns != after.st_ctime_ns
+            or info.st_ctime_ns != visible.st_ctime_ns
+        ):
+            raise ValueError("retirement record changed")
+        raw: object = json.loads(data)
     finally:
         os.close(fd)
     if not isinstance(raw, dict):
@@ -255,3 +267,20 @@ def recover(
     except (FileNotFoundError, json.JSONDecodeError, ValueError):
         return False
     return retire(run, entry, receipt, atomic)
+
+
+def completed_attestation(run: Path, entry: dict[str, object]) -> dict[str, object]:
+    """Read a terminal local run's durable intent, descendant proof and receipt.
+
+    This does not establish scheduler idleness or exclude same-UID writers.
+    """
+    private_directory_identity(run)
+    identity = _identity(entry)
+    if str(run) != entry.get("scratch") or _record(run / _MARKER) != identity:
+        raise ValueError("retirement intent mismatch")
+    if _record(run / _TREE) != {**identity, "descendants_retired": True}:
+        raise ValueError("descendant attestation mismatch")
+    receipt = _record(run / "receipt.json")
+    if not _valid_receipt(receipt, identity) or "docker" in receipt:
+        raise ValueError("unsupported or nonterminal run receipt")
+    return receipt

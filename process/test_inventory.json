@@ -42,6 +42,42 @@
       ],
       "sha256": "7ca70f0636319588db64578dedf31bb838d382e9734d2ff1ddbe79831800e4bd"
     },
+    "tests/test_cache_enforcement.py": {
+      "cases": [
+        "test_cache_enforcement.CacheEnforcementTests.test_changed_file_and_active_claim_refuse",
+        "test_cache_enforcement.CacheEnforcementTests.test_current_hold_and_symlink_refuse_before_publication",
+        "test_cache_enforcement.CacheEnforcementTests.test_explicit_retirement_records_verified_absence",
+        "test_cache_enforcement.CacheEnforcementTests.test_failed_removal_records_uncertainty",
+        "test_cache_enforcement.CacheEnforcementTests.test_missing_authority_and_generation_change_refuse",
+        "test_cache_enforcement.CacheEnforcementTests.test_noop_unlink_is_not_reported_as_success",
+        "test_cache_enforcement.CacheEnforcementTests.test_two_runs_publish_one_aggregate_and_pending_hold_blocks_retry"
+      ],
+      "sha256": "d883634dfe0cf9353b8f65840e088dc07580077ade2fee07c8f66a2e81aedace"
+    },
+    "tests/test_cache_inventory.py": {
+      "cases": [
+        "test_cache_inventory.ScratchInventoryTests.test_measures_actual_allocated_blocks_and_stable_digest",
+        "test_cache_inventory.ScratchInventoryTests.test_missing_attestation_active_state_and_unowned_root_refuse",
+        "test_cache_inventory.ScratchInventoryTests.test_symlinks_hardlinks_and_bounds_refuse",
+        "test_cache_inventory.ScratchInventoryTests.test_unsafe_state_and_midscan_mutation_refuse"
+      ],
+      "sha256": "2c277ab98df92717cca8e2f0bc55c4d486a6362845e9fafc1fde82019680f705"
+    },
+    "tests/test_cache_package.py": {
+      "cases": [
+        "test_cache_package.CachePackageTests.test_nested_package_imports"
+      ],
+      "sha256": "aca6d654a4c1ecdb9123d9e457930009afe16f4efb08a6fb1d79c5f47426aebd"
+    },
+    "tests/test_cache_policy.py": {
+      "cases": [
+        "test_cache_policy.CachePolicyTests.test_digest_is_order_independent_and_bound_to_exact_policy",
+        "test_cache_policy.CachePolicyTests.test_every_hold_and_unknown_blocks_reclamation",
+        "test_cache_policy.CachePolicyTests.test_incomplete_ambiguous_future_and_invalid_data_refuse",
+        "test_cache_policy.CachePolicyTests.test_ttl_lru_and_actual_capacity_refusal"
+      ],
+      "sha256": "8633d1fdd6e54ea2f1faca26a6cd4250b3402047a451d26586443ba338c72d4c"
+    },
     "tests/test_cargo_events.py": {
       "cases": [
         "test_cargo_events.ArtifactChecks.test_green_terminal_alone_does_not_cover_targets"
@@ -227,6 +263,12 @@
         "test_guest_adapter.GuestAdapterTests.test_stages_gitlink_and_rejects_wrong_pin"
       ],
       "sha256": "281fd91cc184832f48b215e6fcc1f0a3676925d67cfb19b171dda063c03103f0"
+    },
+    "tests/test_guest_cache_retirement.py": {
+      "cases": [
+        "test_guest_cache_retirement.GuestRetirementTests.test_authenticated_locked_crate_and_dirty_or_tampered_refusal"
+      ],
+      "sha256": "4ec24920992246a8616f4331ea1a1d9c19f13b9e35fe5926db5f5a670dd672e2"
     },
     "tests/test_host_lease.py": {
       "cases": [
@@ -585,6 +627,13 @@
         "test_structural_catalog.StructuralCatalogTests.test_wildcard_in_tests_and_python_scope_gaps"
       ],
       "sha256": "94dca6f35a698971fcf94f8e500dbece49972035583ec997cf1d49875b88e59a"
+    },
+    "tests/test_teardown_guard.py": {
+      "cases": [
+        "test_teardown_guard.TeardownGuardTests.test_cross_module_teardown_fails_integrated_selection",
+        "test_teardown_guard.TeardownGuardTests.test_non_teardown_and_nonidentical_teardown_are_not_candidates"
+      ],
+      "sha256": "5c8e87c867ca7a9af3bfeb8b7bc8925b69c21ae6c897bb5a2cae3fb951d67f60"
     },
     "tests/test_windows_job.py": {
       "cases": [

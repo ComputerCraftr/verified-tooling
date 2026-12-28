@@ -91,6 +91,14 @@ def _locked(lock: Path, identity: GuestIdentity) -> tuple[dict[str, str], set[st
     return archives, registry_names - nonregistry_names
 
 
+def locked_archives(lock: Path, identity: GuestIdentity) -> dict[str, str]:
+    """Return the source-bound registry archive checksums from Cargo.lock."""
+    if lock.is_symlink() or not lock.is_file() or lock.stat().st_size > 8 * 1024 * 1024:
+        raise ValueError("locked archive source exceeds bounds")
+    archives, _ = _locked(lock, identity)
+    return archives
+
+
 def _groups(
     root: Path,
     archives: dict[str, str],
