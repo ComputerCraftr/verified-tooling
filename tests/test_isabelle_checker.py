@@ -206,6 +206,200 @@ class CheckerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsafe tracked source"):
             check.check(self.repo, self.base, "fixture")
 
+    def _install_verified_dependency(self) -> tuple[Path, str]:
+        child_temp = tempfile.TemporaryDirectory()
+        self.addCleanup(child_temp.cleanup)
+        source = Path(child_temp.name)
+        process.run(["git", "init", "-q", str(source)], check=True)
+        (source / "Dependency.ML").write_text("val answer = 42;\n")
+        process.run(["git", "-C", str(source), "add", "--all"], check=True)
+        process.run(
+            [
+                "git",
+                "-C",
+                str(source),
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.test",
+                "commit",
+                "-qm",
+                "child",
+            ],
+            check=True,
+        )
+        self.git(
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            str(source),
+            "verified_tooling",
+        )
+        self.git(
+            "config",
+            "-f",
+            ".gitmodules",
+            "submodule.verified_tooling.url",
+            "https://github.com/ComputerCraftr/verified-tooling.git",
+        )
+        self.git("add", ".gitmodules", "verified_tooling")
+        return self.repo / "verified_tooling", self.git(
+            "-C", "verified_tooling", "rev-parse", "HEAD"
+        ).strip()
+
+    def test_verified_dependency_is_scoped_and_clean(self) -> None:
+        child, oid = self._install_verified_dependency()
+
+        def check_scopes(_isabelle: str, _root: Path, directory: Path) -> None:
+            self.assertEqual(
+                (directory / "jobs").read_text().splitlines(),
+                ["0 outer", "1 ml", "2 ml"],
+            )
+            self.assertEqual((directory / "2.old").read_text(), "val answer = 42;\n")
+            self.assertEqual(
+                (directory / "2.old").read_bytes(), (directory / "2.new").read_bytes()
+            )
+
+        with patch("isabelle_format.check._run_lexer", side_effect=check_scopes):
+            report = check.check(self.repo, self.base, "fixture")
+        self.assertEqual(
+            [(d.path, d.revision, d.sources) for d in report.dependencies],
+            [("verified_tooling", oid, 1)],
+        )
+        self.assertEqual(report.compared, 2)
+        (child / "untracked").write_text("x")
+        with self.assertRaisesRegex(ValueError, "dirty or has untracked"):
+            check.check(self.repo, self.base, "fixture")
+        (child / "untracked").unlink()
+        (child / "Dependency.ML").write_text("val answer = 0;\n")
+        with self.assertRaisesRegex(ValueError, "dirty or has untracked"):
+            check.check(self.repo, self.base, "fixture")
+
+    def test_verified_dependency_rejects_url_head_and_nested(self) -> None:
+        child, oid = self._install_verified_dependency()
+        self.git(
+            "config",
+            "-f",
+            ".gitmodules",
+            "submodule.verified_tooling.url",
+            "https://example.invalid/wrong.git",
+        )
+        self.git("add", ".gitmodules")
+        with self.assertRaisesRegex(ValueError, "unauthorized"):
+            check.check(self.repo, self.base, "fixture")
+        self.git(
+            "config",
+            "-f",
+            ".gitmodules",
+            "submodule.verified_tooling.url",
+            "https://github.com/ComputerCraftr/verified-tooling.git",
+        )
+        self.git("add", ".gitmodules")
+        process.run(
+            [
+                "git",
+                "-C",
+                str(child),
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.test",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "new",
+            ],
+            check=True,
+        )
+        with self.assertRaisesRegex(ValueError, "HEAD does not match"):
+            check.check(self.repo, self.base, "fixture")
+        process.run(
+            ["git", "-C", str(child), "checkout", "-q", "--detach", oid], check=True
+        )
+        process.run(
+            [
+                "git",
+                "-C",
+                str(child),
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"160000,{oid},nested",
+            ],
+            check=True,
+        )
+        with self.assertRaisesRegex(ValueError, "dirty or has untracked|gitlink"):
+            check.check(self.repo, self.base, "fixture")
+
+    def test_verified_dependency_rejects_clean_nested_gitlink(self) -> None:
+        child, oid = self._install_verified_dependency()
+        process.run(
+            [
+                "git",
+                "-C",
+                str(child),
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"160000,{oid},nested",
+            ],
+            check=True,
+        )
+        process.run(
+            [
+                "git",
+                "-C",
+                str(child),
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.test",
+                "commit",
+                "-qm",
+                "nested",
+            ],
+            check=True,
+        )
+        self.git("add", "verified_tooling")
+        with self.assertRaisesRegex(ValueError, "gitlink|dirty or has untracked"):
+            check.check(self.repo, self.base, "fixture")
+
+    def test_verified_dependency_rejects_unstaged_modules_and_hidden_entries(
+        self,
+    ) -> None:
+        child, _ = self._install_verified_dependency()
+        (self.repo / ".gitmodules").write_text(
+            '[submodule "verified_tooling"]\n path = verified_tooling\n url = https://example.invalid\n'
+        )
+        with self.assertRaisesRegex(ValueError, "differs from staged"):
+            check.check(self.repo, self.base, "fixture")
+        self.git("checkout", "--", ".gitmodules")
+        process.run(
+            [
+                "git",
+                "-C",
+                str(child),
+                "update-index",
+                "--assume-unchanged",
+                "Dependency.ML",
+            ],
+            check=True,
+        )
+        with self.assertRaisesRegex(ValueError, "hidden or skipped"):
+            check.check(self.repo, self.base, "fixture")
+
+    def test_verified_dependency_rechecked_after_lexer(self) -> None:
+        child, _ = self._install_verified_dependency()
+
+        def change(*_args: object, **_kwargs: object) -> None:
+            (child / "new-file").write_text("x")
+
+        with patch("isabelle_format.check._run_lexer", side_effect=change):
+            with self.assertRaisesRegex(ValueError, "dirty or has untracked"):
+                check.check(self.repo, self.base, "fixture")
+
     def test_checkout_root_is_required(self) -> None:
         nested = self.repo / "nested"
         nested.mkdir()

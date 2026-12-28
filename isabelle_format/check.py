@@ -21,10 +21,18 @@ class SnapshotChanged(ValueError):
 
 
 @dataclass(frozen=True)
+class DependencyReport:
+    path: str
+    revision: str
+    sources: int
+
+
+@dataclass(frozen=True)
 class Report:
     revision: str
     compared: int
     added: tuple[str, ...]
+    dependencies: tuple[DependencyReport, ...] = ()
 
 
 def _source(name: str) -> bool:
@@ -43,7 +51,9 @@ def _names(raw: bytes) -> list[str]:
     return names
 
 
-def _records(raw: bytes, *, tree: bool) -> dict[str, tuple[str, str]]:
+def _records(
+    raw: bytes, *, tree: bool, allow_gitlink: bool = False, all_files: bool = False
+) -> dict[str, tuple[str, str]]:
     if not raw:
         return {}
     if not raw.endswith(b"\0"):
@@ -60,19 +70,31 @@ def _records(raw: bytes, *, tree: bool) -> dict[str, tuple[str, str]]:
         if not name or name in records or (not tree and stage != "0"):
             raise ValueError("duplicate or unmerged Git entry")
         if mode == "160000":
-            raise ValueError("gitlink requires separately verified submodule scope")
+            if not allow_gitlink or name != "verified_tooling":
+                raise ValueError("unauthorized gitlink")
+            if tree and stage != "commit":
+                raise ValueError("invalid gitlink kind")
+            records[name] = (mode, oid)
+            continue
         if tree and stage not in {"blob", "tree"}:
             raise ValueError("unexpected Git object kind")
-        if _source(name):
-            if mode not in {"100644", "100755"}:
+        if _source(name) or name == ".gitmodules" or all_files:
+            if _source(name) and mode not in {"100644", "100755"}:
                 raise ValueError("unsafe Isabelle source mode")
+            if mode not in {"100644", "100755", "120000"}:
+                raise ValueError("unsupported Git entry mode")
             records[name] = (mode, oid)
     return records
 
 
-def _inventory(root: Path) -> dict[str, tuple[str, str]]:
+def _inventory(
+    root: Path, *, allow_gitlink: bool = False, all_files: bool = False
+) -> dict[str, tuple[str, str]]:
     return _records(
-        process.check_output(["git", "ls-files", "--stage", "-z"], cwd=root), tree=False
+        process.check_output(["git", "ls-files", "--stage", "-z"], cwd=root),
+        tree=False,
+        allow_gitlink=allow_gitlink,
+        all_files=all_files,
     )
 
 
@@ -160,6 +182,135 @@ def _run_lexer(isabelle: str, root: Path, directory: Path) -> None:
     )
 
 
+def _dependency_state(
+    root: Path, expected: str
+) -> tuple[dict[str, tuple[str, str]], list[str]]:
+    child = root / "verified_tooling"
+    if child.is_symlink() or not child.is_dir() or child.resolve() != child:
+        raise ValueError("unsafe verified_tooling checkout")
+    env = os.environ | {"GIT_NO_REPLACE_OBJECTS": "1"}
+    checkout = process.check_output(
+        ["git", "rev-parse", "--show-toplevel"], cwd=child, env=env, text=True
+    ).strip()
+    if Path(checkout).resolve() != child:
+        raise ValueError("verified_tooling is not an independent checkout")
+    actual = process.check_output(
+        ["git", "rev-parse", "--verify", "HEAD^{commit}"], cwd=child, env=env, text=True
+    ).strip()
+    if actual != expected:
+        raise ValueError("verified_tooling HEAD does not match staged gitlink")
+    if process.check_output(
+        [
+            "git",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--ignored=matching",
+            "--ignore-submodules=none",
+        ],
+        cwd=child,
+        env=env,
+    ):
+        raise ValueError("verified_tooling is dirty or has untracked files")
+    flags = process.check_output(["git", "ls-files", "-v", "-z"], cwd=child, env=env)
+    if any(not item.startswith(b"H ") for item in flags.split(b"\0") if item):
+        raise ValueError("verified_tooling has hidden or skipped index entries")
+    index = _inventory(child, all_files=True)
+    tree = _records(
+        process.check_output(
+            ["git", "ls-tree", "-r", "-z", expected], cwd=child, env=env
+        ),
+        tree=True,
+        all_files=True,
+    )
+    if index != tree:
+        raise ValueError("verified_tooling index differs from pinned tree")
+    return index, sorted(name for name in index if _source(name))
+
+
+def _check_dependency(
+    root: Path,
+    expected: str,
+    modules: bytes,
+    mode: str,
+    directory: Path,
+    jobs: list[str],
+) -> tuple[
+    DependencyReport,
+    tuple[bytes, tuple[int, ...]],
+    dict[str, tuple[bytes, tuple[int, ...]]],
+]:
+    module_snapshot = _read_source(root, ".gitmodules", mode)
+    if module_snapshot[0] != modules:
+        raise ValueError(".gitmodules differs from staged version")
+    config = directory / "gitmodules"
+    config.write_bytes(modules)
+    raw = process.check_output(
+        ["git", "config", "--null", "--file", str(config), "--list"], cwd=root
+    )
+    entries = [item.partition(b"\n") for item in raw.split(b"\0") if item]
+    if len(entries) != 2 or any(not sep for _, sep, _ in entries):
+        raise ValueError("unexpected .gitmodules entries")
+    pairs = {key: value for key, _, value in entries}
+    sections = [
+        key[:-5]
+        for key, value in pairs.items()
+        if key.endswith(b".path") and value == b"verified_tooling"
+    ]
+    if (
+        len(pairs) != 2
+        or len(sections) != 1
+        or pairs.get(sections[0] + b".url")
+        != b"https://github.com/ComputerCraftr/verified-tooling.git"
+    ):
+        raise ValueError("unauthorized verified_tooling URL or path")
+    index, paths = _dependency_state(root, expected)
+    child = root / "verified_tooling"
+    blobs = git_snapshot.read_objects(
+        child,
+        [index[name][1] for name in paths],
+        "blob",
+        max_object_bytes=16 * 1024 * 1024,
+        max_total_bytes=256 * 1024 * 1024,
+    )
+    snapshots: dict[str, tuple[bytes, tuple[int, ...]]] = {}
+    for name, blob in zip(paths, blobs, strict=True):
+        snap = _read_source(child, name, index[name][0])
+        if snap[0] != blob:
+            raise ValueError("verified_tooling source differs from pinned blob")
+        snapshots[name] = snap
+        i = len(jobs)
+        (directory / f"{i}.old").write_bytes(blob)
+        (directory / f"{i}.new").write_bytes(snap[0])
+        jobs.append(f"{i} {'ml' if name.endswith('.ML') else 'outer'}")
+    return (
+        DependencyReport("verified_tooling", expected, len(paths)),
+        module_snapshot,
+        snapshots,
+    )
+
+
+def _check_dependency_stable(
+    root: Path,
+    report: DependencyReport,
+    module_snapshot: tuple[bytes, tuple[int, ...]],
+    module_mode: str,
+    snapshots: dict[str, tuple[bytes, tuple[int, ...]]],
+) -> None:
+    if _read_source(root, ".gitmodules", module_mode) != module_snapshot:
+        raise ValueError(".gitmodules changed during comparison")
+    index, paths = _dependency_state(root, report.revision)
+    if paths != sorted(snapshots):
+        raise ValueError("verified_tooling source inventory changed")
+    for name in paths:
+        if (
+            _read_source(root / "verified_tooling", name, index[name][0])
+            != snapshots[name]
+        ):
+            raise ValueError("verified_tooling source changed during comparison")
+
+
 def check(repo: Path, base: str, isabelle: str) -> Report:
     root = repo.resolve(strict=True)
     if not root.is_dir() or not base or base.startswith("-") or not isabelle:
@@ -174,8 +325,8 @@ def check(repo: Path, base: str, isabelle: str) -> Report:
         env=os.environ | {"GIT_NO_REPLACE_OBJECTS": "1"},
         text=True,
     ).strip()
-    index = _inventory(root)
-    paths = sorted(index)
+    index = _inventory(root, allow_gitlink=True)
+    paths = sorted(name for name in index if _source(name))
     if not paths:
         raise ValueError("empty Isabelle source inventory")
     env = os.environ.copy()
@@ -185,19 +336,25 @@ def check(repo: Path, base: str, isabelle: str) -> Report:
             ["git", "ls-tree", "-r", "-z", revision], cwd=root, env=env
         ),
         tree=True,
+        allow_gitlink=True,
     )
-    missing = sorted(set(baseline) - set(index))
+    missing = sorted(name for name in set(baseline) - set(index) if _source(name))
     if missing:
         raise ValueError(
             "tracked baseline Isabelle sources missing: " + ", ".join(missing)
         )
-    if any(baseline[name][0] != index[name][0] for name in baseline):
+    if any(baseline[name][0] != index[name][0] for name in baseline if _source(name)):
         raise ValueError("tracked Isabelle source mode changed")
     old_oids = [baseline[name][1] for name in paths if name in baseline]
+    module_oid = (
+        index.get(".gitmodules", ("", ""))[1] if "verified_tooling" in index else ""
+    )
+    if "verified_tooling" in index and not module_oid:
+        raise ValueError("verified_tooling requires staged .gitmodules")
     old_blobs = iter(
         git_snapshot.read_objects(
             root,
-            old_oids,
+            old_oids + ([module_oid] if module_oid else []),
             "blob",
             max_object_bytes=16 * 1024 * 1024,
             max_total_bytes=256 * 1024 * 1024,
@@ -223,14 +380,39 @@ def check(repo: Path, base: str, isabelle: str) -> Report:
             (directory / f"{i}.old").write_bytes(old)
             (directory / f"{i}.new").write_bytes(new)
             jobs.append(f"{i} {'ml' if name.endswith('.ML') else 'outer'}")
+        dependency: tuple[DependencyReport, ...] = ()
+        dependency_state = None
+        if module_oid:
+            modules = next(old_blobs)
+            report, module_snapshot, child_snapshots = _check_dependency(
+                root,
+                index["verified_tooling"][1],
+                modules,
+                index[".gitmodules"][0],
+                directory,
+                jobs,
+            )
+            dependency = (report,)
+            dependency_state = (module_snapshot, child_snapshots)
         (directory / "jobs").write_text("\n".join(jobs) + "\n", encoding="ascii")
         _run_lexer(isabelle, root, directory)
         for name, snapshot in zip(paths, snapshots, strict=True):
             if _read_source(root, name, index[name][0]) != snapshot:
                 raise ValueError(f"source changed during comparison: {name}")
-    if _inventory(root) != index:
+    if _inventory(root, allow_gitlink=True) != index:
         raise ValueError("tracked Isabelle inventory changed during comparison")
-    return Report(revision, len(paths) - len(added), tuple(added))
+    if dependency and dependency_state:
+        module_snapshot, child_snapshots = dependency_state
+        _check_dependency_stable(
+            root,
+            dependency[0],
+            module_snapshot,
+            index[".gitmodules"][0],
+            child_snapshots,
+        )
+        if _inventory(root, allow_gitlink=True) != index:
+            raise ValueError("tracked Isabelle inventory changed during comparison")
+    return Report(revision, len(paths) - len(added), tuple(added), dependency)
 
 
 def main() -> None:
@@ -247,6 +429,10 @@ def main() -> None:
     )
     for name in report.added:
         print(f"New source (no baseline): {name}")
+    for dependency in report.dependencies:
+        print(
+            f"Verified dependency {dependency.path} at {dependency.revision}: {dependency.sources} Isabelle sources"
+        )
 
 
 if __name__ == "__main__":
