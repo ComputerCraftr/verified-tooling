@@ -174,3 +174,56 @@ def parse_report(data: object, source: object) -> RustSynReport:
         _number(item, "unresolved_attribute_contexts"),
         opaque,
     )
+
+
+@dataclass(frozen=True)
+class RustCallCycles:
+    """Resolved same-file cycles and separately reported adapter uncertainty."""
+
+    cycles: tuple[tuple[str, ...], ...]
+    unresolved_calls: int
+    unsupported_items: int
+    unresolved_value_paths: int
+    unresolved_type_paths: int
+    unresolved_attribute_contexts: int
+    opaque_callables: int
+
+
+def local_call_cycles(report: RustSynReport) -> RustCallCycles:
+    """Apply the shared SCC to a closed v4 report; do not infer absent calls.
+
+    Only the pinned producer's resolved edges are considered. The adapter and
+    report validation do not prove Rust name resolution or macro expansion.
+    An empty report cannot authenticate the producer version and is refused.
+    """
+    from .clone_policy import call_components
+
+    if not report.callables or any(
+        record.adapter_version != "4" for record in report.callables
+    ):
+        raise ValueError("expected a nonempty version 4 Rust callable report")
+    own = {record.identity: record.resolved_calls for record in report.callables}
+    if len(own) != len(report.callables) or any(
+        target not in own for targets in own.values() for target in targets
+    ):
+        raise ValueError("Rust call graph must be closed over report identities")
+    components = call_components(report.callables)
+    if (
+        components.resolved_external_calls
+        or components.unresolved_calls != report.unresolved_calls
+    ):
+        raise ValueError("inconsistent Rust call graph")
+    cycles = tuple(
+        group
+        for group in components.components
+        if len(group) > 1 or any(identity in own[identity] for identity in group)
+    )
+    return RustCallCycles(
+        cycles,
+        report.unresolved_calls,
+        report.unsupported_items,
+        report.unresolved_value_paths,
+        report.unresolved_type_paths,
+        report.unresolved_attribute_contexts,
+        report.opaque_callables,
+    )

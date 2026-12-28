@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //! Conservative syn callable extraction; not semantic equivalence or resolution.
 mod alpha;
+mod calls;
 
 use proc_macro2::{LineColumn, Span};
 use quote::ToTokens;
@@ -9,7 +10,7 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Read};
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn::{Attribute, Block, ExprCall, ExprMethodCall, ImplItem, Item, Macro, Signature};
+use syn::{Attribute, Block, ImplItem, Item, Macro, Signature};
 
 #[derive(Debug, Serialize)]
 struct Callable {
@@ -108,26 +109,6 @@ fn unknown_attributes(attrs: &[Attribute]) -> bool {
 }
 
 #[derive(Default)]
-struct Unresolved(Vec<String>);
-impl<'ast> Visit<'ast> for Unresolved {
-    fn visit_expr_call(&mut self, call: &'ast ExprCall) {
-        self.0.push(format!("call:{}", call.func.to_token_stream()));
-        visit::visit_expr_call(self, call);
-    }
-    fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
-        self.0.push(format!(
-            "method:{}:{}",
-            call.receiver.to_token_stream(),
-            call.method
-        ));
-        visit::visit_expr_method_call(self, call);
-    }
-    fn visit_macro(&mut self, mac: &'ast Macro) {
-        self.0.push(format!("macro:{}", mac.path.to_token_stream()));
-    }
-}
-
-#[derive(Default)]
 struct UnresolvedSignature(usize);
 impl<'ast> Visit<'ast> for UnresolvedSignature {
     fn visit_type_path(&mut self, path: &'ast syn::TypePath) {
@@ -172,6 +153,7 @@ struct Collector<'a> {
     path: &'a str,
     base_scope: &'a str,
     records: Vec<Callable>,
+    contexts: Vec<calls::Context>,
     unsupported_items: usize,
     unresolved_value_paths: usize,
     unresolved_type_paths: usize,
@@ -187,6 +169,8 @@ struct CallableInput<'a> {
     cfg: Vec<String>,
     module: &'a [String],
     uncertain_attributes: bool,
+    resolution_eligible: bool,
+    is_free: bool,
 }
 
 impl Collector<'_> {
@@ -199,6 +183,8 @@ impl Collector<'_> {
             cfg,
             module,
             uncertain_attributes,
+            resolution_eligible,
+            is_free,
         } = input;
         let start = offset(self.source, &self.lines, span.start())?;
         let end = offset(self.source, &self.lines, body.span().end())?;
@@ -224,8 +210,6 @@ impl Collector<'_> {
                     )
                 }
             };
-        let mut calls = Unresolved::default();
-        calls.visit_block(body);
         let mut signature_paths = UnresolvedSignature::default();
         signature_paths.visit_signature(sig);
         signature_paths.0 +=
@@ -251,11 +235,13 @@ impl Collector<'_> {
             .enumerate()
             .map(|(index, value)| format!("{index:08}:{value}"))
             .collect();
+        self.contexts
+            .push(calls::scan(sig, body, module, is_free, resolution_eligible));
         self.records.push(Callable {
             identity: format!("{}::{name}@{start}", self.path),
             language: "rust",
             adapter: "syn",
-            adapter_version: "3",
+            adapter_version: "4",
             source_path: self.path.into(),
             qualified_name: name,
             start_byte: start,
@@ -266,11 +252,7 @@ impl Collector<'_> {
             body: body_text,
             normalization,
             resolved_calls: Vec::new(),
-            unresolved_calls: calls
-                .0
-                .into_iter()
-                .map(|call| format!("{}::{call}", self.path))
-                .collect(),
+            unresolved_calls: Vec::new(),
         });
         Ok(())
     }
@@ -280,7 +262,9 @@ impl Collector<'_> {
         module: &[String],
         inherited: &[String],
         uncertain_attributes: bool,
+        blocked_ancestry: bool,
     ) -> Result<(), String> {
+        let blocked = blocked_ancestry || calls::module_blocked(items);
         for item in items {
             match item {
                 Item::Fn(function) => {
@@ -296,6 +280,11 @@ impl Collector<'_> {
                         module,
                         uncertain_attributes: uncertain_attributes
                             || unknown_attributes(&function.attrs),
+                        resolution_eligible: !blocked
+                            && !uncertain_attributes
+                            && !unknown_attributes(&function.attrs)
+                            && !calls::conditional(&function.attrs),
+                        is_free: true,
                     })?;
                 }
                 Item::Mod(item) => {
@@ -309,6 +298,9 @@ impl Collector<'_> {
                             &next,
                             &cfg,
                             uncertain_attributes || unknown_attributes(&item.attrs),
+                            blocked
+                                || calls::conditional(&item.attrs)
+                                || unknown_attributes(&item.attrs),
                         )?;
                     } else {
                         // The caller must analyze the external module separately.
@@ -350,6 +342,8 @@ impl Collector<'_> {
                                 uncertain_attributes: uncertain_attributes
                                     || unknown_attributes(&item.attrs)
                                     || unknown_attributes(&function.attrs),
+                                resolution_eligible: false,
+                                is_free: false,
                             })?;
                         }
                     }
@@ -382,6 +376,7 @@ fn analyze(source: &str, path: &str, scope: &str) -> Result<Report, String> {
         path,
         base_scope: scope,
         records: Vec::new(),
+        contexts: Vec::new(),
         unsupported_items: 0,
         unresolved_value_paths: 0,
         unresolved_type_paths: 0,
@@ -393,7 +388,9 @@ fn analyze(source: &str, path: &str, scope: &str) -> Result<Report, String> {
         &[],
         &attributes(&syntax.attrs, "file"),
         unknown_attributes(&syntax.attrs),
+        calls::conditional(&syntax.attrs) || unknown_attributes(&syntax.attrs),
     )?;
+    calls::resolve(&mut collector.records, &collector.contexts, path)?;
     let unresolved_calls = collector
         .records
         .iter()
@@ -447,6 +444,72 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::analyze;
+
+    #[test]
+    fn local_free_calls_resolve_direct_and_mutual_edges() -> Result<(), String> {
+        let report = analyze(
+            "fn direct(n:u8){ if n>0 { direct(n-1); } } fn a(){b()} fn b(){self::a()} fn leaf(){}",
+            "src/graph.rs",
+            "engine",
+        )?;
+        let records = &report.callables;
+        assert_eq!(records[0].resolved_calls, vec![records[0].identity.clone()]);
+        assert_eq!(records[1].resolved_calls, vec![records[2].identity.clone()]);
+        assert_eq!(records[2].resolved_calls, vec![records[1].identity.clone()]);
+        assert!(records[3].resolved_calls.is_empty());
+        assert_eq!(report.unresolved_calls, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn ambiguous_cfg_bindings_methods_and_imports_remain_unresolved() -> Result<(), String> {
+        let shadow = analyze(
+            "fn f(f:fn()){f()} fn target(){} fn caller(target:fn()){target()} ",
+            "src/shadow.rs",
+            "engine",
+        )?;
+        assert!(shadow.callables[0].resolved_calls.is_empty());
+        assert!(shadow.callables[2].resolved_calls.is_empty());
+        assert_eq!(shadow.unresolved_calls, 2);
+        let conditional = analyze(
+            "#[cfg(feature=\"x\")] fn a(){b()} fn b(){a()} fn z(){}",
+            "src/cfg.rs",
+            "engine",
+        )?;
+        assert_eq!(conditional.unresolved_calls, 2);
+        assert!(conditional
+            .callables
+            .iter()
+            .all(|record| record.resolved_calls.is_empty()));
+        let method = analyze(
+            "fn f(){} impl A { fn f(&self){ self.f(); } }",
+            "src/method.rs",
+            "engine",
+        )?;
+        assert_eq!(method.unresolved_calls, 1);
+        assert!(method.callables[1].resolved_calls.is_empty());
+        let imported = analyze(
+            "use somewhere::other; fn a(){b()} fn b(){a()}",
+            "src/import.rs",
+            "engine",
+        )?;
+        assert_eq!(imported.unresolved_calls, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn lexical_modules_and_opaque_constructs_do_not_invent_edges() -> Result<(), String> {
+        let source = "mod one { fn a(){b()} fn b(){} } mod two { fn b(){a()} } fn deferred(){ let _ = || deferred(); }";
+        let report = analyze(source, "src/modules.rs", "engine")?;
+        assert_eq!(
+            report.callables[0].resolved_calls,
+            vec![report.callables[1].identity.clone()]
+        );
+        assert!(report.callables[2].resolved_calls.is_empty());
+        assert!(report.callables[3].resolved_calls.is_empty());
+        assert_eq!(report.unresolved_calls, 2);
+        Ok(())
+    }
 
     #[test]
     fn alpha_bindings_preserve_literals_and_shadowing() -> Result<(), String> {

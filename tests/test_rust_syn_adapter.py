@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 from source_ast.clone_policy import group_candidates
-from source_ast.rust_syn_report import parse_report
+from source_ast.rust_syn_report import local_call_cycles, parse_report
 
 
 class RustSynAdapterTests(unittest.TestCase):
@@ -94,6 +94,51 @@ class RustSynAdapterTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
         report = parse_report(result.stdout, b"mod external;")
         self.assertEqual(report.unsupported_items, 1)
+
+    def test_real_local_cycles_and_uncertain_calls(self) -> None:
+        source = (
+            b"fn direct(n:u8){if n>0 {direct(n-1)}} "
+            b"fn a(){b()} fn b(){a()} fn leaf(){} "
+            b"fn dynamic(f:fn()){f()} "
+            b"#[cfg(any())] fn off_a(){off_b()} "
+            b"#[cfg(any())] fn off_b(){off_a()}"
+        )
+        with tempfile.TemporaryDirectory(prefix="verified-rust-calls-") as temporary:
+            compiled = subprocess.run(
+                [
+                    "rustc",
+                    "--edition=2021",
+                    "--crate-type=lib",
+                    "--emit=metadata",
+                    "-o",
+                    str(Path(temporary) / "fixture.rmeta"),
+                    "-",
+                ],
+                input=source,
+                capture_output=True,
+                timeout=20,
+            )
+            self.assertEqual(
+                compiled.returncode, 0, compiled.stderr.decode(errors="replace")
+            )
+        result = subprocess.run(
+            [str(self.binary()), "src/calls.rs", "engine"],
+            input=source,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        report = parse_report(result.stdout, source)
+        by_id = {record.identity: record.qualified_name for record in report.callables}
+        cycles = local_call_cycles(report)
+        self.assertEqual(
+            {
+                frozenset(by_id[identity] for identity in group)
+                for group in cycles.cycles
+            },
+            {frozenset({"direct"}), frozenset({"a", "b"})},
+        )
+        self.assertGreaterEqual(cycles.unresolved_calls, 3)
 
     def test_malformed_rust_is_refused(self) -> None:
         result = subprocess.run(

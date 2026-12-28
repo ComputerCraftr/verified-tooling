@@ -11,9 +11,12 @@ It emits one `typed-callables-v1` JSON object. Each callable has the fields of
 `source_ast.clone_policy.CallableRecord`; `source_ast.rust_syn_report.parse_report`
 validates the report against the exact source bytes and returns typed records. The report includes the SHA-256 and byte length of
 the exact source, byte spans, an unsupported-item count and unresolved-call
-count. Call sites are intentionally not resolved: their file-scoped syntactic
-identities appear in `unresolved_calls`, so different files are not merged on
-an assumed call identity. Unresolved expression paths and unknown attribute
+count. Version 4 resolves only unambiguous calls between unconditional free
+functions in the same inline module and file, with no conflicting binding or
+opaque syntax. All other calls are reported as unresolved. The shared
+`local_call_cycles` function finds cycles in these closed internal edges and
+returns the separate uncertainty counts; absence of a cycle is not a proof of
+absence of recursion. Unresolved expression paths and unknown attribute
 contexts, nonprimitive signature paths and generic signatures also bind candidates
 to their source file. Their counts are separate
 and can overlap with unresolved calls; opaque fallback callables are counted
