@@ -13,12 +13,13 @@ from typing import TypedDict, cast
 from process import python_process as process
 from proof_import.projections import (
     Requirement,
+    bind_semantics,
     typed_term,
     digest,
     stage,
     verify_receipt,
 )
-from proof_import.rust_syn import callable_provenance
+from proof_import.rust_syn import callable_provenance, selected_callable_provenance
 from source_ast.clang_structure import extract_clang_nodes
 from source_ast.shared_provenance import Provenance, build_provenance
 
@@ -87,6 +88,27 @@ class ImportTests(unittest.TestCase):
         opts = expected(prov, RUST, TEMPLATE, "RustCallable", "callable")
         result = stage(RUST, prov, TEMPLATE, **opts)
         verify_receipt(result, result.receipt, result.theory)
+        semantic = b'definition example :: nat where "example = 3"\n'
+        semantic_template = b"theory Example imports Main begin\n{{SOURCE_PROJECTIONS}}\n{{SEMANTIC_PROJECTION}}\nend\n"
+        bound = bind_semantics(
+            result,
+            semantic,
+            semantic_template,
+            expected_source_receipt_sha256=digest(result.receipt),
+            expected_semantic_sha256=digest(semantic),
+            expected_template_sha256=digest(semantic_template),
+        )
+        verify_receipt(bound, bound.receipt, bound.theory)
+        self.assertIn(semantic, bound.theory)
+        with self.assertRaises(ValueError):
+            bind_semantics(
+                result,
+                semantic + b" ",
+                semantic_template,
+                expected_source_receipt_sha256=digest(result.receipt),
+                expected_semantic_sha256=digest(semantic),
+                expected_template_sha256=digest(semantic_template),
+            )
         self.assertFalse(json.loads(result.receipt)["proofChecked"])
         self.assertEqual(
             result.theory,
@@ -119,6 +141,33 @@ class ImportTests(unittest.TestCase):
             callable_provenance(
                 raw.replace(b'"schema":', b'"schema":"extra","schema":', 1), RUST
             )
+
+    def test_explicit_callable_scope_preserves_other_unknowns(self) -> None:
+        binary = os.environ.get("VERIFIED_TOOLING_RUST_CLONE_BIN")
+        if not binary:
+            self.skipTest("set VERIFIED_TOOLING_RUST_CLONE_BIN")
+        source = b"fn ignored() { noisy!() } fn target(x:usize) -> usize { x % 8 }"
+        out = process.run(
+            [binary, "src/scope.rs", "fixture"],
+            input=source,
+            capture_output=True,
+            timeout=10,
+            check=True,
+        )
+        parsed = json.loads(out.stdout)
+        identity = next(
+            record["identity"]
+            for record in parsed["callables"]
+            if record["qualified_name"] == "target"
+        )
+        scoped = selected_callable_provenance(out.stdout, source, identity)
+        self.assertEqual(scoped.identity, identity)
+        self.assertGreater(scoped.other_unresolved_calls, 0)
+        self.assertGreater(scoped.other_opaque_callables, 0)
+        with self.assertRaises(ValueError):
+            callable_provenance(out.stdout, source)
+        with self.assertRaises(ValueError):
+            selected_callable_provenance(out.stdout, source, "missing")
 
     def test_actual_clang_nodes_bind_cpp_source(self) -> None:
         clang = os.environ.get("VERIFIED_CLANG") or shutil.which("clang")

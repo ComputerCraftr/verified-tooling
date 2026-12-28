@@ -27,3 +27,13 @@ regenerated staging bytes; it does not verify Isabelle execution.
 The Python controls run the real syn adapter when `VERIFIED_TOOLING_RUST_CLONE_BIN`
 is set and real Clang if available. Run Isabelle separately through the host
 scheduler, for example `isabelle build -d tests/fixtures/proof_import Verified_Import_Fixture`.
+
+For a narrow consumer-owned semantic lowering, `bind_semantics` binds exact
+pre-pinned lowering bytes and template bytes to a previously staged source
+receipt. It checks that receipt still binds the source declaration, records all
+three hashes and again sets `proofChecked: false`. This is an identity contract:
+it does not authenticate the consumer's lowering or prove it correct. The
+consumer must separately check its actual typed AST and require the native proof.
+`rust_syn.selected_callable_provenance` admits one explicitly named closed,
+alpha-normalized callable while returning counts of unselected unresolved calls
+and opaque callables. It never treats those out-of-scope facts as resolved.

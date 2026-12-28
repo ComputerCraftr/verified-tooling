@@ -12,7 +12,7 @@ import hashlib
 import importlib
 import json
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from source_ast.shared_provenance import Provenance
@@ -192,3 +192,59 @@ def verify_receipt(staged: StagedImport, receipt: bytes, theory: bytes) -> None:
     """Compare exact regenerated output; a staging receipt is not a proof receipt."""
     if receipt != staged.receipt or theory != staged.theory:
         raise ValueError("proof import or coverage receipt differs")
+
+
+def bind_semantics(
+    source_stage: StagedImport,
+    semantic_projection: bytes,
+    template: bytes,
+    *,
+    expected_source_receipt_sha256: str,
+    expected_semantic_sha256: str,
+    expected_template_sha256: str,
+) -> StagedImport:
+    """Bind a consumer-checked semantic lowering to a verified source stage.
+
+    The consumer is responsible for verifying the lowering against its actual
+    typed AST. This function checks exact immutable bytes, not that relationship.
+    """
+    source_marker = b"{{SOURCE_PROJECTIONS}}"
+    semantic_marker = b"{{SEMANTIC_PROJECTION}}"
+    if (
+        len(template) > MAX_TEMPLATE
+        or len(semantic_projection) > MAX_TEMPLATE
+        or digest(source_stage.receipt) != expected_source_receipt_sha256
+        or digest(semantic_projection) != expected_semantic_sha256
+        or digest(template) != expected_template_sha256
+        or template.count(source_marker) != 1
+        or template.count(semantic_marker) != 1
+    ):
+        raise ValueError("semantic import identity or template mismatch")
+    # The prior receipt must itself bind these source-projection bytes.
+    raw_receipt: object = json.loads(source_stage.receipt)
+    if not isinstance(raw_receipt, dict):
+        raise ValueError("invalid source-stage receipt")
+    receipt = cast(dict[str, object], raw_receipt)
+    if (
+        receipt.get("schema") != "typed-isabelle-import-v1"
+        or receipt.get("proofChecked") is not False
+        or receipt.get("theorySha256") != digest(source_stage.theory)
+    ):
+        raise ValueError("invalid source-stage receipt")
+    theory = template.replace(source_marker, source_stage.theory).replace(
+        semantic_marker, semantic_projection
+    )
+    result = {
+        "schema": "typed-isabelle-semantic-import-v1",
+        "sourceReceiptSha256": digest(source_stage.receipt),
+        "semanticSha256": digest(semantic_projection),
+        "templateSha256": digest(template),
+        "theorySha256": digest(theory),
+        "proofChecked": False,
+    }
+    return StagedImport(
+        theory,
+        (json.dumps(result, sort_keys=True, separators=(",", ":")) + "\n").encode(
+            "ascii"
+        ),
+    )
