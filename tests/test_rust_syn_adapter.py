@@ -13,6 +13,7 @@ import unittest
 
 from source_ast.clone_policy import group_candidates
 from source_ast.rust_effects import parse_effect_report
+from source_ast.rust_effect_graph import effect_graph
 from source_ast.rust_syn_report import local_call_cycles, parse_report
 
 
@@ -212,6 +213,41 @@ class RustSynAdapterTests(unittest.TestCase):
         altered["facts"][0]["certainty"] = "definite"
         with self.assertRaises(ValueError):
             parse_effect_report(json.dumps(altered).encode(), source)
+
+    def test_effect_graph_real_callers_alias_shadow_cfg_and_drop(self) -> None:
+        source = (
+            b"fn entry(){middle()} fn middle(){leaf()} "
+            b"fn leaf(){let x=String::new(); std::mem::drop(x);} "
+            b"fn shadow(middle:fn()){middle()} "
+            b"#[cfg(any())] fn disabled(){leaf()} "
+            b"mod aliased { use super::leaf as renamed; fn caller(){renamed()} }"
+        )
+        result = subprocess.run(
+            [str(self.binary()), "--effects", "src/graph.rs", "engine"],
+            input=source,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        report = parse_effect_report(result.stdout, source)
+        names = {
+            record.qualified_name: record.identity
+            for record in report.callables.callables
+        }
+        graph = effect_graph(report)
+        reach = graph.reach(names["entry"])
+        self.assertTrue(
+            any(
+                item.path == (names["entry"], names["middle"], names["leaf"])
+                and item.fact.kind == "scope-exit"
+                for item in reach.facts
+            )
+        )
+        self.assertTrue(any(item.fact.kind == "explicit-drop" for item in reach.facts))
+        self.assertTrue(graph.reach(names["shadow"]).unresolved_calls)
+        self.assertTrue(graph.reach(names["disabled"]).unresolved_calls)
+        self.assertTrue(graph.reach(names["aliased::caller"]).unresolved_calls)
+        self.assertTrue(report.aliases)
 
     def test_real_local_cycles_and_uncertain_calls(self) -> None:
         source = (
