@@ -172,6 +172,10 @@ def require_native(
         "pip environment isolation": "test_python_process.PythonProcessTests.test_pip_environment_policy",
         "offline pip no-bytecode control": "test_python_process.PythonProcessTests.test_offline_pip_install_ignores_hostile_compile_environment",
     }
+    if "test_pip_bootstrap" in modules:
+        critical["pinned pip offline bootstrap"] = (
+            "test_pip_bootstrap.PipBootstrapTests.test_real_offline_venv_has_pinned_pip_without_bytecode"
+        )
     if os.name == "nt":
         critical["Windows job descendant retirement"] = (
             "test_windows_job.WindowsJobTests.test_killing_owner_retires_leader_and_descendant"

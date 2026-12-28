@@ -20,7 +20,7 @@ native macOS and Windows process suites, and a FreeBSD guest process suite.
 A workflow definition describes intended coverage; consult the run for the
 specific revision and platform before claiming a result.
 
-Install the versions in [requirements-quality.txt](../requirements-quality.txt)
+In an activated isolated venv, install [requirements-quality.txt](../requirements-quality.txt)
 with `python3 -B -m pip install --no-compile -r requirements-quality.txt`, then
 run `python3 -B -m quality.python_quality .` for tracked Python formatting,
 lint and strict typing. Consumers can include that requirements file and pin

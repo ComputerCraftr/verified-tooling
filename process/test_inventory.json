@@ -487,7 +487,7 @@
         "test_quality_bootstrap.QualityBootstrapTests.test_github_outputs_and_newline_refusal",
         "test_quality_bootstrap.QualityBootstrapTests.test_one_hashed_download_then_reuse_shared_bootstrap"
       ],
-      "sha256": "51d22aebd77c604b5de287c45265b4a2f383e1dd36def317c924db891ffae097"
+      "sha256": "22433571c1fb064334e062d1a4d05a51886a321ad58abb6c843793777ccaf004"
     },
     "tests/test_quality_entry.py": {
       "cases": [

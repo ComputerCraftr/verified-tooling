@@ -33,7 +33,7 @@ mandatory in CI because local hooks can be skipped.
 
 ## Strict Python checks
 
-Install the exact versions in `requirements-quality.txt` with
+In an activated isolated venv, install the exact versions in `requirements-quality.txt` with
 `python3 -B -m pip install --no-compile -r requirements-quality.txt`.
 Consumers can include this manifest from their own requirements file and pin
 project-specific dependencies separately.

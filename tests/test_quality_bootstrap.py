@@ -74,6 +74,10 @@ class QualityBootstrapTests(unittest.TestCase):
         result.skipped.append((skipped, "wheel missing"))
         with self.assertRaisesRegex(SystemExit, "did not execute|skipped"):
             process_checks.require_native(["test_pip_bootstrap"], required, result)
+        with self.assertRaisesRegex(SystemExit, "pinned pip offline bootstrap"):
+            process_checks.require_native(
+                ["test_pip_bootstrap"], required - {case}, unittest.TestResult()
+            )
 
 
 if __name__ == "__main__":
