@@ -87,6 +87,36 @@ def source_identity(
     return identity
 
 
+def _stage_revision(source: Path, destination: Path, revision: str) -> None:
+    """Transfer only the selected commit, without tags, local refs or a remote."""
+    algorithm = {40: "sha1", 64: "sha256"}[len(revision)]
+    destination.mkdir(parents=True, exist_ok=True)
+    commands = (
+        ["init", "--quiet", "--object-format=" + algorithm],
+        [
+            "fetch",
+            "--quiet",
+            "--depth=1",
+            "--no-tags",
+            "--no-auto-maintenance",
+            "--no-write-fetch-head",
+            "--no-recurse-submodules",
+            "--",
+            str(source),
+            revision,
+        ],
+        ["checkout", "--quiet", "--detach", revision],
+    )
+    for command in commands:
+        process.run(
+            ["git", "--no-replace-objects", *command],
+            cwd=destination,
+            env=checkout.git_environment(),
+            check=True,
+            timeout=120,
+        )
+
+
 def stage_checkout(source: Path, destination: Path, identity: Identity) -> None:
     """Clone tracked source and gitlinks only, then verify before publication.
 
@@ -104,82 +134,9 @@ def stage_checkout(source: Path, destination: Path, identity: Identity) -> None:
     authenticate_checkout(source, identity)
     with tempfile.TemporaryDirectory(prefix=".guest-source-", dir=parent) as temp:
         staged = Path(temp) / "checkout"
-        process.run(
-            [
-                "git",
-                "clone",
-                "--quiet",
-                "--no-local",
-                "--no-checkout",
-                "--",
-                str(source),
-                str(staged),
-            ],
-            check=True,
-            env=checkout.git_environment(),
-            timeout=120,
-        )
-        process.run(
-            [
-                "git",
-                "-C",
-                str(staged),
-                "checkout",
-                "--quiet",
-                "--detach",
-                identity.revision,
-            ],
-            check=True,
-            env=checkout.git_environment(),
-            timeout=120,
-        )
+        _stage_revision(source, staged, identity.revision)
         for name, oid in identity.links:
-            child = staged / name
-            child.parent.mkdir(parents=True, exist_ok=True)
-            if child.is_dir() and not any(child.iterdir()):
-                child.rmdir()
-            process.run(
-                [
-                    "git",
-                    "clone",
-                    "--quiet",
-                    "--no-local",
-                    "--no-checkout",
-                    "--",
-                    str(source / name),
-                    str(child),
-                ],
-                check=True,
-                env=checkout.git_environment(),
-                timeout=120,
-            )
-            process.run(
-                ["git", "-C", str(child), "checkout", "--quiet", "--detach", oid],
-                check=True,
-                env=checkout.git_environment(),
-                timeout=120,
-            )
-        for staged_root in (staged, *(staged / name for name, _ in identity.links)):
-            process.run(
-                ["git", "-C", str(staged_root), "remote", "remove", "origin"],
-                check=True,
-                env=checkout.git_environment(),
-                timeout=30,
-            )
-            process.run(
-                [
-                    "git",
-                    "-C",
-                    str(staged_root),
-                    "reflog",
-                    "expire",
-                    "--expire=all",
-                    "--all",
-                ],
-                check=True,
-                env=checkout.git_environment(),
-                timeout=30,
-            )
+            _stage_revision(source / name, staged / name, oid)
         authenticate_checkout(staged, identity)
         authenticate_checkout(source, identity)
         if destination.exists() or destination.is_symlink():

@@ -32,6 +32,11 @@ class GuestAdapterTests(unittest.TestCase):
             )
             git(source, "add", ".")
             git(source, "commit", "-qm", "fixture")
+            previous = git(source, "rev-parse", "HEAD")
+            git(source, "tag", "old-private-tag")
+            git(source, "branch", "private-side")
+            git(source, "commit", "--allow-empty", "-qm", "current")
+            git(source, "checkout", "--detach", "-q")
             (source / "private-untracked").write_text("secret")
             identity = Identity(
                 git(source, "rev-parse", "HEAD"),
@@ -62,6 +67,16 @@ class GuestAdapterTests(unittest.TestCase):
             bound = source_identity(source, identity.revision, frozenset())
             self.assertEqual(bound.tree, identity.tree)
             stage_checkout(source, root / "staged", identity)
+            staged = root / "staged"
+            self.assertFalse(git(staged, "for-each-ref"))
+            self.assertEqual(git(staged, "rev-list", "--count", "HEAD"), "1")
+            self.assertNotEqual(
+                subprocess.run(
+                    ["git", "-C", str(staged), "cat-file", "-e", previous],
+                    capture_output=True,
+                ).returncode,
+                0,
+            )
             self.assertEqual(
                 git(root / "staged", "rev-parse", "HEAD"), identity.revision
             )
