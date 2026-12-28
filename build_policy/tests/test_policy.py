@@ -150,6 +150,13 @@ class BuildPolicyTests(unittest.TestCase):
                 ["-Ctarget-feature=-crt-static"],
                 ['target_feature="crt-static"'],
             ),
+            (MANIFEST, {}, ["--codegen=opt-level=0"], ['target_feature="crt-static"']),
+            (
+                MANIFEST,
+                {},
+                ["--codegen", "target-feature=-crt-static"],
+                ['target_feature="crt-static"'],
+            ),
             (MANIFEST, {}, [], []),
         ):
             with self.assertRaises(PolicyError):

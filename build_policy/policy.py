@@ -83,13 +83,15 @@ def _codegen(flags: Sequence[str]) -> list[str]:
     result: list[str] = []
     it = iter(flags)
     for flag in it:
-        if flag == "-C":
+        if flag in {"-C", "--codegen"}:
             try:
                 result.append(next(it))
             except StopIteration as exc:
                 raise PolicyError("missing -C value") from exc
         elif flag.startswith("-C"):
             result.append(flag[2:])
+        elif flag.startswith("--codegen="):
+            result.append(flag[len("--codegen=") :])
     return result
 
 
