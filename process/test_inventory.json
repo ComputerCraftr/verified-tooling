@@ -341,10 +341,11 @@
         "test_host_scheduler.SchedulerTests.test_running_sigterm_waits_for_child_and_releases",
         "test_host_scheduler.SchedulerTests.test_two_overlap_third_times_out_and_resource_conflict",
         "test_host_scheduler.SchedulerTests.test_unknown_launch_window_stays_reserved_after_owner_death",
+        "test_host_scheduler.SchedulerTests.test_unsettled_retirement_blocks_launch_but_allows_existing_release",
         "test_host_scheduler.SchedulerTests.test_unsupported_platform_fails_before_scratch",
         "test_host_scheduler.SchedulerTests.test_waiter_sigterm_rolls_back_and_publishes_receipt"
       ],
-      "sha256": "a8c442b42ee0f44bd30aaaf86ddc5e3b73704ff5bb33fb0e8bf8db4b34bbcf22"
+      "sha256": "ce863cb954b5fba4f4ec6975856854bf1eb8c5b789d454d02333ab3c72ae77f2"
     },
     "tests/test_host_shard.py": {
       "cases": [
