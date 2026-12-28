@@ -6,7 +6,7 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -36,6 +36,8 @@ jobs:
         run: cargo build --locked
       - run: python -B -m process.process_checks --full
         env:
+          VERIFIED_CLANG: /usr/bin/clang++-18
+          VERIFIED_CLANG_TIDY: /usr/bin/clang-tidy-18
           VERIFIED_TOOLING_RUST_CLONE_BIN: ${{ github.workspace }}/source_ast/rust_syn/target/debug/verified-tooling-rust-clone
   process:
     strategy:
