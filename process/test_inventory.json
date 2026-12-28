@@ -647,9 +647,10 @@
     "tests/test_quality_presets.py": {
       "cases": [
         "test_quality_presets.Presets.test_consumer_overlays_only_strengthen_baseline",
+        "test_quality_presets.Presets.test_pending_native_is_exact_and_python_only",
         "test_quality_presets.Presets.test_reject_local_copies_preserve_packaging"
       ],
-      "sha256": "70c277a4f6114968048f1b6bdd7919564568b3aff0fdb8ad018741820a211844"
+      "sha256": "ad54f8e063501a36c78ea92896d1f57625484ed6d7d3244c33e63c9394146932"
     },
     "tests/test_quality_rust_plan.py": {
       "cases": [
