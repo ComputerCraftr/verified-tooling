@@ -1,0 +1,21 @@
+# Native build policy
+
+This release policy is not a replacement for separate Miri or sanitizer test modes. SIMD and sanitizer flags are not categorically forbidden; the caller must validate each actual release invocation and artifact.
+
+The `Contract` declares a supported target, artifact kind, pinned Rust toolchain and MSRV, lock format and exact lock/toolchain digests, explicit release debug/strip choices, and an optional exact target linker. `validate_rust_inputs` checks supplied Cargo TOML, lock and toolchain files, inherited environment, target and host compiler flags, and the actual `rustc --print cfg` and version outputs, and a controlled locked Cargo build argv. `validate_cargo_configs` checks the caller's complete resolved Cargo configuration inventory. The caller must ensure that inventory and effective flags are complete, the requested `cargo ... --locked` command actually runs, and the inputs remain unchanged throughout the build. These functions do not emulate Cargo or authenticate the caller's evidence.
+
+Release C++ inputs require `-O3` and full `-flto`, or MSVC `/O2`, `/GL` and `/LTCG`. For MSVC executables the Rust target flags and rustdoc target flags must explicitly enable `crt-static`; C++ uses `/MT` (or `/MTd` for diagnostics) and the matching CMake `MSVC_RUNTIME_LIBRARY`. For musl executables the effective Rust target must report static CRT, and effective C++ link flags require `-static`. The artifact inspection below supplies a separate check, not a proof that the declared compiler flags were used. GNU, macOS and FreeBSD contracts do not require static linkage. Target CRT flags must not be forced onto host plugin flags.
+
+Python extensions are separate loadable artifacts, not fully static executables. POSIX C++ extension objects require PIC; Rust musl/MSVC extension flags disable static CRT, and MSVC C++ extensions use `/MD` or diagnostic `/MDd`. A caller must explicitly attest that it has audited the CPython ABI and allocator ownership boundary. This declaration is not a proof of either property.
+
+`validate_static_musl_executable` checks ELF64 machine, executable structure, absence of `PT_INTERP`, and absence of `DT_NEEDED` in the program dynamic table. ELF alone does not identify libc, authenticate the compiler, or establish dependency provenance. `validate_elf_extension` separately checks shared-object structure and refuses text relocations or an executable interpreter; it does not prove PIC for every contributing object or perform an actual CPython import. `validate_msvc_executable` checks PE32+ machine and import names, allowing ordinary Windows DLLs while rejecting known dynamic VC/UCRT imports and unsupported delay imports. It does not establish transitive DLL safety or prove actual `/MT` compilation. Both parsers fail closed on malformed or unsupported structures.
+
+Portable controls: `python3 -B -m unittest discover -s build_policy/tests`. Optional small reproducible cross-object controls use installed explicit tools, do not download dependencies, and execute neither output:
+
+```
+python3 -B -m build_policy.tests.repro_elf --clang /path/to/clang --lld /path/to/ld.lld
+python3 -B -m build_policy.tests.repro_pe --clang /path/to/clang --lld-link /path/to/lld-link
+python3 -B -m build_policy.tests.repro_cpp --clangxx /path/to/clang++ --lld /path/to/ld.lld --ar /path/to/llvm-ar
+```
+
+All three repros also accept `--arch aarch64`; the C++ repro links a small actual static archive and checks an equivalent dynamic-dependency negative. The fixtures omit libc and use a generated inert CRT-named DLL for the negative import control. They verify parser behavior only. Native Windows MSVC, complete musl C++ dependencies, extension ABI boundaries, and shipped artifacts still require target-specific independent validation.
