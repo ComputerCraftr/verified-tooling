@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Bounded private admission-lock transactions with a durable inode pin."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 import importlib
 import json
@@ -61,7 +61,9 @@ def _pin_admission_lock(directory: Path, identity: tuple[int, int]) -> None:
 
 
 @contextmanager
-def transaction(directory: Path, deadline: float) -> Iterator[tuple[int, int]]:
+def transaction(
+    directory: Path, deadline: float
+) -> Generator[tuple[int, int], None, None]:
     fcntl = importlib.import_module("fcntl")
     path = directory / "admission.lock"
     fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)

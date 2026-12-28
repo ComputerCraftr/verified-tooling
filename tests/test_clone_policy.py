@@ -61,7 +61,23 @@ class ClonePolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             group_candidates((replace(one, configuration=("z", "a")),))
         with self.assertRaises(ValueError):
-            build_callable(**(one.__dict__ | {"start_byte": True}))
+            build_callable(
+                identity=one.identity,
+                language=one.language,
+                adapter=one.adapter,
+                adapter_version=one.adapter_version,
+                source_path=one.source_path,
+                qualified_name=one.qualified_name,
+                start_byte=True,
+                end_byte=one.end_byte,
+                scope_key=one.scope_key,
+                configuration=one.configuration,
+                signature=one.signature,
+                body=one.body,
+                normalization=one.normalization,
+                resolved_calls=one.resolved_calls,
+                unresolved_calls=one.unresolved_calls,
+            )
 
     def test_shared_scc_and_uncertainty_counts(self) -> None:
         one = replace(

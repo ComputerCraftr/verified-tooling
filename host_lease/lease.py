@@ -11,7 +11,7 @@ a process crash can still release the kernel lock. No arbitrary PID is killed.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 import importlib
 import json
@@ -203,7 +203,7 @@ class Lease:
 @contextmanager
 def acquire(
     lock_path: Path, receipt_path: Path, *, wait_seconds: float
-) -> Iterator[Lease]:
+) -> Generator[Lease, None, None]:
     """Acquire the existing lock for a bounded time and publish ownership."""
     global _active
     if os.name != "posix" or not supported(sys.platform):
