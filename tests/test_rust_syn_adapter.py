@@ -27,6 +27,72 @@ class RustSynAdapterTests(unittest.TestCase):
         self.assertTrue(binary.is_file(), "configured syn adapter is absent")
         return binary
 
+    def test_batch_matches_independent_single_file_and_refuses_bad_records(
+        self,
+    ) -> None:
+        binary = self.binary()
+        requests = [
+            {
+                "path": "src/a.rs",
+                "scope": "first",
+                "source": "fn a(){}",
+                "mode": "callables",
+            },
+            {
+                "path": "src/b.rs",
+                "scope": "second",
+                "source": "fn b(){a()}",
+                "mode": "effects",
+            },
+        ]
+        expected: list[object] = []
+        for request in requests:
+            command = [str(binary)]
+            if request["mode"] == "effects":
+                command.append("--effects")
+            command.extend([request["path"], request["scope"]])
+            single = subprocess.run(
+                command,
+                input=request["source"].encode(),
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertEqual(
+                single.returncode, 0, single.stderr.decode(errors="replace")
+            )
+            expected.append(json.loads(single.stdout))
+        lines = [json.dumps(request).encode() + b"\n" for request in requests]
+        for count in (1, 2):
+            result = subprocess.run(
+                [str(binary), "--batch-jsonl"],
+                input=b"".join(lines[:count]),
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertEqual(
+                result.returncode, 0, result.stderr.decode(errors="replace")
+            )
+            result_data = json.loads(result.stdout)
+            self.assertEqual(result_data["schema"], "rust-syn-batch-v1")
+            self.assertEqual(
+                [entry["report"] for entry in result_data["records"]], expected[:count]
+            )
+        for bad in (
+            b"".join(lines)[:-1],
+            lines[0] + lines[0],
+            lines[0] + b"{bad}\n",
+            lines[0] + b"\n",
+            lines[0] + json.dumps({**requests[1], "source": "fn {"}).encode() + b"\n",
+        ):
+            result = subprocess.run(
+                [str(binary), "--batch-jsonl"],
+                input=bad,
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b"")
+
     def test_real_syn_records_feed_shared_candidate_policy(self) -> None:
         binary = self.binary()
         source = (

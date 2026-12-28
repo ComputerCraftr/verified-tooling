@@ -7,6 +7,20 @@ The standalone binary reads up to 8 MiB of UTF-8 Rust source on stdin:
 verified-tooling-rust-clone src/example.rs component-name < src/example.rs
 ```
 
+For multiple files, `verified-tooling-rust-clone --batch-jsonl` reads one JSON
+object per newline-terminated line. Each object must contain exactly `path`,
+`scope`, `source` and `mode`; the first three are strings and `mode` is either
+`callables` or `effects`. Paths must be distinct, even across scopes. A batch
+contains 1–128 records, at most 32 MiB of encoded input, at most 16 MiB per
+encoded line excluding its newline and at most 8 MiB of decoded UTF-8 source per record. The batch
+emits one JSON object with schema `rust-syn-batch-v1` and a `records` array in
+input order; each entry has `path`, `scope`, `mode` and the identical `report`
+object produced by the corresponding single-file mode. Output is limited to
+64 MiB. Empty, malformed, truncated, oversized or duplicate requests fail with
+nonzero status and no stdout; analysis of any invalid source fails the whole
+batch. Limits include the final newline in input and output. No partial results
+are written before validation and analysis complete.
+
 The optional `--effects` prefix emits `rust-effects-v1`, embedding the callable
 report and source-bound effect observations. `source_ast.rust_effects` validates
 the schema, callable references and exact UTF-8 spans. Import declarations retain

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //! Conservative syn callable extraction; not semantic equivalence or resolution.
 mod alpha;
+mod batch;
 mod calls;
 mod effects;
 
@@ -415,9 +416,14 @@ fn analyze(source: &str, path: &str, scope: &str) -> Result<Report, String> {
 fn main() {
     let result = (|| -> Result<(), String> {
         let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.len() == 1 && args[0] == "--batch-jsonl" {
+            let output = batch::run(io::stdin().lock())?;
+            return std::io::Write::write_all(&mut io::stdout().lock(), &output)
+                .map_err(|error| error.to_string());
+        }
         if args.len() != 2 && !(args.len() == 3 && args[0] == "--effects") {
             return Err(
-                "usage: verified-tooling-rust-clone [--effects] RELATIVE_PATH SCOPE < source.rs"
+                "usage: verified-tooling-rust-clone [--effects] RELATIVE_PATH SCOPE < source.rs | --batch-jsonl < requests.jsonl"
                     .into(),
             );
         }
