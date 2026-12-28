@@ -11,6 +11,7 @@ import hashlib
 import importlib
 from importlib.metadata import version
 import json
+import tomllib
 from pathlib import Path
 from typing import Any, Protocol, cast
 
@@ -169,21 +170,32 @@ def parse_selection(
     )
 
 
-def _check_python(root: Path, snapshot: Any, names: list[str], shared: bool) -> None:
+def _check_python(
+    root: Path, snapshot: Any, names: list[str], shared: bool, python_only: bool
+) -> dict[str, str]:
+    pending: dict[str, str] = {}
     if shared:
         tracked = {f.entry.path: f.data for f in snapshot.files}
         if presets.MANIFEST not in tracked or "verified_tooling" not in {
             link.path for link in snapshot.excluded_gitlinks
         }:
             raise ValueError("unbound quality presets")
-        presets.guard(
+        if not python_only and "pending_native" in tomllib.loads(
+            tracked[presets.MANIFEST].decode()
+        ):
+            raise ValueError(
+                "remove pending native migration before native qualification"
+            )
+        pending = presets.guard(
             set(tracked) | {e.path for e in snapshot.excluded_files},
             tracked.get("pyproject.toml", b""),
+            python_only=tracked if python_only else None,
         )
         with presets.configured(root) as configs:
             quality.check(root, names, verify_output=True, settings=configs)
     else:
         quality.check(root, names, verify_output=True)
+    return pending
 
 
 def run(
@@ -205,6 +217,11 @@ def run(
     shared = root / "verified_tooling" == presets.DONOR
     if shared:
         targets = {presets.MANIFEST}
+        targets.update(
+            name
+            for name in (".clang-format", ".clang-tidy", ".clangd")
+            if (root / name).exists()
+        )
         if (root / "pyproject.toml").exists():
             targets.add("pyproject.toml")
     else:
@@ -227,7 +244,9 @@ def run(
     names, counts = parse_selection(
         snapshot.files, expected, visit, teardown_exceptions
     )
-    _check_python(root, snapshot, names, shared)
+    pending = _check_python(
+        root, snapshot, names, shared, clang_plan is None and rust_manifest is None
+    )
     verify_generation(root, snapshot)
     native = None
     if rust_manifest is not None:
@@ -256,6 +275,7 @@ def run(
                 schema="vt-quality-v1",
                 revision=snapshot.revision,
                 tools=pins,
+                pending_native=pending,
                 rust=native,
                 clang=clang,
                 excluded_gitlinks={e.path: e.oid for e in snapshot.excluded_gitlinks},

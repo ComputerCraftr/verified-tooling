@@ -57,3 +57,38 @@ class Presets(unittest.TestCase):
                 config.write_text("version=1\n" + item, "utf8")
                 with self.assertRaises(ValueError), presets.configured(root):
                     self.fail("unsafe metadata accepted")
+
+    def test_pending_native_is_exact_and_python_only(self) -> None:
+        import hashlib
+
+        data = b"BasedOnStyle: LLVM"
+        manifest = (
+            'version=1\n[pending_native]\nowner="build"\nreason="compare flags"\n'
+            'expires="2099-01-01"\n[pending_native.files]\n'
+            f'".clang-format"="{hashlib.sha256(data).hexdigest()}"'
+        ).encode()
+        inputs = {presets.MANIFEST: manifest, ".clang-format": data}
+        paths = set(inputs)
+        self.assertEqual(
+            set(presets.guard(paths, b"", python_only=inputs)), {".clang-format"}
+        )
+        with self.assertRaises(ValueError):
+            presets.guard(paths, b"")
+        for name in ("ruff.toml", "nested/.clang-format", ".clang-tidy"):
+            with self.assertRaises(ValueError):
+                presets.guard(paths | {name}, b"", python_only=inputs)
+        for changed in (
+            manifest.replace(b"2099", b"2001"),
+            manifest.replace(b".clang-format", b"mypy.ini"),
+            manifest.replace(b"build", b""),
+        ):
+            with self.assertRaises(ValueError):
+                presets.guard(
+                    paths, b"", python_only={**inputs, presets.MANIFEST: changed}
+                )
+        with self.assertRaises(ValueError):
+            presets.guard(
+                paths, b"", python_only={**inputs, ".clang-format": b"changed"}
+            )
+        with self.assertRaises(ValueError):
+            presets.guard(paths, b"[tool.ruff]", python_only=inputs)

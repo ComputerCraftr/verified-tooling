@@ -59,6 +59,20 @@ Stale, changed and expired entries fail. Consumers start without exceptions.
 are reported, not analyzed. Findings, unresolved inventory or missing sources
 cause refusal or a nonzero result. See [architecture](architecture.md).
 
+### Migrate Python while native presets are under review
+
+Run `python -B -m verified_tooling.quality --gitlink verified_tooling` from
+the consumer. Remove all local Ruff, mypy and Pyright settings. Preserve
+packaging and test metadata. A temporary `[pending_native]` table in
+`verified-quality.toml` must name an `owner`, a `reason`, and a quoted
+`expires` date (YYYY-MM-DD). Under `[pending_native.files]`, map each retained
+root filename (`.clang-format`, `.clang-tidy`, `.clangd`) to its reviewed
+lowercase SHA-256 over unmodified Git bytes. Missing, extra, nested, changed
+or expired entries fail. The Python receipt lists pending hashes. Continue
+running native checks separately. Remove the table and local copies before
+using the composite native plan. Use a build directory's compile database
+for clangd so compiler flags and language mode follow the actual target.
+
 ## Git commit policy
 
 ```sh

@@ -3,6 +3,8 @@
 
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import date
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -22,17 +24,67 @@ _LOCAL = frozenset(
         ".clang-format",
         "_clang-format",
         ".clang-tidy",
+        ".clangd",
         "clippy.toml",
         ".clippy.toml",
     }
 )
 
 
-def guard(paths: set[str], project: bytes) -> None:
-    copies = sorted(name for name in paths if Path(name).name in _LOCAL)
+def _pending(manifest: bytes) -> dict[str, str]:
+    section = tomllib.loads(manifest.decode()).get("pending_native")
+    if section is None:
+        return {}
+    if not isinstance(section, dict) or set(section) != {
+        "owner",
+        "reason",
+        "expires",
+        "files",
+    }:
+        raise ValueError("missing native migration metadata")
+    meta = cast(dict[str, object], section)
+    for field in ("owner", "reason"):
+        value = meta[field]
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("missing migration owner or reason")
+    expiry = meta["expires"]
+    if not isinstance(expiry, str) or date.fromisoformat(expiry) <= date.today():
+        raise ValueError("expired native migration")
+    files = meta["files"]
+    if not isinstance(files, dict) or not files:
+        raise ValueError("empty native migration")
+    pending = cast(dict[str, str], files)
+    for name, digest in pending.items():
+        if (
+            name not in {".clang-format", ".clang-tidy", ".clangd"}
+            or not isinstance(digest, str)
+            or not re.fullmatch("[a-f0-9]{64}", digest)
+        ):
+            raise ValueError("invalid pending native preset")
+    return pending
+
+
+def guard(
+    paths: set[str], project: bytes, *, python_only: dict[str, bytes] | None = None
+) -> dict[str, str]:
+    """Only a Python-only transaction may retain reviewed native inputs."""
+    pending: dict[str, str] = {}
+    if python_only is not None:
+        pending = _pending(python_only[MANIFEST])
+        for name, digest in pending.items():
+            if (
+                name not in paths
+                or name not in python_only
+                or hashlib.sha256(python_only[name]).hexdigest() != digest
+            ):
+                raise ValueError("pending native preset drift")
+    copies = sorted(
+        name for name in paths if Path(name).name in _LOCAL and name not in pending
+    )
     tools = tomllib.loads(project.decode()).get("tool", {})
     if copies or {"mypy", "ruff", "pyright"}.intersection(tools):
         raise ValueError(f"local quality presets conflict with pinned policy: {copies}")
+    return pending
 
 
 def _values(data: dict[str, object], key: str, pattern: str) -> list[str]:
@@ -47,11 +99,14 @@ def _values(data: dict[str, object], key: str, pattern: str) -> list[str]:
 
 
 def _metadata(root: Path) -> tuple[list[str], list[str], list[str], str | None]:
-    data = tomllib.loads((root / MANIFEST).read_text("utf8"))
+    raw = (root / MANIFEST).read_bytes()
+    _pending(raw)
+    data = tomllib.loads(raw.decode())
     if (
         set(data)
         - {
             "version",
+            "pending_native",
             "follow_untyped",
             "import_roots",
             "extend_select",
