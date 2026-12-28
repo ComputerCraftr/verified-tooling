@@ -33,7 +33,7 @@ def main() -> None:
     process = cast(
         _Process,
         importlib.import_module(
-            f"{prefix}.python_process" if prefix else "python_process"
+            f"{prefix}.process.python_process" if prefix else "process.python_process"
         ),
     )
     with tempfile.TemporaryDirectory() as tmp:

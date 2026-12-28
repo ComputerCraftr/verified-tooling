@@ -33,13 +33,15 @@ def main() -> None:
         modules.append("test_windows_job")
     else:
         raise RuntimeError("No native process supervisor")
-    patterns = (
-        ["test*.py"] if parser.parse_args().full else [f"{name}.py" for name in modules]
-    )
+    full = parser.parse_args().full
+    patterns = ["test*.py"] if full else [f"{name}.py" for name in modules]
     suite = unittest.TestSuite(
         unittest.TestLoader().discover(str(tests), pattern=pattern)
         for pattern in patterns
     )
+    if full:
+        suite.addTests(build_policy_suite(tests.parent))
+        modules.extend(["test_elf", "test_pe", "test_policy"])
     if os.name == "posix":
         suite.addTests(
             unittest.TestLoader().discover(str(tests.parent / "clients/tests"))
@@ -52,6 +54,16 @@ def main() -> None:
             print(f"::error::Native conformance failed in {failure.id()}", flush=True)
         raise SystemExit("Native conformance failed")
     _require_native(modules, discovered, result)
+
+
+def build_policy_suite(root: Path) -> unittest.TestSuite:
+    """Discover the shared build-policy controls once and require coverage."""
+    suite = unittest.TestLoader().discover(
+        str(root / "build_policy" / "tests"), pattern="test_*.py"
+    )
+    if suite.countTestCases() < 11:
+        raise SystemExit("Shared build policy controls missing")
+    return suite
 
 
 def _test_ids(suite: unittest.TestSuite) -> set[str]:
