@@ -69,6 +69,15 @@ class DockerSchedulerTests(unittest.TestCase):
                 observer.assert_not_called()
 
     def test_mode_owns_label_and_cid_and_holds_running_container(self) -> None:
+        self._assert_held("active", "passed")
+
+    def test_changed_cid_cannot_replace_a_bound_container_on_timeout(self) -> None:
+        self._assert_held("cid-changed", "timeout")
+
+    def test_missing_cid_after_client_timeout_holds_reservation(self) -> None:
+        self._assert_held("invalid-cidfile", "timeout")
+
+    def _assert_held(self, observation: str, status: str) -> None:
         with tempfile.TemporaryDirectory() as directory:
             payload: dict[str, object] = {
                 "schema": "verified-tooling-scheduler-request-v1",
@@ -97,8 +106,16 @@ class DockerSchedulerTests(unittest.TestCase):
             def fake_run(command: list[str], **kwargs: Any) -> int:
                 self.assertEqual(command[:4], ["docker", "--context", "ctx", "run"])
                 self.assertIn("--label", command)
-                Path(command[command.index("--cidfile") + 1]).write_text("c" * 64)
+                path = Path(command[command.index("--cidfile") + 1])
+                path.write_text("c" * 64)
                 kwargs["on_spawn"](123)
+                if status == "timeout":
+                    kwargs["check"]()
+                    if observation == "cid-changed":
+                        path.write_text("d" * 64)
+                    else:
+                        path.unlink()
+                    raise TimeoutError
                 return 0
 
             with (
@@ -107,6 +124,11 @@ class DockerSchedulerTests(unittest.TestCase):
             ):
                 receipt = scheduler.run_request(payload)
             self.assertEqual(receipt["status"], "unverified")
+            self.assertEqual(receipt["client_status"], status)
+            self.assertEqual(receipt["docker_observation"], observation)
+            self.assertEqual(
+                cast(dict[str, object], receipt["docker"])["cid"], "c" * 64
+            )
             state_path = next(Path(directory).glob("host-*/state.json"))
             entry = json.loads(state_path.read_text())["entries"][0]
             self.assertEqual(entry["phase"], "uncertain")

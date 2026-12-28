@@ -606,6 +606,7 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
                 own["docker"] = stored
                 entry["docker"] = stored
             if group is not None:
+                entry["group"] = group
                 own["group"] = group
             if remove:
                 if bridge_identity is not None and bridge_fd is not None:
@@ -763,6 +764,7 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             nonlocal last_docker_observation
             if docker_config is None:
                 return True
+            last_docker_observation = "invalid-cidfile"
             path = paths.run_dir / "docker.cid"
             try:
                 info = path.lstat()
@@ -780,16 +782,17 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
                     "verified-tooling.scheduler",
                     generation,
                 )
-                observed = observe(identity, timeout=1)
-                if observed in {"active", "terminal"}:
-                    last_docker_observation = observed
-                    update("running", docker_cid=cid)
-                    return observed == "terminal"
                 stored = cast(dict[str, object], entry["docker"])
-                if observed == "absent" and stored["cid"] == cid:
-                    last_docker_observation = observed
-                    return True
-                return False
+                if stored["cid"] is not None and stored["cid"] != cid:
+                    last_docker_observation = "cid-changed"
+                    return False
+                observed = observe(identity, timeout=1)
+                last_docker_observation = observed
+                if observed in {"active", "terminal"}:
+                    if stored["cid"] is None:
+                        update("running", docker_cid=cid)
+                    return observed == "terminal"
+                return observed == "absent" and stored["cid"] == cid
             except (OSError, ValueError, UnicodeError):
                 return False
 
@@ -823,8 +826,13 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
         except TimeoutError:
             exit_code = None
             status = "timeout"
-        except groups.GroupUnverified:
+        except groups.GroupUnverified as error:
             result = _receipt(entry, "unverified", None)
+            result["error"] = str(error)[:500]
+            result["group"] = entry["group"]
+            if docker_config is not None:
+                result["docker"] = entry["docker"]
+                result["docker_observation"] = last_docker_observation
             update("bridge-uncertain" if bridge_failed else "uncertain", receipt=result)
             return result
         except Exception as error:
@@ -845,6 +853,9 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             return result
         if docker_config is not None and not check_docker():
             result = _receipt(entry, "unverified", None)
+            result["client_status"] = status
+            result["docker"] = entry["docker"]
+            result["docker_observation"] = last_docker_observation
             update("uncertain", receipt=result)
             return result
         result = _receipt(entry, status, exit_code)
