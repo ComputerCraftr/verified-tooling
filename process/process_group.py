@@ -18,6 +18,8 @@ import threading
 import time
 from typing import Any, Protocol, cast
 
+from . import linux_reaper
+
 
 class _ProcessModule(Protocol):
     def Popen(self, *args: Any, **kwargs: Any) -> subprocess.Popen[str]: ...
@@ -205,12 +207,23 @@ def run_group(
         child.wait()
         deadline = time.monotonic() + cleanup_seconds
         while probe(pinned=False):
+            if sys.platform == "linux":
+                try:
+                    linux_reaper.drain(child.pid)
+                except OSError as error:
+                    raise GroupUnverified(
+                        "cannot reap adopted group members"
+                    ) from error
+                if not probe(pinned=False):
+                    break
             if time.monotonic() >= deadline:
                 unsafe = True
                 raise GroupUnverified("child process group did not disappear")
             time.sleep(0.05)
 
+    changed_reaper = False
     try:
+        changed_reaper = linux_reaper.acquire()
         if check is not None:
             check()
         child = process.Popen(
@@ -253,3 +266,8 @@ def run_group(
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
+        if changed_reaper:
+            try:
+                linux_reaper.restore()
+            except OSError as error:
+                raise GroupUnverified("cannot restore child subreaper state") from error

@@ -93,3 +93,41 @@ class GroupLifetimeTests(unittest.TestCase):
             self.assertFalse(root.exists())
         with self.assertRaises(ValueError):
             process_group.run_group(["missing"], stdout=process.PIPE)
+
+
+@unittest.skipUnless(
+    os.name == "posix" and os.uname().sysname == "Linux", "Linux subreaping"
+)
+class AdoptionTests(unittest.TestCase):
+    def test_lone_supervisor_reaps_before_returning(self) -> None:
+        from process import linux_reaper
+
+        before = linux_reaper.active()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            peer = """import os,signal,sys,time
+from pathlib import Path
+def record(sig,frame):
+    Path('adopted').write_text(str(os.getppid()))
+signal.signal(signal.SIGTERM,record)
+Path('ready').write_text(str(os.getpid()))
+while True: time.sleep(.02)
+"""
+            owner = """import subprocess,sys,time
+from pathlib import Path
+subprocess.Popen([sys.executable,'-B','-c',sys.argv[1]],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+while not Path('ready').exists(): time.sleep(.01)
+"""
+            self.assertEqual(
+                process_group.run_group(
+                    process.python_argv("source", "-c", owner, peer),
+                    cwd=root,
+                    timeout=5,
+                    cleanup_seconds=0.5,
+                ),
+                0,
+            )
+            self.assertEqual(int((root / "adopted").read_text()), os.getpid())
+            with self.assertRaises(ChildProcessError):
+                os.waitpid(int((root / "ready").read_text()), os.WNOHANG)
+            self.assertEqual(linux_reaper.active(), before)
