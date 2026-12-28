@@ -65,11 +65,7 @@ def parse_source(name: str, source: bytes) -> tuple[ast.Module, Provenance]:
             raise ValueError("Python AST column outside source line")
         return result
 
-    def collect(node: ast.AST, path: tuple[str, ...], role: str) -> _Entry:
-        children = [
-            collect(child, (*path, role_name), role_name)
-            for role_name, child in child_roles(node)
-        ]
+    def entry_for(node: ast.AST, path: tuple[str, ...], role: str) -> _Entry:
         attributes = (
             getattr(node, "lineno", None),
             getattr(node, "col_offset", None),
@@ -85,26 +81,45 @@ def parse_source(name: str, source: bytes) -> tuple[ast.Module, Provenance]:
             end = location(attributes[2], attributes[3])
             if start > end:
                 raise ValueError("reversed Python AST location")
-        for child in children:
-            if child.start is not None and child.end is not None:
-                start = child.start if start is None else min(start, child.start)
-                end = child.end if end is None else max(end, child.end)
-        return _Entry(path, role, node, start, end, children)
+        return _Entry(path, role, node, start, end, [])
 
-    root = collect(tree, ("root",), "root")
+    root = entry_for(tree, ("root",), "root")
+    ordered = [root]
+    for entry in ordered:
+        entry.children = [
+            entry_for(child, (*entry.path, role), role)
+            for role, child in child_roles(entry.node)
+        ]
+        ordered.extend(entry.children)
+    for entry in reversed(ordered):
+        for child in entry.children:
+            if child.start is not None and child.end is not None:
+                entry.start = (
+                    child.start
+                    if entry.start is None
+                    else min(entry.start, child.start)
+                )
+                entry.end = (
+                    child.end if entry.end is None else max(entry.end, child.end)
+                )
     root.start, root.end = 0, len(source)
     nodes: list[Node] = []
-
-    def emit(entry: _Entry, anchor: int) -> None:
-        start = anchor if entry.start is None else entry.start
-        end = start if entry.end is None else entry.end
+    for entry in ordered:
+        if entry.start is None or entry.end is None:
+            raise ValueError("missing parent anchor")
         nodes.append(
-            Node(entry.path, type(entry.node).__name__, entry.role, start, end)
+            Node(
+                entry.path,
+                type(entry.node).__name__,
+                entry.role,
+                entry.start,
+                entry.end,
+            )
         )
         for child in entry.children:
-            emit(child, start)
+            if child.start is None:
+                child.start = child.end = entry.start
 
-    emit(root, 0)
     version = f"{sys.implementation.name}-{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
     provenance = build_provenance(
         name,

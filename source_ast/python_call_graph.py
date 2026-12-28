@@ -127,13 +127,17 @@ def _require_expression(value: object) -> ast.expr:
 
 
 def _targets(target: ast.expr) -> list[str]:
-    if isinstance(target, ast.Name):
-        return [target.id]
-    if isinstance(target, (ast.Tuple, ast.List)):
-        return [name for item in target.elts for name in _targets(item)]
-    if isinstance(target, ast.Starred):
-        return _targets(target.value)
-    return []
+    pending = [target]
+    names: list[str] = []
+    while pending:
+        item = pending.pop()
+        if isinstance(item, ast.Name):
+            names.append(item.id)
+        elif isinstance(item, (ast.Tuple, ast.List)):
+            pending.extend(reversed(item.elts))
+        elif isinstance(item, ast.Starred):
+            pending.append(item.value)
+    return names
 
 
 class _Collector(ast.NodeVisitor):
@@ -520,55 +524,64 @@ def _resolve(
     lambda_ids: Mapping[ast.Lambda, str],
     trail: set[tuple[int, str]],
 ) -> _Binding | None:
-    if isinstance(expr, ast.Lambda):
-        identity = lambda_ids.get(expr)
-        return _Binding("function", identity) if identity is not None else None
-    if isinstance(expr, ast.Name):
+    attributes: list[str] = []
+    binding: _Binding | None
+    while True:
+        if isinstance(expr, ast.Attribute):
+            attributes.append(expr.attr)
+            expr = expr.value
+            continue
+        if isinstance(expr, ast.Lambda):
+            identity = lambda_ids.get(expr)
+            binding = _Binding("function", identity) if identity is not None else None
+            break
+        if not isinstance(expr, ast.Name):
+            return None
         key = (id(scope), expr.id)
         if key in trail:
             return None
-        trail = {*trail, key}
+        trail.add(key)
         binding = _lookup(scope, expr.id)
         if (
-            binding
-            and binding.kind == "alias"
-            and binding.expr is not None
-            and binding.scope is not None
+            not binding
+            or binding.kind != "alias"
+            or binding.expr is None
+            or binding.scope is None
         ):
-            return _resolve(
-                binding.expr,
-                binding.scope,
-                modules,
-                classes,
-                attributes_mutable,
-                lambda_ids,
-                trail,
-            )
-        if binding and binding.kind == "import":
-            module, _, member = binding.value.partition(":")
-            child = f"{module}.{member}" if module else member
-            if child in modules:
-                return _Binding("module", child)
-            owner = modules.get(module)
-            return _lookup(owner, member) if owner else None
-        return binding
-    if isinstance(expr, ast.Attribute):
-        parent = _resolve(
-            expr.value, scope, modules, classes, attributes_mutable, lambda_ids, trail
+            break
+        expr, scope = binding.expr, binding.scope
+    if binding and binding.kind == "import":
+        module, _, member = binding.value.partition(":")
+        child = f"{module}.{member}" if module else member
+        owner = modules.get(module)
+        binding = (
+            _Binding("module", child)
+            if child in modules
+            else (_lookup(owner, member) if owner else None)
         )
-        if not parent:
+    for attr in reversed(attributes):
+        if binding is None:
             return None
-        if parent.kind == "module":
-            child = f"{parent.value}.{expr.attr}"
-            if child in modules or any(
-                name.startswith(child + ".") for name in modules
-            ):
-                return _Binding("module", child)
-            owner = modules.get(parent.value)
-            return _lookup(owner, expr.attr) if owner else None
-        if parent.kind == "class" and not attributes_mutable:
-            owner = classes.get(parent.value)
-            return _lookup_local(owner, expr.attr) if owner else None
+        binding = _member(binding, attr, modules, classes, attributes_mutable)
+    return binding
+
+
+def _member(
+    parent: _Binding,
+    attr: str,
+    modules: Mapping[str, _Scope],
+    classes: Mapping[str, _Scope],
+    attributes_mutable: bool,
+) -> _Binding | None:
+    if parent.kind == "module":
+        child = f"{parent.value}.{attr}"
+        if child in modules or any(name.startswith(child + ".") for name in modules):
+            return _Binding("module", child)
+        owner = modules.get(parent.value)
+        return _lookup(owner, attr) if owner else None
+    if parent.kind == "class" and not attributes_mutable:
+        owner = classes.get(parent.value)
+        return _lookup_local(owner, attr) if owner else None
     return None
 
 

@@ -14,6 +14,14 @@ from source_ast.python_call_graph import analyze_git, analyze_sources, analyze_t
 
 
 class PythonCallGraphTests(unittest.TestCase):
+    def test_deep_alias_walk_and_cycle_refusal(self) -> None:
+        links = "".join(f"a{i} = a{i - 1}\n" for i in range(1, 1501))
+        for first, expected in [("a0 = f", 1), ("a0 = a1500", 0)]:
+            text = f"def f(): return a1500()\n{first}\n{links}"
+            graph = analyze_sources({"chain.py": text.encode()})
+            self.assertEqual(len(graph.edges), expected)
+            self.assertEqual(len(graph.unresolved), 1 - expected)
+
     def test_direct_mutual_alias_import_methods_and_lambdas(self) -> None:
         files = {
             "pkg/a.py": b"""from pkg.b import partner as imported

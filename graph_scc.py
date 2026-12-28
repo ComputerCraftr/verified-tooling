@@ -26,9 +26,13 @@ def strongly_connected_components(
             if not _valid_vertex(target) or target not in reverse:
                 raise ValueError("edge target is not a declared vertex")
             reverse[target].append(node)
+    return _collect_components(_finishing_order(edges), reverse)
+
+
+def _finishing_order(edges: Mapping[str, tuple[str, ...]]) -> list[str]:
     seen: set[str] = set()
     order: list[str] = []
-    for start in vertices:
+    for start in edges:
         if start in seen:
             continue
         seen.add(start)
@@ -42,6 +46,12 @@ def strongly_connected_components(
             elif next_target not in seen:
                 seen.add(next_target)
                 stack.append((next_target, iter(edges[next_target])))
+    return order
+
+
+def _collect_components(
+    order: list[str], reverse: Mapping[str, list[str]]
+) -> tuple[tuple[str, ...], ...]:
     assigned: set[str] = set()
     components: list[tuple[str, ...]] = []
     for start in reversed(order):
