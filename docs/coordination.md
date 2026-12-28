@@ -134,3 +134,19 @@ live SQLite database to a second host.
 
 This library neither discovers hosts nor starts a listener. A failed task
 remains terminal for this batch. Preserve its evidence before planning a fix.
+
+Use `ticket.claim_gen` and its random generation token together. Renew with
+`queue.heartbeat`. `queue.launch` submits the authorized command to the host
+profile at most once for that attempt. It preserves a live requeue token
+until expiry and leaves pending work in its original order. Use local storage
+with SQLite WAL and POSIX locks. The coordinator must keep the same process
+identity through receipt ingest.
+
+For offline delivery, `ci_plan.receipt_spool.stage` publishes one packet per
+attempt into a private sender directory. Use independently provisioned random
+keys of at least 32 bytes per trusted sender. Never place keys in the spool.
+Deliver only through an authorized channel. The receiver calls `deliver` with
+the expected ticket, sender key and a decoder of actual execution evidence.
+Return the authenticated acknowledgement only after the transaction commits.
+The sender calls `acknowledge` on that reply. On a lost reply, resend identical
+bytes. No background network service or credentials are included.

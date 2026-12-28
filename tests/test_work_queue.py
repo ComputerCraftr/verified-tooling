@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from ci_plan import claim
+from ci_plan import claim, receipt_spool
 from ci_plan.acceptance import TargetReceipt
 from ci_plan.landing import Execution, Lane
 from ci_plan.plan import Identity
@@ -182,6 +182,61 @@ class Dispatch(unittest.TestCase):
                     authenticate=self.decode,
                 )
         q.defer(new)
+
+    def test_spool_replays_after_rollback_and_lost_ack(self) -> None:
+        import secrets
+        import sqlite3
+
+        key = secrets.token_bytes(32)
+        q = Queue(self.root, (self.first,))
+        ticket = q.take("mac", "e" * 32, capabilities=MAC, ttl=30)
+        assert ticket
+        payload = f"{self.first.key}/{ticket.generation}".encode()
+        path = receipt_spool.stage(self.root, ticket, payload, key)
+        self.assertEqual(path, receipt_spool.stage(self.root, ticket, payload, key))
+        with self.assertRaises(ValueError):
+            receipt_spool.stage(self.root, ticket, b"conflict", key)
+
+        def decode(body: bytes) -> Execution:
+            return self.decode(self.first, ticket.generation, body)
+
+        packet = path.read_bytes()
+        with self.assertRaises(ValueError):
+            receipt_spool.deliver(q, ticket, packet, secrets.token_bytes(32), decode)
+        with self.assertRaises(ValueError):
+            receipt_spool.deliver(q, replace(ticket, claim_gen=2), packet, key, decode)
+        db = sqlite3.connect(self.root / "dispatch.sqlite")
+        try:
+            db.execute(
+                "CREATE TRIGGER fault BEFORE UPDATE ON work BEGIN SELECT RAISE(ABORT,'fault'); END"
+            )
+            with self.assertRaises(sqlite3.IntegrityError):
+                receipt_spool.deliver(q, ticket, packet, key, decode)
+            self.assertEqual(q.snapshot()[self.first.key], "running")
+            q.heartbeat(ticket, 30)
+            db.execute("DROP TRIGGER fault")
+        finally:
+            db.close()
+        ack = receipt_spool.deliver(q, ticket, packet, key, decode)
+        with self.assertRaises(ValueError):
+            receipt_spool.acknowledge(self.root, ticket, key, b"wrong")
+        self.assertTrue(path.exists())
+        self.assertEqual(
+            ack,
+            receipt_spool.deliver(
+                Queue(self.root, (self.first,)), ticket, packet, key, decode
+            ),
+        )
+        with tempfile.TemporaryDirectory() as other:
+            conflict = receipt_spool.stage(
+                Path(other).resolve(), ticket, b"different", key
+            )
+            with self.assertRaisesRegex(ValueError, "conflicting terminal"):
+                receipt_spool.deliver(
+                    q, ticket, conflict.read_bytes(), key, lambda _: decode(payload)
+                )
+        receipt_spool.acknowledge(self.root, ticket, key, ack)
+        self.assertFalse(path.exists())
 
 
 def _compete(root: Path, task: Task, gen: str) -> Ticket | None:

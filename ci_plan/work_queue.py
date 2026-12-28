@@ -357,10 +357,13 @@ class Queue:
                 raise claim.ClaimBusy("scheduler launch already committed")
             if phase != "waiting":
                 db.execute("DELETE FROM resume WHERE id=?", (key,))
-            claim.release(self.root, key, ticket.owner, ticket.generation)
+            claim.renew(self.root, key, ticket.owner, ticket.generation, ttl=1)
             db.execute(
                 "UPDATE work SET phase=?,evidence=? WHERE id=?", (phase, digest, key)
             )
+
+        # A rolled-back transaction must retain its owner and permit retry.
+        claim.release(self.root, key, ticket.owner, ticket.generation)
 
     def ready(self, authorize: Callable[[str], bool]) -> str | None:
         """Emit once after fresh parent, exact CI and required-check assessment."""
