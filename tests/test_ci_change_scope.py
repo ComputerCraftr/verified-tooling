@@ -12,6 +12,7 @@ import unittest
 from typing import TypedDict
 from unittest import mock
 
+from ci_plan import change_scope
 from ci_plan.change_scope import (
     ScopePolicy,
     parse_policy,
@@ -89,6 +90,7 @@ class ChangeScopeTests(unittest.TestCase):
                 "platforms": ["linux", "windows"],
             },
             "full_on": ["src/core/abi/", "safety.rs"],
+            "critical_domains": [],
             "targets": {"core": ["core_test"], "app": ["app_test"]},
         }
         raw = json.dumps(declaration).encode()
@@ -148,6 +150,53 @@ class ChangeScopeTests(unittest.TestCase):
             ).selection.mode,
             "full",
         )
+
+    def test_critical_closure_invalid_commits_and_bad_edges_fail_closed(self) -> None:
+        declaration = {
+            "scope": {
+                "documentation": False,
+                "owners": [
+                    {"path": "src/core/", "domain": "core"},
+                    {"path": "src/app/", "domain": "app"},
+                ],
+                "dependencies": [{"consumer": "app", "dependency": "core"}],
+                "platforms": ["linux"],
+            },
+            "full_on": ["global/"],
+            "critical_domains": ["app"],
+            "targets": {"core": ["core_test"], "app": ["app_test"]},
+        }
+        raw = json.dumps(declaration)
+        self.write("policy.json", raw)
+        base = self.commit()
+        self.write("src/core/a.rs", "fn changed() {}\n")
+        candidate = self.commit()
+        options = ScopeOptions(
+            policy_path="policy.json",
+            policy_sha256=hashlib.sha256(raw.encode()).hexdigest(),
+            excluded_gitlinks=frozenset({"verified_tooling"}),
+        )
+        with mock.patch(
+            "ci_plan.change_scope._changes", wraps=change_scope._changes
+        ) as diff:
+            selected = select_commit(self.root, base, candidate, **options)
+            self.assertEqual(selected.selection.reason, "critical dependency affected")
+            self.assertEqual(diff.call_count, 1)
+        with mock.patch("ci_plan.change_scope._changes") as diff:
+            for invalid in ("--help", "HEAD", "0" * 40, "f" * 39):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    select_commit(self.root, invalid, candidate, **options)
+            diff.assert_not_called()
+        bad_declaration = json.loads(raw)
+        bad_declaration["scope"]["dependencies"] = [
+            {"consumer": "missing", "dependency": "core"}
+        ]
+        bad = json.dumps(bad_declaration)
+        self.write("policy.json", bad)
+        bad_commit = self.commit()
+        options["policy_sha256"] = hashlib.sha256(bad.encode()).hexdigest()
+        with self.assertRaisesRegex(ValueError, "unknown or duplicate dependency"):
+            select_commit(self.root, candidate, bad_commit, **options)
 
     def test_reverse_reachability_keeps_platforms(self) -> None:
         self.write("src/core/a.rs", "fn a() { let _ = 1; }\n")

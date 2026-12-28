@@ -226,68 +226,74 @@ def _changes(root: Path, base: str, candidate: str) -> list[tuple[str, str, str]
     return changes
 
 
+def _valid_oid(value: str) -> bool:
+    return bool(re.fullmatch(r"[0-9a-f]{40}", value) and value.strip("0"))
+
+
+def _select_changes(
+    root: Path, candidate: str, policy: ScopePolicy, changes: list[tuple[str, str, str]]
+) -> Selection:
+    if not changes:
+        return _full(policy, "empty diff")
+    if any(_global(path) for path, _, _ in changes):
+        return _full(policy, "global input changed")
+    if policy.documentation and all(_docs(path) for path, _, _ in changes):
+        present = frozenset(path for path, _, mode in changes if mode != "000000")
+        if present:
+            source = inventory.snapshot_git(
+                root,
+                candidate,
+                targets=present,
+                excluded_gitlinks=frozenset({"verified_tooling"}),
+                max_object_bytes=1048576,
+                max_total_bytes=4194304,
+            )
+            for item in source.files:
+                item.data.decode("utf-8")
+                if b"\0" in item.data:
+                    raise ValueError("binary documentation")
+                actual = root / item.entry.path
+                if (
+                    actual.resolve(strict=True) != actual
+                    or actual.read_bytes() != item.data
+                ):
+                    raise ValueError("documentation checkout changed")
+        return Selection(
+            "docs", "supported UTF-8 documentation only", (), policy.platforms
+        )
+    affected: set[str] = set()
+    for path, _, _ in changes:
+        matches = {
+            domain
+            for prefix, domain in policy.owners
+            if path == prefix or (prefix.endswith("/") and path.startswith(prefix))
+        }
+        if not matches:
+            return _full(policy, "unowned input changed")
+        affected.update(matches)
+    while True:
+        expanded = affected | {
+            consumer
+            for consumer, dependency in policy.dependencies
+            if dependency in affected
+        }
+        if expanded == affected:
+            break
+        affected = expanded
+    return Selection(
+        "scoped",
+        "declared reverse dependency closure",
+        tuple(sorted(affected)),
+        policy.platforms,
+    )
+
+
 def select(root: Path, base: str, candidate: str, policy: ScopePolicy) -> Selection:
     """Return hints on authenticated commits; all ambiguity retains full work."""
-    if not all(
-        re.fullmatch(r"[0-9a-f]{40}", value) and value.strip("0")
-        for value in (base, candidate)
-    ):
+    if not _valid_oid(base) or not _valid_oid(candidate):
         return _full(policy, "missing or invalid revision")
     try:
-        changes = _changes(root, base, candidate)
-        if not changes:
-            return _full(policy, "empty diff")
-        if any(_global(path) for path, _, _ in changes):
-            return _full(policy, "global input changed")
-        if policy.documentation and all(_docs(path) for path, _, _ in changes):
-            present = frozenset(path for path, _, mode in changes if mode != "000000")
-            if present:
-                source = inventory.snapshot_git(
-                    root,
-                    candidate,
-                    targets=present,
-                    excluded_gitlinks=frozenset({"verified_tooling"}),
-                    max_object_bytes=1048576,
-                    max_total_bytes=4194304,
-                )
-                for item in source.files:
-                    item.data.decode("utf-8")
-                    if b"\0" in item.data:
-                        raise ValueError("binary documentation")
-                    actual = root / item.entry.path
-                    if (
-                        actual.resolve(strict=True) != actual
-                        or actual.read_bytes() != item.data
-                    ):
-                        raise ValueError("documentation checkout changed")
-            return Selection(
-                "docs", "supported UTF-8 documentation only", (), policy.platforms
-            )
-        affected: set[str] = set()
-        for path, _, _ in changes:
-            matches = {
-                domain
-                for prefix, domain in policy.owners
-                if path == prefix or (prefix.endswith("/") and path.startswith(prefix))
-            }
-            if not matches:
-                return _full(policy, "unowned input changed")
-            affected.update(matches)
-        while True:
-            expanded = affected | {
-                consumer
-                for consumer, dependency in policy.dependencies
-                if dependency in affected
-            }
-            if expanded == affected:
-                break
-            affected = expanded
-        return Selection(
-            "scoped",
-            "declared reverse dependency closure",
-            tuple(sorted(affected)),
-            policy.platforms,
-        )
+        return _select_changes(root, candidate, policy, _changes(root, base, candidate))
     except (OSError, ValueError, UnicodeError, TimeoutError, process.SubprocessError):
         return _full(policy, "unavailable or invalid diff")
 
@@ -325,6 +331,8 @@ def select_commit(
     ownership/dependency declaration; this does not prove those claims. Full
     release qualification and actual job execution are separate obligations.
     """
+    if not _valid_oid(base) or not _valid_oid(candidate):
+        raise ValueError("expected exact base and candidate commit IDs")
     path = _path(policy_path)
     if path.endswith("/") or re.fullmatch(r"[0-9a-f]{64}", policy_sha256) is None:
         raise ValueError("invalid source-bound scope authority")
@@ -345,7 +353,7 @@ def select_commit(
     if not isinstance(document, dict):
         raise ValueError("invalid scope declaration")
     obj = cast(dict[str, object], document)
-    if set(obj) != {"scope", "full_on", "targets"}:
+    if set(obj) != {"scope", "full_on", "targets", "critical_domains"}:
         raise ValueError("invalid scope declaration fields")
     policy = parse_policy(obj["scope"])
     full_on = obj["full_on"]
@@ -359,6 +367,12 @@ def select_commit(
     domains = {domain for _, domain in policy.owners}
     if set(target_map) != domains or not domains:
         raise ValueError("target domains do not match owners")
+    critical_value = obj["critical_domains"]
+    if not isinstance(critical_value, list):
+        raise ValueError("invalid critical domains")
+    critical = tuple(_domain(x) for x in cast(list[object], critical_value))
+    if len(set(critical)) != len(critical) or not set(critical) <= domains:
+        raise ValueError("unknown or duplicate critical domain")
     by_domain: dict[str, tuple[str, ...]] = {}
     for domain, value in target_map.items():
         if not isinstance(value, list):
@@ -386,7 +400,20 @@ def select_commit(
     ):
         selection = _full(policy, "safety or scope declaration changed")
     else:
-        selection = select(root, base, candidate, policy)
+        try:
+            selection = _select_changes(root, candidate, policy, changes)
+        except (
+            OSError,
+            ValueError,
+            UnicodeError,
+            TimeoutError,
+            process.SubprocessError,
+        ):
+            selection = _full(policy, "unavailable or invalid diff")
+        if set(selection.affected) & set(critical):
+            selection = _full(policy, "critical dependency affected")
+    if not set(selection.affected) <= by_domain.keys():
+        raise ValueError("unknown affected domain")
     jobs = tuple(
         sorted({job for domain in selection.affected for job in by_domain[domain]})
     )
