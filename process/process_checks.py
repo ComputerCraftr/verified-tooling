@@ -2,6 +2,7 @@
 """Require native supervision tests, optionally in the full Linux suite."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import sys
@@ -10,18 +11,34 @@ import unittest
 from . import ci_coverage, test_inventory
 
 
-def _selected(name: str, modules: list[str], full: bool) -> bool:
+def _selected(name: str, modules: list[str], full: bool, *, clients: bool) -> bool:
     if not name.endswith(".py"):
         return False
     if name.startswith("tests/test") and "/" not in name[6:]:
         return full or Path(name).stem in modules
     if name.startswith("build_policy/tests/test_"):
         return full
-    return os.name == "posix" and name.startswith("clients/tests/test_")
+    return clients and name.startswith("clients/tests/test_")
+
+
+def _emit_inventory(root: Path) -> None:
+    """Generate the full cross-platform manifest from committed source on stdout."""
+    source = test_inventory.git_inventory.snapshot_git(root, "HEAD", suffixes=(".py",))
+    files = {
+        item.entry.path: item.data
+        for item in source.files
+        if _selected(item.entry.path, [], True, clients=True)
+    }
+    print(json.dumps(test_inventory.inventory(files), sort_keys=True, indent=2))
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--emit-inventory",
+        action="store_true",
+        help="print the complete committed source inventory without running tests",
+    )
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--reference", help="reviewed Git revision for removal checks")
     parser.add_argument(
@@ -53,13 +70,18 @@ def main() -> None:
     args = parser.parse_args()
     full = args.full
     root = tests.parent.resolve(strict=True)
+    if args.emit_inventory:
+        if args.ci or full or args.reference is not None:
+            raise ValueError("inventory generation cannot attest a test run")
+        _emit_inventory(root)
+        return
     snapshot = test_inventory.git_inventory.snapshot_git(
         root, "HEAD", suffixes=(".py",), targets=frozenset({test_inventory.INVENTORY})
     )
     paths = {
         item.entry.path
         for item in snapshot.files
-        if _selected(item.entry.path, modules, full)
+        if _selected(item.entry.path, modules, full, clients=os.name == "posix")
     }
     prefixes = (
         ("tests/test", "build_policy/tests/test_")
@@ -104,11 +126,11 @@ def main() -> None:
     ).run(suite)
     if not isinstance(result, test_inventory.RecordingResult):
         raise SystemExit("unexpected unittest result type")
-    result.verify(expected)
     if not result.wasSuccessful() or result.testsRun != len(discovered):
         for failure, _ in (*result.failures, *result.errors):
             print(f"::error::Native conformance failed in {failure.id()}", flush=True)
         raise SystemExit("Native conformance failed")
+    result.verify(expected)
     require_native(modules, discovered, result)
 
 

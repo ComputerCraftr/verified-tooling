@@ -30,3 +30,18 @@ its locked Cargo tests. The [build-policy guide](../build_policy/README.md)
 provides optional small ELF, PE and C++ cross-object controls. Native Isabelle
 checks need the specified Isabelle installation and external host serialization;
 see [Isabelle source comparisons](isabelle.md).
+
+## Review test inventory changes
+
+After committing test changes locally, regenerate the full inventory from Git HEAD.
+
+```sh
+python3 -B -m process.process_checks --emit-inventory > process/test_inventory.json
+git diff -- process/test_inventory.json
+```
+
+Review the changed source hashes and test IDs before committing the inventory.
+Generation runs no tests. To exercise the full suite against a reviewed ancestor,
+use `python3 -B -m process.process_checks --full --reference <base-commit>`.
+CI selects the push predecessor or pull request base with `--ci`. Removing a case
+still fails against that reference even after regeneration.
