@@ -116,6 +116,7 @@ def _execute(tests: Path, modules: list[str], full: bool, expected: set[str]) ->
                 "test_policy",
                 "test_proof_import",
                 "test_clang_format_snapshot",
+                "test_pip_bootstrap",
             ]
         )
     if os.name == "posix":

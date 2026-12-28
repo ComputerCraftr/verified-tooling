@@ -481,6 +481,14 @@
       ],
       "sha256": "5fde39dabe0dd236cd592346314a4701179c08a916c8e4d8dfdc0ca2222632c7"
     },
+    "tests/test_quality_bootstrap.py": {
+      "cases": [
+        "test_quality_bootstrap.QualityBootstrapTests.test_full_plan_refuses_skipped_real_pip_control",
+        "test_quality_bootstrap.QualityBootstrapTests.test_github_outputs_and_newline_refusal",
+        "test_quality_bootstrap.QualityBootstrapTests.test_one_hashed_download_then_reuse_shared_bootstrap"
+      ],
+      "sha256": "51d22aebd77c604b5de287c45265b4a2f383e1dd36def317c924db891ffae097"
+    },
     "tests/test_quality_entry.py": {
       "cases": [
         "test_quality_entry.CoverageTests.test_no_empty_plan_or_expired_exceptions",

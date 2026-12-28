@@ -11,7 +11,9 @@ conformance, run `python3 -B -m process.process_checks`.
 Use `--full` to include the repository's full Python inventory and native
 build-policy controls. The runner refuses missing required tests, skipped
 required platform tests and duplicate test identities. On POSIX it also runs
-the native client controls; those need working Rust and C++ compilers.
+the native client controls; those need working Rust and C++ compilers. The full
+plan also requires `VERIFIED_PIP_WHEEL` to name the pinned offline wheel; the
+real pip bootstrap test rejects a skipped or missing wheel.
 
 The [CI workflow](../.github/workflows/ci.yml) runs the Linux full suite,
 native macOS and Windows process suites, and a FreeBSD guest process suite.
