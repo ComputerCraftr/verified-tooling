@@ -74,3 +74,13 @@ hash binds the intended selection and database hash; constructing both from an
 untrusted database and accepting the result as its own authority is insufficient.
 The plan and database must be regular non-symlink files outside the checkout.
 The existing clang-format gate is separate and its behavior is unchanged.
+
+`cargo_metadata.observe` records a locked offline Cargo metadata graph, checks
+its packages against `Cargo.lock`, captures every reported package tree and
+observes Cargo and rustc binaries and versions. This includes reported
+`custom-build` and `proc-macro` targets. The returned file identities can be
+added to a producer context by a trusted controller. The observation is not a
+complete build dependency closure: it excludes Git bookkeeping, cannot detect
+undeclared reads, does not authenticate registry contents against an independent
+source, and does not cover compiler sysroot or linker dependencies. It is not a
+sandbox or permission to admit generated files to another checker.

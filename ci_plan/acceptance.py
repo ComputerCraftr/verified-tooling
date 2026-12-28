@@ -147,7 +147,7 @@ def _ancestor(root: Path, older: str, newer: str) -> None:
     )
 
 
-def _source(
+def source_snapshot(
     root: Path,
     identity: Identity,
     plan_path: str,
@@ -331,7 +331,7 @@ def _removed(
     return removed
 
 
-def _landed(
+def landed_removals(
     root: Path,
     identity: Identity,
     main_revision: str,
@@ -398,12 +398,12 @@ def validate(
     ):
         raise ValueError("Git repository overrides are unsupported")
     _oid(main_revision)
-    current = _source(
+    current = source_snapshot(
         root, identity, plan_path, plan_source, workflow_path, workflow_source
     )
     digest = _coverage(
         root, identity, plan_source, workflow_source, selected_plan, ci_results, ci_run
     )
     names = _predicate_receipts(identity, digest, predicates, receipts)
-    removed = _landed(root, identity, main_revision, current, removals)
+    removed = landed_removals(root, identity, main_revision, current, removals)
     return Accepted(identity.revision, identity.tree, main_revision, names, removed)

@@ -39,6 +39,7 @@
     "tests/test_acceptance.py": {
       "cases": [
         "test_acceptance.AcceptanceTests.test_ci_run_and_plan_must_match_all_target_receipts",
+        "test_acceptance.AcceptanceTests.test_landed_adoption_requires_pin_tree_and_persistent_removal",
         "test_acceptance.AcceptanceTests.test_matrix_needs_distinct_real_receipts",
         "test_acceptance.AcceptanceTests.test_missing_duplicate_and_unrelated_receipts_fail",
         "test_acceptance.AcceptanceTests.test_origin_main_and_deleted_paths_are_real_git_facts",
@@ -46,7 +47,7 @@
         "test_acceptance.AcceptanceTests.test_unmerged_candidate_is_not_ancestry",
         "test_acceptance.AcceptanceTests.test_valid_receipts_source_ancestry_and_removal"
       ],
-      "sha256": "28652a88a0c5633c7741a65c7554c7a06207983ef7849f822d585d2925a080e9"
+      "sha256": "a83625be019a7ba7102e215a3a0edd67ae86560d3c5cbd128e1a9debe67f2957"
     },
     "tests/test_acceptance_claim.py": {
       "cases": [
@@ -103,6 +104,12 @@
         "test_cargo_events.ArtifactChecks.test_green_terminal_alone_does_not_cover_targets"
       ],
       "sha256": "ae762cc7811007459d2ed9cf968cabc6fe6b30b249b5d4a91efc7a440facdcb5"
+    },
+    "tests/test_cargo_metadata.py": {
+      "cases": [
+        "test_cargo_metadata.MetadataTests.test_graph_targets_hashes_and_incomplete_inputs"
+      ],
+      "sha256": "14e82766a506ec93ede48abb7394cc407b3028f6255e5398aca0cf519766b28e"
     },
     "tests/test_cargo_producer.py": {
       "cases": [

@@ -263,6 +263,68 @@ class AcceptanceTests(unittest.TestCase):
                     required,
                 )
 
+    def test_landed_adoption_requires_pin_tree_and_persistent_removal(self) -> None:
+        # A Gitlink points at an actual commit, without initializing a submodule.
+        self.git(
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            f"160000,{self.baseline},verified_tooling",
+        )
+        self.git("commit", "-qm", "adopt donor")
+        revision = self.git("rev-parse", "HEAD")
+        tree = self.git("rev-parse", "HEAD^{tree}")
+        identity = replace(
+            self.identity,
+            revision=revision,
+            tree=tree,
+            links=(("verified_tooling", self.baseline),),
+        )
+        current = acceptance.source_snapshot(
+            self.root, identity, "plan.toml", PLAN_SOURCE, "workflow.yml", WORKFLOW
+        )
+        self.git("update-ref", "refs/remotes/origin/main", revision)
+        self.assertEqual(
+            acceptance.landed_removals(
+                self.root, identity, revision, current, self.removals
+            ),
+            ("old.py",),
+        )
+        with self.assertRaisesRegex(ValueError, "source tree mismatch"):
+            acceptance.landed_removals(
+                self.root,
+                replace(identity, tree="b" * 40),
+                revision,
+                current,
+                self.removals,
+            )
+        self.git(
+            "update-index", "--cacheinfo", f"160000,{self.revision},verified_tooling"
+        )
+        self.git("commit", "-qm", "change donor")
+        changed = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", changed)
+        with self.assertRaisesRegex(ValueError, "Gitlink mismatch"):
+            acceptance.landed_removals(
+                self.root, identity, changed, current, self.removals
+            )
+        self.git(
+            "update-index", "--cacheinfo", f"160000,{self.baseline},verified_tooling"
+        )
+        (self.root / "old.py").write_text("restored\n")
+        self.git("add", "old.py")
+        self.git("commit", "-qm", "restore legacy path")
+        restored = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", restored)
+        with self.assertRaisesRegex(ValueError, "not removed"):
+            acceptance.landed_removals(
+                self.root, identity, restored, current, self.removals
+            )
+        with self.assertRaisesRegex(ValueError, "origin/main does not match"):
+            acceptance.landed_removals(
+                self.root, identity, revision, current, self.removals
+            )
+
     def test_unmerged_candidate_is_not_ancestry(self) -> None:
         self.git("update-ref", "refs/remotes/origin/main", self.baseline)
         with self.assertRaises(process.CalledProcessError):
