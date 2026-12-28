@@ -14,5 +14,8 @@ class RequeueTests(unittest.TestCase):
         self.assertFalse(valid(record, token, now=101, boot="boot-b"))
         self.assertFalse(valid(record, "wrong", now=101, boot="boot-a"))
         self.assertFalse(valid({**record, "extra": 1}, token, now=101, boot="boot-a"))
+        self.assertFalse(
+            valid({**record, "expires": 10000}, token, now=101, boot="boot-a")
+        )
         with self.assertRaises(ValueError):
             create_record(now=100, boot="boot-a", duration=301)

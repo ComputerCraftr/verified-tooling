@@ -23,6 +23,7 @@ def main() -> None:
                 "test_host_runtime",
                 "test_host_shard",
                 "test_host_requeue",
+                "test_legacy_bridge",
                 "test_docker_lifecycle",
                 "test_docker_scheduler",
             ]

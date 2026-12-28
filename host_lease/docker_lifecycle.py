@@ -11,24 +11,13 @@ This module never starts, stops, removes, or prunes a container.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import importlib
 import json
 import re
 import subprocess
-from typing import Any, Literal, Protocol, cast
+from typing import Literal, cast
 
 
-class _Processes(Protocol):
-    def check_output(self, *args: Any, **kwargs: Any) -> str: ...
-
-
-_prefix = __package__.rsplit(".", 1)[0] if __package__ and "." in __package__ else ""
-process = cast(
-    _Processes,
-    importlib.import_module(
-        f"{_prefix}.process.python_process" if _prefix else "process.python_process"
-    ),
-)
+from .commands import process
 
 
 @dataclass(frozen=True)

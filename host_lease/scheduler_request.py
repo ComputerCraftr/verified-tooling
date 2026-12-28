@@ -35,6 +35,8 @@ def validate(
         keys.add("resume_token")
     if has_key(value, "requeue_seconds"):
         keys.add("requeue_seconds")
+    if has_key(value, "legacy_lock"):
+        keys.add("legacy_lock")
     payload = object_fields(value, keys)
     if payload["schema"] == _FAIR_REQUEST_SCHEMA:
         if "shard" not in payload:
@@ -42,16 +44,22 @@ def validate(
         fair_id: str | None = shard_id(payload["shard"])
         requeue_window = duration(payload.get("requeue_seconds", 60), maximum=300)
         token_value = payload.get("resume_token")
+        legacy = payload.get("legacy_lock")
+        if legacy is not None and (
+            not isinstance(legacy, str) or not Path(legacy).is_absolute()
+        ):
+            raise ValueError("legacy_lock must be an absolute path or null")
         if token_value is not None and (
             not isinstance(token_value, str)
             or not re.fullmatch(r"[0-9a-f]{64}", token_value)
         ):
             raise ValueError("invalid resume token")
     elif payload["schema"] == _REQUEST_SCHEMA and not (
-        {"shard", "resume_token", "requeue_seconds"} & set(payload)
+        {"shard", "resume_token", "requeue_seconds", "legacy_lock"} & set(payload)
     ):
         requeue_window = 0.0
         token_value = None
+        legacy = None
         fair_id = None
     else:
         raise ValueError("unknown or malformed scheduler request schema")
@@ -119,4 +127,5 @@ def validate(
                 raise ValueError("Docker label and CID are scheduler-owned")
     request["_requeue_seconds"] = requeue_window
     request["_resume_token"] = token_value
+    request["_legacy_lock"] = legacy
     return Path(root), limits, request, cast(list[str], args), docker, fair_id

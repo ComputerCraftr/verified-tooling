@@ -26,6 +26,14 @@ is retained. Group supervision does not cover a child that changes process
 session or group, and a supervisor crash cannot prove such detached processes
 retired. PID start strings and random generations are not cryptographic identity.
 
+Fair v2 optionally accepts `legacy_lock`, an absolute path to an existing
+caller-owned lock. Its path and inode are bound to the ledger profile; all
+participants must agree. This bridge is for a quiescent cutover only: drain
+all unmodified flock callers and prevent new raw contenders before use. A
+plain flock can be released by process death while descendants survive, so it
+is not safe coexistence with such raw callers. Unknown group retirement stays
+reserved in the ledger. An inode change is held for explicit investigation.
+
 Optional `docker` contains exactly `context` and `engine_id`, and the command
 must begin `docker --context CONTEXT run`. The scheduler owns the CID file and
 unique run label. An unverified or lost CID holds the reservation and scratch;
@@ -38,13 +46,10 @@ provisions do not cover malicious detached clients or hostile daemon changes.
 
 from __future__ import annotations
 
-import importlib
 import json
-import math
 import os
 from pathlib import Path
 import re
-import shutil
 import signal
 import stat
 import subprocess
@@ -52,14 +57,17 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Any, Protocol, cast
+from typing import cast
 from uuid import uuid4
 
 from .runtime import RuntimePaths, create_run_scratch, resource_directory
 from .platforms import supported
 from .docker_lifecycle import ContainerIdentity, observe
-from .profile import expand, mac_headroom
+from .profile import expand
+from .capacity import available as _available
+from .commands import process, groups as groups
 from .resources import resources, stored_resources, resources_conflict
+from . import legacy_bridge
 from .requeue import (
     alive as requeue_alive,
     boot_identity,
@@ -77,30 +85,6 @@ from .scheduler_values import (
 )
 
 
-class _Groups(Protocol):
-    GroupUnverified: type[RuntimeError]
-    GroupInterrupted: type[InterruptedError]
-
-    def run_group(self, command: list[str], **kwargs: Any) -> int: ...
-
-
-class _Processes(Protocol):
-    def check_output(self, *args: Any, **kwargs: Any) -> str: ...
-
-
-_prefix = __package__.rsplit(".", 1)[0] if __package__ and "." in __package__ else ""
-groups = cast(
-    _Groups,
-    importlib.import_module(
-        f"{_prefix}.process.process_group" if _prefix else "process.process_group"
-    ),
-)
-process = cast(
-    _Processes,
-    importlib.import_module(
-        f"{_prefix}.process.python_process" if _prefix else "process.python_process"
-    ),
-)
 _RECEIPT_SCHEMA = "verified-tooling-scheduler-receipt-v1"
 _STATE_SCHEMA = "verified-tooling-scheduler-state-v1"
 
@@ -214,60 +198,6 @@ def _group_absent(entry: dict[str, object]) -> bool:
     return False
 
 
-def _available(root: Path) -> tuple[int, int, int, float]:
-    cpus = os.cpu_count()
-    if cpus is None or cpus <= 0:
-        raise SchedulerError("CPU availability unknown")
-    try:
-        if sys.platform == "linux":
-            data = Path("/proc/meminfo").read_text(encoding="ascii")
-            matches = re.findall(r"^MemAvailable:\s+([0-9]+)\s+kB$", data, re.MULTILINE)
-            if len(matches) != 1:
-                raise ValueError("missing or ambiguous MemAvailable")
-            memory = int(matches[0]) * 1024
-        elif sys.platform == "darwin":
-            hardware = process.check_output(
-                [
-                    "/usr/sbin/sysctl",
-                    "-n",
-                    "hw.memsize",
-                    "kern.memorystatus_vm_pressure_level",
-                ],
-                text=True,
-                timeout=2,
-            )
-            pressure = process.check_output(
-                ["/usr/bin/memory_pressure", "-Q"],
-                text=True,
-                timeout=2,
-                env={**os.environ, "LC_ALL": "C"},
-            )
-            memory = mac_headroom(hardware, pressure)
-        elif sys.platform.startswith("freebsd"):
-            page_size = int(
-                process.check_output(
-                    ["sysctl", "-n", "hw.pagesize"], text=True, timeout=2
-                ).strip()
-            )
-            pages = int(
-                process.check_output(
-                    ["sysctl", "-n", "vm.stats.vm.v_free_count"], text=True, timeout=2
-                ).strip()
-            )
-            if pages < 0 or page_size <= 0:
-                raise ValueError("invalid memory page counters")
-            memory = pages * page_size
-        else:
-            raise SchedulerError("measured memory unavailable")
-        load = os.getloadavg()[0]
-        free = shutil.disk_usage(root).free
-    except (OSError, ValueError, AttributeError, subprocess.SubprocessError) as error:
-        raise SchedulerError("measured availability unknown") from error
-    if memory < 0 or free < 0 or not math.isfinite(load):
-        raise SchedulerError("invalid measured availability")
-    return cpus, memory, free, load
-
-
 def _receipt(
     entry: dict[str, object], status: str, exit_code: int | None
 ) -> dict[str, object]:
@@ -368,6 +298,7 @@ def _entries(state: dict[str, object]) -> list[dict[str, object]]:
             "completed",
             "uncertain",
             "requeue",
+            "bridge-uncertain",
         }:
             raise SchedulerError("invalid scheduler phase")
         if entry["phase"] == "requeue" and (
@@ -399,6 +330,9 @@ def _recover(directory: Path, state: dict[str, object]) -> list[dict[str, object
     except (OSError, SchedulerError, subprocess.SubprocessError):
         starts = {}
     for entry in entries:
+        if entry["phase"] == "bridge-uncertain":
+            result.append(entry)
+            continue
         if entry["phase"] == "requeue":
             record = _object(entry.get("resume"), {"token_hash", "boot", "expires"})
             if requeue_alive(record, now=time.monotonic(), boot=boot_identity()):
@@ -568,7 +502,26 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
     root, limits, request, command, docker_config, fair_id = _validate(
         expand(value), resources
     )
-    profile = "fair-v2:no-bridge" if fair_id is not None else "v1"
+    legacy_path = request["_legacy_lock"]
+    bridge_identity = (
+        legacy_bridge.identify(cast(str, legacy_path))
+        if legacy_path is not None
+        else None
+    )
+    profile = (
+        "v1"
+        if fair_id is None
+        else "fair-v2:"
+        + (
+            json.dumps(
+                [bridge_identity.path, bridge_identity.device, bridge_identity.inode],
+                separators=(",", ":"),
+            )
+            if bridge_identity is not None
+            else "no-bridge"
+        )
+    )
+    bridge_fd: int | None = None
     directory = resource_directory(root, "scheduler")
     paths: RuntimePaths | None = None
     job_id, generation = uuid4().hex, uuid4().hex
@@ -653,9 +606,26 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             if group is not None:
                 own["group"] = group
             if remove:
+                if bridge_identity is not None and bridge_fd is not None:
+                    try:
+                        legacy_bridge.verify(bridge_fd, bridge_identity)
+                    except SchedulerError:
+                        own["phase"] = "bridge-uncertain"
+                        state["entries"] = entries
+                        _atomic(directory / "state.json", state)
+                        raise
                 entries.remove(own)
             state["entries"] = entries
             _atomic(directory / "state.json", state)
+            if remove and bridge_identity is not None and bridge_fd is not None:
+                try:
+                    legacy_bridge.verify(bridge_fd, bridge_identity)
+                except SchedulerError:
+                    own["phase"] = "bridge-uncertain"
+                    entries.append(own)
+                    state["entries"] = entries
+                    _atomic(directory / "state.json", state)
+                    raise
 
     try:
         with _transaction(directory, deadline) as lock_identity:
@@ -761,6 +731,8 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             raise SchedulerCancelled(
                 f"reserved request interrupted by signal {pending[0]}"
             )
+        if bridge_identity is not None:
+            bridge_fd = legacy_bridge.acquire(bridge_identity)
         paths = create_run_scratch(root, "scheduler")
         if paths.resource_dir != directory:
             raise SchedulerError("resource directory changed after admission")
@@ -782,6 +754,7 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             update("running", group=group)
 
         last_probe = 0.0
+        bridge_failed = False
         last_docker_observation: str | None = None
 
         def check_docker() -> bool:
@@ -819,9 +792,15 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
                 return False
 
         def check_cancelled() -> None:
-            nonlocal last_probe
+            nonlocal last_probe, bridge_failed
             if pending:
                 raise groups.GroupInterrupted(pending[0])
+            if bridge_identity is not None and bridge_fd is not None:
+                try:
+                    legacy_bridge.verify(bridge_fd, bridge_identity)
+                except SchedulerError:
+                    bridge_failed = True
+                    raise
             if docker_config is not None and time.monotonic() - last_probe >= 1:
                 last_probe = time.monotonic()
                 check_docker()
@@ -844,9 +823,14 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             status = "timeout"
         except groups.GroupUnverified:
             result = _receipt(entry, "unverified", None)
-            update("uncertain", receipt=result)
+            update("bridge-uncertain" if bridge_failed else "uncertain", receipt=result)
             return result
         except Exception as error:
+            if bridge_failed:
+                result = _receipt(entry, "unverified", None)
+                result["error"] = str(error)[:500]
+                update("bridge-uncertain", receipt=result)
+                return result
             if docker_config is not None:
                 result = _receipt(entry, "unverified", None)
                 result["error"] = str(error)[:500]
@@ -933,6 +917,8 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
                 return result
         raise
     finally:
+        if bridge_fd is not None:
+            os.close(bridge_fd)
         for sig, handler in previous.items():
             signal.signal(sig, handler)
 

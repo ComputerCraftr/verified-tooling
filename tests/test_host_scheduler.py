@@ -466,6 +466,71 @@ class SchedulerTests(unittest.TestCase):
             for name in ("first", "second", "third"):
                 (self.root / f"{name}-release").touch()
 
+    def test_quiescent_legacy_bridge_hold_and_profile_binding(self) -> None:
+        from host_lease import legacy_bridge
+
+        lock = self.root / "legacy.lock"
+        lock.write_text("fixture")
+        lock.chmod(0o644)
+        identity = legacy_bridge.identify(str(lock))
+        payload = self.payload(command=self.command("bridge"))
+        payload["schema"] = "verified-tooling-scheduler-request-v2"
+        payload["shard"] = {
+            "source": "bridge",
+            "scope": "test",
+            "toolchain": "rust",
+            "host": socket.gethostname(),
+            "platform": sys.platform,
+            "features": [],
+        }
+        payload["legacy_lock"] = str(lock)
+        first = self.start(payload)
+        try:
+            self.wait_for(self.root / "bridge-ready")
+            with self.assertRaises(scheduler.SchedulerError):
+                legacy_bridge.acquire(identity)
+            mismatch = dict(payload)
+            mismatch.pop("legacy_lock")
+            mismatch["shard"] = {
+                **cast(dict[str, object], payload["shard"]),
+                "source": "other",
+            }
+            self.assertEqual(self.finish(self.start(mismatch))[1]["status"], "error")
+            (self.root / "bridge-release").touch()
+            self.assertEqual(self.finish(first)[1]["status"], "passed")
+            fd = legacy_bridge.acquire(identity)
+            os.close(fd)
+        finally:
+            (self.root / "bridge-release").touch()
+
+    def test_legacy_bridge_changed_inode_keeps_uncertain_ledger(self) -> None:
+        lock = self.root / "legacy.lock"
+        lock.write_text("first")
+        lock.chmod(0o644)
+        payload = self.payload(command=self.command("changed"))
+        payload["schema"] = "verified-tooling-scheduler-request-v2"
+        payload["shard"] = {
+            "source": "changed",
+            "scope": "test",
+            "toolchain": "rust",
+            "host": socket.gethostname(),
+            "platform": sys.platform,
+            "features": [],
+        }
+        payload["legacy_lock"] = str(lock)
+        first = self.start(payload)
+        try:
+            self.wait_for(self.root / "changed-ready")
+            replacement = self.root / "replacement"
+            replacement.write_text("second")
+            replacement.chmod(0o644)
+            os.replace(replacement, lock)
+            status, receipt = self.finish(first)
+            self.assertEqual((status, receipt["status"]), (1, "unverified"))
+            self.assertEqual(self.state()["entries"][0]["phase"], "bridge-uncertain")
+        finally:
+            (self.root / "changed-release").touch()
+
     def test_measured_free_is_not_double_charged(self) -> None:
         fits = cast(
             Callable[

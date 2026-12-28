@@ -5,17 +5,15 @@ from __future__ import annotations
 
 from functools import lru_cache
 import hashlib
-import importlib
 import os
 from pathlib import Path
 import sys
 import math
 import secrets
-from typing import Any, Mapping, Protocol, cast
+from typing import Mapping
 
 
-class _Processes(Protocol):
-    def check_output(self, *args: Any, **kwargs: Any) -> str: ...
+from .commands import process
 
 
 @lru_cache(maxsize=1)
@@ -26,17 +24,6 @@ def boot_identity() -> str:
             Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
         )
     elif sys.platform == "darwin" or sys.platform.startswith("freebsd"):
-        prefix = (
-            __package__.rsplit(".", 1)[0] if __package__ and "." in __package__ else ""
-        )
-        process = cast(
-            _Processes,
-            importlib.import_module(
-                f"{prefix}.process.python_process"
-                if prefix
-                else "process.python_process"
-            ),
-        )
         value = process.check_output(
             ["sysctl", "-n", "kern.boottime"],
             text=True,
@@ -95,6 +82,8 @@ def alive(record: Mapping[str, object], *, now: float, boot: str) -> bool:
         or not math.isfinite(expires)
     ):
         raise ValueError("invalid requeue record")
+    if saved_boot == boot and expires > now + 300:
+        raise ValueError("requeue expiry exceeds maximum")
     return saved_boot == boot and now < expires
 
 
