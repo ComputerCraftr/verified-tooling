@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: BSD-3-Clause
-import os
 from pathlib import Path
 import shutil
 import python_process as subprocess

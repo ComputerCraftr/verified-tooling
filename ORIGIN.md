@@ -21,3 +21,6 @@ The ML source is copied byte-for-byte. The Python driver is adapted for an expli
 `source_ast/python_source.py` and `tests/test_python_source.py` are new BSD-3-Clause work in this repository. They use Python's standard-library AST and encoding APIs; no external parser implementation is copied.
 
 `host_lease/` and `tests/test_host_lease.py` are new BSD-3-Clause work in this repository. The module uses the existing caller-supplied host lock and the shared process wrapper; it does not include a machine-specific lock path.
+
+The Git object reader and commit policy are new BSD-3-Clause implementations.
+Their tests create disposable local repositories. No third-party hook source is included.

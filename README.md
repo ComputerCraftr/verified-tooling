@@ -66,3 +66,33 @@ All participating jobs must use the same lock inode and a receipt reserved for t
 The implementation requires `flock`, `ps` and a supported macOS, Linux or FreeBSD host. Unsupported platforms fail closed. It does not configure, create, or discover a machine-global lock and does not acquire a second lease.
 
 `create_run_scratch(private_root, resource)` supplies a stable host/UID/resource directory, an `owner.json` path within it, and a distinct `mkdtemp` directory for each run. The caller supplies an existing private root owned by its UID with mode 0700. The helper checks the root, resource directory and new run directory for ownership, mode and final-component symlinks, and checks directory identities before and after creation. The hostname is represented by its SHA-256 digest; stability depends on the host keeping its hostname. Run directories are retained for the caller to manage. These checks do not defend against an adversarial process running as the same UID and racing directory operations. They do not create or replace the separate existing host lock.
+
+## Commit policy
+
+For a full checkout with this repository pinned at `verified_tooling`, validate
+an existing main branch update with the two full object IDs.
+
+```sh
+python3 -B verified_tooling/commit_policy.py check "$old" "$new"
+```
+
+The verifier accepts SHA-1 and SHA-256 repositories. It checks raw first lines,
+compares adjacent subjects byte for byte including the old boundary, and
+requires each new commit to have exactly the previous commit as its sole
+parent. Earlier commits need no reformatting. Use `feat`, `fix`, `perf`,
+`refactor`, `test`, `docs`, `build`, `ci` or `chore`, optionally a parenthesized
+scope beginning with an ASCII alphanumeric character and continuing with
+ASCII letters, digits or `._/-`, then an optional `!`, a colon, one space
+and a nonempty description starting with a non-whitespace byte. No folding
+of body text into the subject occurs. Ranges exceeding 10,000 new commits,
+4 MiB per commit or 64 MiB total including the boundary are refused.
+
+On POSIX, explicitly opt in with
+`python3 -B verified_tooling/commit_policy.py install` at the consumer root.
+This installs commit-msg and pre-push in the Git common directory, shared
+by linked worktrees. Each worktree needs the initialized gitlink. Custom
+hook directories and conflicting hooks are refused. For an existing hook
+manager, invoke the same script with `commit-msg "$1"` or `pre-push "$@"`
+and forward the complete original pre-push input to each handler.
+The local push hook checks updates to refs/heads/main. Keep the range check
+mandatory in CI because local hooks can be skipped.
