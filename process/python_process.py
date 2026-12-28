@@ -34,21 +34,56 @@ def python_env(
     *,
     mode: Literal["normal", "pip-regression"] = "normal",
 ) -> dict[str, str]:
-    result = dict(os.environ if env is None else env)
+    source = os.environ if env is None else env
+    result = {
+        key: value
+        for key, value in source.items()
+        if key.casefold() != "pythondontwritebytecode"
+    }
     result["PYTHONDONTWRITEBYTECODE"] = "1"
     if mode == "normal":
-        result.pop("PIP_NO_COMPILE", None)
+        blocked = {"pip_compile", "pip_no_compile", "pip_config_file"}
+        result = {
+            key: value for key, value in result.items() if key.casefold() not in blocked
+        }
+        result["PIP_CONFIG_FILE"] = os.devnull
     elif mode != "pip-regression":
         raise ValueError(f"unknown environment mode: {mode}")
     return result
 
 
+def pip_install_argv(
+    *args: str, target_python: str | None = None, executable: str | None = None
+) -> list[str]:
+    """Build an explicit no-bytecode pip install, optionally targeting a venv.
+
+    Normal process wrappers also disable inherited pip configuration. This
+    helper does not interpret shell strings or rewrite unrelated subprocesses.
+    """
+    if not args or any(not value or "\0" in value for value in args):
+        raise ValueError("pip install requires nonempty arguments")
+    if any(
+        len(option) > 2 and "--compile".startswith(option)
+        for value in args
+        if (option := value.partition("=")[0])
+    ):
+        raise ValueError("pip compile option conflicts with no-bytecode installs")
+    if target_python is not None and (not target_python or "\0" in target_python):
+        raise ValueError("invalid target Python")
+    if executable is not None and (not executable or "\0" in executable):
+        raise ValueError("invalid pip Python")
+    command = python_argv("source", "-m", "pip", executable=executable)
+    if target_python is not None:
+        command.extend(["--python", target_python])
+    return [*command, "install", "--no-compile", *args]
+
+
 def run_pip_regression(
-    command: list[str], *, env: Mapping[str, str]
+    command: list[str], *, env: Mapping[str, str], timeout: float | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Run the intentional inherited-pip-environment negative control."""
     return _observe(subprocess.run, regression=True)(
-        command, env=env, capture_output=True, text=True, check=True
+        command, env=env, capture_output=True, text=True, check=True, timeout=timeout
     )
 
 
