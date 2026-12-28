@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 import shutil
-import subprocess
+import python_process as subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -22,12 +22,25 @@ class GitSnapshotTests(unittest.TestCase):
         return subprocess.check_output(["git", "-C", str(self.repo), *args], input=data)
 
     def test_batched_counts_and_commit(self) -> None:
-        ids = [
-            self.git("hash-object", "-w", "--stdin", data=f"body {i}".encode())
-            .decode()
-            .strip()
-            for i in range(1000)
-        ]
+        marks = self.repo / "marks"
+        stream = bytearray()
+        for i in range(1000):
+            data = f"body {i}".encode()
+            stream.extend(f"blob\nmark :{i + 1}\ndata {len(data)}\n".encode())
+            stream.extend(data + b"\n")
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self.repo),
+                "fast-import",
+                "--quiet",
+                f"--export-marks={marks}",
+            ],
+            input=bytes(stream),
+            check=True,
+        )
+        ids = [line.split()[1] for line in marks.read_text().splitlines()]
         original = git_snapshot.process.run
         for n in (1, 100, 1000):
             with patch.object(git_snapshot.process, "run", wraps=original) as run:
