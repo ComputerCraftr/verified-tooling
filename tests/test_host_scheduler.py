@@ -98,7 +98,14 @@ class SchedulerTests(unittest.TestCase):
             )
             argv = process.python_argv("source", "-c", code)
         elif simulated_parallel:
-            code = "import host_lease.scheduler as s; s.sys.platform='linux'; s._available=lambda _: (8, 1<<40, 1<<40, 0.0); s.main()"
+            # Simulate only the admission policy. Keep native process supervision
+            # and kernel identity intact on macOS and FreeBSD.
+            code = (
+                "from types import SimpleNamespace; "
+                "from host_lease import scheduler as s, scheduler_request as request; "
+                "request.sys=SimpleNamespace(platform='linux'); "
+                "s._available=lambda _: (8, 1<<40, 1<<40, 0.0); s.main()"
+            )
             argv = process.python_argv("source", "-c", code)
         else:
             argv = process.python_argv("source", "-m", "host_lease.scheduler")
