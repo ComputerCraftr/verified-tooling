@@ -375,3 +375,13 @@ def inspect_source(
             tidy.stdout,
             tidy.stderr,
         )
+
+
+def enforce_native(report: ClangReport) -> None:
+    """Enforce namespace-import and native tidy checks for this bounded report."""
+    if "wildcard" not in report.catalog.capabilities:
+        raise ValueError("namespace import coverage unavailable")
+    if any(fact.kind == "wildcard" for fact in report.catalog.facts):
+        raise ValueError("namespace imports are forbidden")
+    if report.tidy_returncode != 0:
+        raise ValueError("native cognitive complexity threshold exceeded")

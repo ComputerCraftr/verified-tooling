@@ -95,6 +95,11 @@ class RustQualityTests(unittest.TestCase):
             ):
                 rust_quality.run_quality(manifest, "adapter", controls=True)
             self.assertEqual(run.call_count, 4)
+            for call in run.call_args_list:
+                self.assertEqual(
+                    call.kwargs["env"]["CLIPPY_CONF_DIR"],
+                    str(Path(rust_quality.__file__).resolve().parent / "presets"),
+                )
             self.assertEqual(
                 [call.args[0][2] for call in run.call_args_list],
                 ["fmt", "check", "clippy", "clippy"],

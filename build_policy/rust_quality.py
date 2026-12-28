@@ -465,7 +465,14 @@ def run_quality(
     ]
     for command in commands:
         print("Rust quality:", " ".join(command), flush=True)
-        process.run(command, check=True)
+        process.run(
+            command,
+            check=True,
+            env={
+                **os.environ,
+                "CLIPPY_CONF_DIR": str(Path(__file__).resolve().parent / "presets"),
+            },
+        )
     if controls:
         parent = Path(tempfile.gettempdir())
         run_controls(policy, mode=mode, parent=parent, toolchain=selected)

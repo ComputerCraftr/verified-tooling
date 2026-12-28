@@ -95,7 +95,11 @@ def run_controls(
         controls.append(
             (
                 "cognitive",
-                "pub fn value(x: bool) -> u8 { if x { 1 } else { 0 } }\n",
+                "pub fn value(mut x: u32) -> u32 { "
+                + " ".join(
+                    f"if x == {i} {{ x = x.wrapping_add(1); }}" for i in range(26)
+                )
+                + "x }\n",
                 "clippy::cognitive_complexity",
             )
         )
@@ -113,18 +117,12 @@ def run_controls(
             encoding="utf-8",
         )
         for name, source, expected in controls:
-            config = root / "clippy.toml"
-            if name == "cognitive":
-                config.write_text(
-                    "cognitive-complexity-threshold = 0\n", encoding="utf-8"
-                )
-            else:
-                config.unlink(missing_ok=True)
             (root / "src" / "lib.rs").write_text(source, encoding="utf-8")
             env = {
                 **os.environ,
                 "CARGO_TARGET_DIR": str(root / "targets" / name),
                 "CARGO_INCREMENTAL": "0",
+                "CLIPPY_CONF_DIR": str(Path(__file__).resolve().parent / "presets"),
             }
             result = process.run(
                 clippy_argv(

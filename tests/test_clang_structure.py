@@ -5,7 +5,11 @@ import os
 from pathlib import Path
 import unittest
 
-from source_ast.clang_structure import extract_clang_nodes, inspect_source
+from source_ast.clang_structure import (
+    enforce_native,
+    extract_clang_nodes,
+    inspect_source,
+)
 
 
 class ClangStructureTests(unittest.TestCase):
@@ -103,6 +107,8 @@ class ClangStructureTests(unittest.TestCase):
         self.assertEqual(
             len([f for f in result.catalog.facts if f.kind == "wildcard"]), 1
         )
+        with self.assertRaisesRegex(ValueError, "namespace imports"):
+            enforce_native(result)
         self.assertEqual(len([f for f in result.catalog.facts if f.kind == "field"]), 2)
         self.assertEqual(
             len([f for f in result.catalog.facts if f.kind == "function"]), 1
@@ -121,7 +127,11 @@ class ClangStructureTests(unittest.TestCase):
                 count > 25,
                 result.tidy_stdout + result.tidy_stderr,
             )
-            if count > 25:
+            if count <= 25:
+                enforce_native(result)
+            else:
+                with self.assertRaisesRegex(ValueError, "complexity"):
+                    enforce_native(result)
                 self.assertIn(
                     "readability-function-cognitive-complexity",
                     result.tidy_stdout + result.tidy_stderr,
