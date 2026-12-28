@@ -10,11 +10,8 @@ from __future__ import annotations
 import importlib
 from dataclasses import dataclass
 import json
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from source_ast.shared_provenance import Provenance
-    from source_ast.rust_syn_report import RustSynReport
+from .types import Provenance, RustSynReport
 
 _prefix = (__package__ or "").rpartition(".")[0]
 _syn = importlib.import_module(

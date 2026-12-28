@@ -12,10 +12,9 @@ import hashlib
 import importlib
 import json
 import re
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
-if TYPE_CHECKING:
-    from source_ast.shared_provenance import Provenance
+from .types import Provenance
 
 _prefix = (__package__ or "").rpartition(".")[0]
 _provenance = importlib.import_module(

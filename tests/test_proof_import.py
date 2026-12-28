@@ -21,7 +21,8 @@ from proof_import.projections import (
 )
 from proof_import.rust_syn import callable_provenance, selected_callable_provenance
 from source_ast.clang_structure import extract_clang_nodes
-from source_ast.shared_provenance import Provenance, build_provenance
+from source_ast.shared_provenance import build_provenance
+from proof_import.types import Provenance
 
 RUST = b"fn sample() -> u8 { 3 }\n"
 CPP = b"int sample() { return 3; }\n"
