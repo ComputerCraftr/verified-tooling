@@ -7,13 +7,16 @@ from pathlib import Path
 import sys
 import unittest
 
-from . import test_inventory
+from . import ci_coverage, test_inventory
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--reference", help="reviewed Git revision for removal checks")
+    parser.add_argument(
+        "--ci", action="store_true", help="use the authenticated GitHub event reference"
+    )
     tests = Path(__file__).resolve().parents[1] / "tests"
     modules = ["test_python_process", "test_process_observer", "test_host_platforms"]
     if os.name == "posix":
@@ -71,8 +74,13 @@ def main() -> None:
         if full
         else ()
     )
+    if args.ci and args.reference is not None:
+        raise ValueError("choose either CI or explicit reference")
+    reference = (
+        ci_coverage.resolve(root, dict(os.environ))[1] if args.ci else args.reference
+    )
     expected = test_inventory.authenticate(
-        root, paths, args.reference, reference_prefixes=prefixes
+        root, paths, reference, reference_prefixes=prefixes
     )
     patterns = ["test*.py"] if full else [f"{name}.py" for name in modules]
     suite = unittest.TestSuite(

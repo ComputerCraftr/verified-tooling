@@ -34,8 +34,10 @@ jobs:
       - name: Build adapter for cross-language controls
         working-directory: source_ast/rust_syn
         run: cargo +1.101.0 build --locked
-      - run: python -B -m process.process_checks --full
+      - run: python -B -m process.process_checks --ci --full
         env:
+          COVERAGE_PUSH_BEFORE: ${{ github.event.before }}
+          COVERAGE_PR_BASE: ${{ github.event.pull_request.base.sha }}
           VERIFIED_CLANG_FORMAT: ${{ env.pythonLocation }}/bin/clang-format
           VERIFIED_CLANG: /usr/bin/clang++-18
           VERIFIED_CLANG_TIDY: /usr/bin/clang-tidy-18
@@ -51,10 +53,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ runner.os == 'macOS' && '3.14' || '3.12' }}
-      - run: python -B -m process.process_checks
+      - run: python -B -m process.process_checks --ci
+        env:
+          COVERAGE_PUSH_BEFORE: ${{ github.event.before }}
+          COVERAGE_PR_BASE: ${{ github.event.pull_request.base.sha }}
   freebsd:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -62,14 +68,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - run: python3 -B -m process.ci_coverage stage
+        env:
+          COVERAGE_PUSH_BEFORE: ${{ github.event.before }}
+          COVERAGE_PR_BASE: ${{ github.event.pull_request.base.sha }}
       - uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           release: "15.1"
           arch: x86_64
           copyback: "false"
           disable-cache: true
-          prepare: env ASSUME_ALWAYS_YES=yes pkg install -y python312 py312-pip rust
+          prepare: env ASSUME_ALWAYS_YES=yes pkg install -y python312 py312-pip rust git
           run: |
             set -e
             python3.12 -B -m build_policy.native_identity
-            python3.12 -B -m process.process_checks
+            python3.12 -B -m process.ci_coverage guest

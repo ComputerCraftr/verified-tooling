@@ -58,6 +58,12 @@
       ],
       "sha256": "5544d4b3d43f7ab36cb4debaebd88349bcfe37f33347a9a84a729d731e5e500a"
     },
+    "tests/test_ci_coverage.py": {
+      "cases": [
+        "test_ci_coverage.CiCoverageTests.test_event_reference_and_guest_bundle"
+      ],
+      "sha256": "67289302ea92bd1e7f75b6933a5491ae5de2a54b066b7054ed9bdc61c45c1e39"
+    },
     "tests/test_ci_focused.py": {
       "cases": [
         "test_ci_focused.Focused.test_compiled_inventory_and_dirty_source"
@@ -365,7 +371,7 @@
         "test_process_coverage.ProcessCoverageTests.test_source_cases_detect_removal_and_substitution",
         "test_process_coverage.ProcessCoverageTests.test_start_outcomes_detect_skip_duplicate_and_substitution"
       ],
-      "sha256": "f66fcb0b39de7dc660d1f44fd160011bf2d6777badc3b87dbe1ba097552ea97a"
+      "sha256": "c02031a474eb95405c4837b43fc0123b23e74b03567fa98ef70513761cc0d003"
     },
     "tests/test_process_group.py": {
       "cases": [

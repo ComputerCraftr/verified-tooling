@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Resolve authenticated CI coverage references and stage a FreeBSD checkout."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+from typing import cast
+
+from . import python_process as process
+
+BOOTSTRAP = "34e6b3559304c4215952709ed21ffd26f9c779b4"
+BUNDLE = "process-coverage.bundle"
+CONTEXT = "process-coverage.json"
+
+
+def oid(value: str) -> str:
+    if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value) is None:
+        raise ValueError("expected full lowercase Git object ID")
+    return value
+
+
+def git(root: Path, *args: str) -> str:
+    return process.check_output(
+        ["git", *args],
+        cwd=root,
+        env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"},
+        text=True,
+        timeout=60,
+    ).strip()
+
+
+def resolve(root: Path, env: dict[str, str]) -> tuple[str, str]:
+    """Use the actual checkout and event's before/base, with explicit bootstrap."""
+    if any(
+        name in os.environ
+        for name in (
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_COMMON_DIR",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        )
+    ):
+        raise ValueError("Git repository overrides are unsupported")
+    head = oid(env.get("GITHUB_SHA", ""))
+    if git(root, "rev-parse", "--verify", "HEAD^{commit}") != head:
+        raise ValueError("CI checkout does not match GITHUB_SHA")
+    event = env.get("GITHUB_EVENT_NAME")
+    if event == "push":
+        before = oid(env.get("COVERAGE_PUSH_BEFORE", ""))
+        base = BOOTSTRAP if set(before) == {"0"} else before
+    elif event == "pull_request":
+        base = oid(env.get("COVERAGE_PR_BASE", ""))
+    else:
+        raise ValueError("unsupported CI event")
+    if git(root, "rev-parse", "--verify", f"{base}^{{commit}}") != base:
+        raise ValueError("coverage reference is not an exact commit")
+    process.run(
+        ["git", "merge-base", "--is-ancestor", base, head],
+        cwd=root,
+        env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"},
+        check=True,
+        timeout=60,
+    )
+    return head, base
+
+
+def stage(root: Path, env: dict[str, str]) -> None:
+    """Bundle the verified HEAD and its reviewed ancestor for guest transport."""
+    root = root.resolve(strict=True)
+    head, base = resolve(root, env)
+    bundle, context = root / BUNDLE, root / CONTEXT
+    if bundle.exists() or context.exists():
+        raise ValueError("guest coverage staging already exists")
+    try:
+        process.run(
+            ["git", "bundle", "create", str(bundle), "HEAD"],
+            cwd=root,
+            env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"},
+            check=True,
+            timeout=120,
+        )
+        context.write_text(
+            json.dumps(
+                {"schema": "verified-process-guest-v1", "head": head, "base": base}
+            ),
+            encoding="utf-8",
+        )
+    except BaseException:
+        bundle.unlink(missing_ok=True)
+        context.unlink(missing_ok=True)
+        raise
+
+
+def guest(root: Path) -> None:
+    """Clone only the host-authenticated bundle and run its exact test plan."""
+    root = root.resolve(strict=True)
+    context_path = root / CONTEXT
+    if (
+        context_path.is_symlink()
+        or not context_path.is_file()
+        or context_path.stat().st_size > 4096
+    ):
+        raise ValueError("missing or oversized guest coverage context")
+
+    def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate guest context field")
+            result[key] = value
+        return result
+
+    raw: object = json.loads(context_path.read_bytes(), object_pairs_hook=unique)
+    if not isinstance(raw, dict):
+        raise ValueError("malformed guest coverage context")
+    context = cast(dict[str, object], raw)
+    if (
+        set(context) != {"schema", "head", "base"}
+        or context["schema"] != "verified-process-guest-v1"
+        or not isinstance(context["head"], str)
+        or not isinstance(context["base"], str)
+    ):
+        raise ValueError("malformed guest coverage context")
+    head, base = oid(context["head"]), oid(context["base"])
+    bundle = root / BUNDLE
+    if (
+        bundle.is_symlink()
+        or not bundle.is_file()
+        or bundle.stat().st_size > 256 * 1024 * 1024
+    ):
+        raise ValueError("missing guest Git bundle")
+    with tempfile.TemporaryDirectory(prefix="verified-process-guest-") as directory:
+        checkout = Path(directory) / "source"
+        process.run(
+            ["git", "clone", "--quiet", "--no-local", str(bundle), str(checkout)],
+            check=True,
+            timeout=120,
+        )
+        if git(checkout, "rev-parse", "HEAD^{commit}") != head:
+            raise ValueError("guest checkout does not match staged candidate")
+        process.run(
+            ["git", "merge-base", "--is-ancestor", base, head],
+            cwd=checkout,
+            check=True,
+            timeout=60,
+        )
+        process.run(
+            process.python_argv(
+                "source", "-m", "process.process_checks", "--reference", base
+            ),
+            cwd=checkout,
+            check=True,
+        )
+
+
+def main() -> None:
+    import sys
+
+    if sys.argv[1:] == ["stage"]:
+        stage(Path.cwd(), dict(os.environ))
+    elif sys.argv[1:] == ["guest"]:
+        guest(Path.cwd())
+    else:
+        raise SystemExit("usage: python -m process.ci_coverage stage|guest")
+
+
+if __name__ == "__main__":
+    main()

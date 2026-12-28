@@ -84,7 +84,13 @@ def authenticate(
 ) -> set[str]:
     """Authenticate selected files and committed inventory against the Git tree."""
     sources = frozenset(
-        paths | {INVENTORY, "process/process_checks.py", "process/test_inventory.py"}
+        paths
+        | {
+            INVENTORY,
+            "process/process_checks.py",
+            "process/test_inventory.py",
+            "process/ci_coverage.py",
+        }
     )
     snapshot = git_inventory.snapshot_git(root, "HEAD", targets=sources)
     data = {item.entry.path: item.data for item in snapshot.files}

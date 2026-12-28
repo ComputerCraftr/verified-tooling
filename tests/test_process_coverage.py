@@ -42,7 +42,7 @@ class ProcessCoverageTests(unittest.TestCase):
             process.run(["git", "config", "user.name", "Fixture"], cwd=root, check=True)
             (root / "process").mkdir()
             (root / "tests").mkdir()
-            for name in ("process_checks.py", "test_inventory.py"):
+            for name in ("process_checks.py", "test_inventory.py", "ci_coverage.py"):
                 (root / "process" / name).write_text("# fixture\n")
             path = root / "tests" / "test_a.py"
 
