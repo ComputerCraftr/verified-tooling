@@ -1,0 +1,596 @@
+{
+  "files": {
+    "build_policy/tests/test_elf.py": {
+      "cases": [
+        "test_elf.ElfTests.test_architecture_dependency_and_malformed_controls",
+        "test_elf.ElfTests.test_shared_object_and_text_relocation_controls"
+      ],
+      "sha256": "2a3f588849a77073c2f17932a55c19c1ad445d1904036a1f0c68591907406c6f"
+    },
+    "build_policy/tests/test_pe.py": {
+      "cases": [
+        "test_pe.PeTests.test_system_import_allowed_and_dynamic_crt_refused"
+      ],
+      "sha256": "50c6242473e872eaa0e41453c24d09a371998458491cab8aaa6905b47294d854"
+    },
+    "build_policy/tests/test_policy.py": {
+      "cases": [
+        "test_policy.BuildPolicyTests.test_actual_cargo_command_and_compiler_pin",
+        "test_policy.BuildPolicyTests.test_digest_and_dynamic_linker_negatives",
+        "test_policy.BuildPolicyTests.test_gnu_macos_and_freebsd_native_linkage_is_allowed",
+        "test_policy.BuildPolicyTests.test_msvc_runtime_rustdoc_host_and_extension_controls",
+        "test_policy.BuildPolicyTests.test_profile_flags_and_cpp_controls",
+        "test_policy.BuildPolicyTests.test_scoped_msvc_environment_must_match_effective_flags",
+        "test_policy.BuildPolicyTests.test_static_elf_and_negative_controls",
+        "test_policy.BuildPolicyTests.test_target_linker_and_inherited_config_controls"
+      ],
+      "sha256": "5519abb121ed929f878109494a037e34c99cb103c8d910d9f1f103e11ddd03b2"
+    },
+    "clients/tests/test_clients.py": {
+      "cases": [
+        "test_clients.NativeSchedulerClients.test_child_failure_is_reported_and_propagated",
+        "test_clients.NativeSchedulerClients.test_malformed_requests_match_real_scheduler",
+        "test_clients.NativeSchedulerClients.test_queued_client_cancellation_does_not_start_child",
+        "test_clients.NativeSchedulerClients.test_rust_and_cpp_contend_in_both_orders",
+        "test_clients.NativeSchedulerClients.test_unrecognized_module_is_refused_before_launch"
+      ],
+      "sha256": "064417c9840dd31648683589d7d4a8cfd84c08e4c122c53ef16dbf76ce63370a"
+    },
+    "tests/test_build_policy_discovery.py": {
+      "cases": [
+        "test_build_policy_discovery.BuildPolicyDiscoveryTests.test_policy_controls_are_discovered_once"
+      ],
+      "sha256": "7ca70f0636319588db64578dedf31bb838d382e9734d2ff1ddbe79831800e4bd"
+    },
+    "tests/test_cargo_events.py": {
+      "cases": [
+        "test_cargo_events.ArtifactChecks.test_green_terminal_alone_does_not_cover_targets"
+      ],
+      "sha256": "ae762cc7811007459d2ed9cf968cabc6fe6b30b249b5d4a91efc7a440facdcb5"
+    },
+    "tests/test_ci_change_scope.py": {
+      "cases": [
+        "test_ci_change_scope.ChangeScopeTests.test_explicit_documentation_route_and_dirty_content",
+        "test_ci_change_scope.ChangeScopeTests.test_policy_rejects_unclosed_and_ambiguous_ownership",
+        "test_ci_change_scope.ChangeScopeTests.test_reverse_reachability_keeps_platforms",
+        "test_ci_change_scope.ChangeScopeTests.test_symlink_documentation_is_full",
+        "test_ci_change_scope.ChangeScopeTests.test_unknown_global_missing_and_nonancestor_are_full"
+      ],
+      "sha256": "5544d4b3d43f7ab36cb4debaebd88349bcfe37f33347a9a84a729d731e5e500a"
+    },
+    "tests/test_ci_focused.py": {
+      "cases": [
+        "test_ci_focused.Focused.test_compiled_inventory_and_dirty_source"
+      ],
+      "sha256": "df858b99be522fdc8e7dab5782520e9d5f92ed47683a4001b8ed25930325681f"
+    },
+    "tests/test_ci_plan.py": {
+      "cases": [
+        "test_ci_plan.Plans.test_compiled_selection_is_disjoint_and_nonempty",
+        "test_ci_plan.Plans.test_failures_and_invalid_plans",
+        "test_ci_plan.Plans.test_setup_and_test_reuse_require_identical_inputs"
+      ],
+      "sha256": "c2feadfc3a7faf0966ff6d351d02ebb6009ec3613d30c1e9b3772f5032ac649b"
+    },
+    "tests/test_ci_reusable.py": {
+      "cases": [
+        "test_ci_reusable.ReusableFocusedTests.test_explicit_docs_route_skips_only_this_rust_plan",
+        "test_ci_reusable.ReusableFocusedTests.test_pinned_tool_versions_are_required",
+        "test_ci_reusable.ReusableFocusedTests.test_reusable_run_delegates_to_workspace_verifier",
+        "test_ci_reusable.ReusableFocusedTests.test_scoped_source_changes_keep_every_selector",
+        "test_ci_reusable.ReusableFocusedTests.test_selection_outputs_closed_authenticated_job_plan",
+        "test_ci_reusable.ReusableFocusedTests.test_typed_plan_rejects_commands_and_uncontrolled_environment",
+        "test_ci_reusable.ReusableWorkflowShapeTests.test_bootstrap_accepts_only_exact_workflow_identity",
+        "test_ci_reusable.ReusableWorkflowShapeTests.test_safe_path_ignores_caller_shadow_package",
+        "test_ci_reusable.ReusableWorkflowShapeTests.test_workflow_uses_fixed_steps_and_step_scoped_job_context"
+      ],
+      "sha256": "1ba7f1237653f430863c36f3abdb547063265c3e28a595e15228b9081bd14754"
+    },
+    "tests/test_ci_verdict.py": {
+      "cases": [
+        "test_ci_verdict.VerdictTests.test_cli_fails_on_missing_selected_platform",
+        "test_ci_verdict.VerdictTests.test_docs_plan_requires_selection_and_documentation",
+        "test_ci_verdict.VerdictTests.test_explicit_omission_passes_and_unexplained_omission_fails",
+        "test_ci_verdict.VerdictTests.test_missing_selected_freebsd_fails",
+        "test_ci_verdict.VerdictTests.test_needs_shape_duplicate_and_revision_checks"
+      ],
+      "sha256": "ff5ee6518f581723891df30a8f3ac4ae6075afdbc94939b81a185015e912793d"
+    },
+    "tests/test_ci_workspace.py": {
+      "cases": [
+        "test_ci_workspace.WorkspaceTests.test_matching_names_status_counts_and_boundaries",
+        "test_ci_workspace.WorkspaceTests.test_real_workspace_and_empty_library"
+      ],
+      "sha256": "4a904555774e6d69cf464f39550627a381e154c6f62df1806cd71b2e38eb6e38"
+    },
+    "tests/test_clang_format_snapshot.py": {
+      "cases": [
+        "test_clang_format_snapshot.ClangSnapshotTests.test_git_bytes_coverage_and_refusals"
+      ],
+      "sha256": "e93bcc65137e2c664833fbb8b4e006b4bbc841bef41a98af36441faf2f0f76f3"
+    },
+    "tests/test_clang_package.py": {
+      "cases": [
+        "test_clang_package.ClangPackageTests.test_nested_consumer_uses_shared_process_package"
+      ],
+      "sha256": "7a0b4b9dd04f7fa19ffda86760da439f12dd1b92e3a909dd6564e802d6a2bb20"
+    },
+    "tests/test_clang_structure.py": {
+      "cases": [
+        "test_clang_structure.ClangStructureTests.test_native_namespace_fields_functions_and_tidy_threshold",
+        "test_clang_structure.ClangStructureTests.test_native_node_kinds_distinguish_named_and_namespace_using",
+        "test_clang_structure.ClangStructureTests.test_ranges_expand_in_postorder_without_absorbing_siblings",
+        "test_clang_structure.ClangStructureTests.test_unsupported_preprocessor_is_rejected_before_tool_execution",
+        "test_clang_structure.ClangStructureTests.test_untrusted_macro_location_is_refused"
+      ],
+      "sha256": "0f1b1bebb3b8e63b4fd65f04d851e0fa9d8df52f7f129aa13eb4b076ed509e7d"
+    },
+    "tests/test_clone_policy.py": {
+      "cases": [
+        "test_clone_policy.ClonePolicyTests.test_direct_invalid_record_and_duplicate_identity_are_refused",
+        "test_clone_policy.ClonePolicyTests.test_groups_only_equal_full_canonical_records",
+        "test_clone_policy.ClonePolicyTests.test_shared_scc_and_uncertainty_counts"
+      ],
+      "sha256": "617e54f0fe810f70bdc93d4be70c5da23b809247358dfc3a633245962f1a9444"
+    },
+    "tests/test_commit_policy.py": {
+      "cases": [
+        "test_commit_policy.CommitTests.test_actual_initial_amend_and_duplicate_push",
+        "test_commit_policy.CommitTests.test_constant_process_count",
+        "test_commit_policy.CommitTests.test_installed_hooks",
+        "test_commit_policy.CommitTests.test_interior_duplicate_and_unfolded_subject",
+        "test_commit_policy.CommitTests.test_merge_and_shallow",
+        "test_commit_policy.CommitTests.test_raw_boundary_and_replace",
+        "test_commit_policy.CommitTests.test_wide_oids"
+      ],
+      "sha256": "98eef62b5d1e2a407c79cd1d12cbaa4df900371d323c7d656d960915646048d3"
+    },
+    "tests/test_docker_lifecycle.py": {
+      "cases": [
+        "test_docker_lifecycle.DockerLifecycleTests.test_created_and_running_are_not_terminal",
+        "test_docker_lifecycle.DockerLifecycleTests.test_only_bound_scheduler_run_can_be_stopped",
+        "test_docker_lifecycle.DockerLifecycleTests.test_terminal_and_absent_require_same_engine_twice",
+        "test_docker_lifecycle.DockerLifecycleTests.test_wrong_label_missing_engine_and_lost_cid_fail_closed"
+      ],
+      "sha256": "8ca815d86fc3dd2f5759cba1b4fee7a1c3bc05cfa0aa041a3e36df0703a8811c"
+    },
+    "tests/test_docker_scheduler.py": {
+      "cases": [
+        "test_docker_scheduler.DockerSchedulerTests.test_changed_cid_cannot_replace_a_bound_container_on_timeout",
+        "test_docker_scheduler.DockerSchedulerTests.test_dead_owner_recovery_requires_verified_identity_and_terminal_engine",
+        "test_docker_scheduler.DockerSchedulerTests.test_missing_cid_after_client_timeout_holds_reservation",
+        "test_docker_scheduler.DockerSchedulerTests.test_mode_owns_label_and_cid_and_holds_running_container",
+        "test_docker_scheduler.DockerSchedulerTests.test_timeout_requests_stop_and_waits_for_engine"
+      ],
+      "sha256": "26797bbaab05f90f5c8a1a3023e1048a78465fc568047e89b71f657958a450db"
+    },
+    "tests/test_dynamic_fixtures.py": {
+      "cases": [
+        "test_dynamic_fixtures.DynamicFixtureTests.test_expected_cases_and_diagnostics",
+        "test_dynamic_fixtures.DynamicFixtureTests.test_unexpected_failure_is_not_accepted"
+      ],
+      "sha256": "d62496e8f4169afb0750ad67e6fde6f5c013e5bea474fbdde738a3814918e91c"
+    },
+    "tests/test_executor.py": {
+      "cases": [
+        "test_executor.CapacityTests.test_delegated_limits_and_parent_charge",
+        "test_executor.CapacityTests.test_distinct_target_mount_limits_ledger"
+      ],
+      "sha256": "d991f965102171434dbf65a918c58dc2d9e2c2b67c1b08c000c69b17a89a0e96"
+    },
+    "tests/test_git_snapshot.py": {
+      "cases": [
+        "test_git_snapshot.GitSnapshotTests.test_batched_counts_and_commit",
+        "test_git_snapshot.GitSnapshotTests.test_replacement_disabled",
+        "test_git_snapshot.GitSnapshotTests.test_sha256_if_supported"
+      ],
+      "sha256": "7572fbed7f2d185bb75c5b21fff6902e7d8c6029f8d57c3881e2959d73e07dfa"
+    },
+    "tests/test_graph_scc.py": {
+      "cases": [
+        "test_graph_scc.StrongComponentsTests.test_against_independent_reachability",
+        "test_graph_scc.StrongComponentsTests.test_causal_witness_contains_a_real_prefix_and_closed_cycle",
+        "test_graph_scc.StrongComponentsTests.test_causal_witness_exhaustive_three_vertex_graphs",
+        "test_graph_scc.StrongComponentsTests.test_closed_graph_and_hashable_vertices",
+        "test_graph_scc.StrongComponentsTests.test_cyclic_components_distinguish_self_edges_and_one_shot_inputs",
+        "test_graph_scc.StrongComponentsTests.test_declared_key_identity_and_nonreflexive_keys",
+        "test_graph_scc.StrongComponentsTests.test_deep_causal_prefix_never_uses_recursion",
+        "test_graph_scc.StrongComponentsTests.test_deep_cycle_witness_is_real_and_stack_safe",
+        "test_graph_scc.StrongComponentsTests.test_direct_and_mutual_cycles",
+        "test_graph_scc.StrongComponentsTests.test_exhaustive_four_vertex_partitions_and_cycle_witnesses",
+        "test_graph_scc.StrongComponentsTests.test_long_chain_never_uses_recursion"
+      ],
+      "sha256": "18397c476a5c3e3087935a0d1032e717420ac1f55ed3b2516b9a843d548b282c"
+    },
+    "tests/test_group_lifetime.py": {
+      "cases": [
+        "test_group_lifetime.AdoptionTests.test_detached_adoptee_blocks_cleanup_without_signalling_it",
+        "test_group_lifetime.AdoptionTests.test_exited_new_session_child_is_reaped_before_next_group",
+        "test_group_lifetime.AdoptionTests.test_lone_supervisor_reaps_before_returning",
+        "test_group_lifetime.GroupLifetimeTests.test_capture_is_complete_before_scratch_removal",
+        "test_group_lifetime.GroupLifetimeTests.test_failed_exec_restores_handlers",
+        "test_group_lifetime.GroupLifetimeTests.test_failed_registration_and_cancellation_reap_before_return"
+      ],
+      "sha256": "883f544d5c1cbfd7126d2a2cc141650421c1fbe8257da43fdb945333b651aed5"
+    },
+    "tests/test_guest_adapter.py": {
+      "cases": [
+        "test_guest_adapter.GuestAdapterTests.test_actual_checkout_and_dependency_dag",
+        "test_guest_adapter.GuestAdapterTests.test_real_bundle_identity_and_tampering",
+        "test_guest_adapter.GuestAdapterTests.test_stages_gitlink_and_rejects_wrong_pin"
+      ],
+      "sha256": "281fd91cc184832f48b215e6fcc1f0a3676925d67cfb19b171dda063c03103f0"
+    },
+    "tests/test_host_lease.py": {
+      "cases": [
+        "test_host_lease.HostLeaseTests.test_atomic_receipt_failure_preserves_old_bytes",
+        "test_host_lease.HostLeaseTests.test_bad_options_and_symlink_lock_are_refused",
+        "test_host_lease.HostLeaseTests.test_escalation_signals_only_while_leader_is_unreaped",
+        "test_host_lease.HostLeaseTests.test_generations_nested_refusal_and_existing_inode",
+        "test_host_lease.HostLeaseTests.test_gitlink_package_import",
+        "test_host_lease.HostLeaseTests.test_lock_replacement_during_child_reaps_before_return",
+        "test_host_lease.HostLeaseTests.test_missing_changed_lock_and_changed_receipt_fail_closed",
+        "test_host_lease.HostLeaseTests.test_nondefault_sigchld_refuses_before_launch",
+        "test_host_lease.HostLeaseTests.test_other_process_contends_then_acquires",
+        "test_host_lease.HostLeaseTests.test_post_reap_permission_denied_is_not_empty_group",
+        "test_host_lease.HostLeaseTests.test_private_runtime_identity_and_distinct_scratch",
+        "test_host_lease.HostLeaseTests.test_private_runtime_refuses_insecure_paths",
+        "test_host_lease.HostLeaseTests.test_same_group_descendant_holds_through_normal_timeout_and_signal",
+        "test_host_lease.HostLeaseTests.test_signal_reaps_child_before_releasing_lock",
+        "test_host_lease.HostLeaseTests.test_timeout_reaps_child_before_return",
+        "test_host_lease.HostLeaseTests.test_unavailable_group_probe_poison_retains_lock",
+        "test_host_lease.UnsupportedPlatformTests.test_unsupported_platform_fails_before_creating_paths"
+      ],
+      "sha256": "700cafc2a66e95b6f9ae6fefe421771a515323d0cafcc8cb6f6d17c3da2281b7"
+    },
+    "tests/test_host_platforms.py": {
+      "cases": [
+        "test_host_platforms.PlatformIdentityTests.test_architectures_and_unknown_abi",
+        "test_host_platforms.PlatformIdentityTests.test_host_versions_do_not_imply_abi_or_capabilities",
+        "test_host_platforms.PlatformIdentityTests.test_native_and_github_os_aliases",
+        "test_host_platforms.PlatformIdentityTests.test_real_host_reads_names_without_inventing_abi",
+        "test_host_platforms.PlatformIdentityTests.test_supported_retains_existing_exact_behavior",
+        "test_host_platforms.PlatformIdentityTests.test_target_identity_never_uses_host_as_fallback"
+      ],
+      "sha256": "78aa033801f0dc8e19b25bec942b0eef50a6f81ea9753cd4f8c0b9997e1011ef"
+    },
+    "tests/test_host_requeue.py": {
+      "cases": [
+        "test_host_requeue.RequeueTests.test_same_boot_exact_token_and_deadline"
+      ],
+      "sha256": "23f375a58bf0e385eea66a56d4e7626c881a97908ba9467037b6f24d28c3125d"
+    },
+    "tests/test_host_runtime.py": {
+      "cases": [
+        "test_host_runtime.HostPressure.test_darwin_pressure_gates_without_counting_cache_twice",
+        "test_host_runtime.HostRuntimeTests.test_resource_setup_does_not_create_job_scratch"
+      ],
+      "sha256": "6e05bad481f11560149c21aed278a67e3e4e0ee3aa5a97b742397f12e3d939d5"
+    },
+    "tests/test_host_scheduler.py": {
+      "cases": [
+        "test_host_scheduler.SchedulerTests.test_cli_keeps_child_output_off_receipt_stdout",
+        "test_host_scheduler.SchedulerTests.test_dead_owner_with_live_group_is_held_then_recovered",
+        "test_host_scheduler.SchedulerTests.test_different_capacity_policy_is_refused",
+        "test_host_scheduler.SchedulerTests.test_fair_requeue_restores_old_ticket_without_scratch",
+        "test_host_scheduler.SchedulerTests.test_fair_shard_duplicate_and_profile_refusal",
+        "test_host_scheduler.SchedulerTests.test_fifo_waiters_and_reservations",
+        "test_host_scheduler.SchedulerTests.test_first_transaction_rejects_replaced_lock_before_state",
+        "test_host_scheduler.SchedulerTests.test_forged_completion_receipt_does_not_release_reservation",
+        "test_host_scheduler.SchedulerTests.test_legacy_bridge_changed_inode_keeps_uncertain_ledger",
+        "test_host_scheduler.SchedulerTests.test_macos_idle_headroom_keeps_old_ticket",
+        "test_host_scheduler.SchedulerTests.test_macos_rejects_multiple_slots",
+        "test_host_scheduler.SchedulerTests.test_measured_free_is_not_double_charged",
+        "test_host_scheduler.SchedulerTests.test_native_linux_restricted_executor",
+        "test_host_scheduler.SchedulerTests.test_native_linux_target_mount",
+        "test_host_scheduler.SchedulerTests.test_native_linux_two_overlap_and_third_times_out",
+        "test_host_scheduler.SchedulerTests.test_one_slot_actual_contention_timeout",
+        "test_host_scheduler.SchedulerTests.test_profile_clients_share_a_queue_and_cannot_override_limits",
+        "test_host_scheduler.SchedulerTests.test_quiescent_legacy_bridge_hold_and_profile_binding",
+        "test_host_scheduler.SchedulerTests.test_replaced_admission_lock_and_changed_limits_fail_closed",
+        "test_host_scheduler.SchedulerTests.test_reused_pid_and_unknown_owner_are_fail_closed",
+        "test_host_scheduler.SchedulerTests.test_running_sigterm_waits_for_child_and_releases",
+        "test_host_scheduler.SchedulerTests.test_two_overlap_third_times_out_and_resource_conflict",
+        "test_host_scheduler.SchedulerTests.test_unknown_launch_window_stays_reserved_after_owner_death",
+        "test_host_scheduler.SchedulerTests.test_unsupported_platform_fails_before_scratch",
+        "test_host_scheduler.SchedulerTests.test_waiter_sigterm_rolls_back_and_publishes_receipt"
+      ],
+      "sha256": "a8c442b42ee0f44bd30aaaf86ddc5e3b73704ff5bb33fb0e8bf8db4b34bbcf22"
+    },
+    "tests/test_host_shard.py": {
+      "cases": [
+        "test_host_shard.ShardTests.test_stable_order_and_scope"
+      ],
+      "sha256": "be3fddabbeec2ab5f7b372646cabb847dcb920b577ed5ad5a36e3e4d3855ee08"
+    },
+    "tests/test_isabelle_checker.py": {
+      "cases": [
+        "test_isabelle_checker.CheckerTests.test_bounded_read_retry_and_persistent_instability",
+        "test_isabelle_checker.CheckerTests.test_checkout_root_is_required",
+        "test_isabelle_checker.CheckerTests.test_fifo_source_is_refused_without_blocking",
+        "test_isabelle_checker.CheckerTests.test_gitlink_is_refused",
+        "test_isabelle_checker.CheckerTests.test_inventory_change_during_run_fails",
+        "test_isabelle_checker.CheckerTests.test_inventory_pin_and_added_sources",
+        "test_isabelle_checker.CheckerTests.test_missing_baseline_and_changed_during_run_fail",
+        "test_isabelle_checker.CheckerTests.test_mode_and_replaced_inode_are_refused",
+        "test_isabelle_checker.CheckerTests.test_nul_inventory_names_and_constant_git_processes",
+        "test_isabelle_checker.CheckerTests.test_sha256_repository_if_supported",
+        "test_isabelle_checker.CheckerTests.test_symlinked_ancestor_is_refused",
+        "test_isabelle_checker.CheckerTests.test_tracked_symlink_is_refused",
+        "test_isabelle_checker.CheckerTests.test_verified_dependency_is_scoped_and_clean",
+        "test_isabelle_checker.CheckerTests.test_verified_dependency_rechecked_after_lexer",
+        "test_isabelle_checker.CheckerTests.test_verified_dependency_rejects_clean_nested_gitlink",
+        "test_isabelle_checker.CheckerTests.test_verified_dependency_rejects_unstaged_modules_and_hidden_entries",
+        "test_isabelle_checker.CheckerTests.test_verified_dependency_rejects_url_head_and_nested"
+      ],
+      "sha256": "6d37336e3c102ef897463e45445e4ed1dc67dd69edc4a2706d60da316f480a8e"
+    },
+    "tests/test_legacy_bridge.py": {
+      "cases": [
+        "test_legacy_bridge.LegacyBridgeTests.test_private_fixture_permissions_links_and_fifo"
+      ],
+      "sha256": "1ef3a17f48eadfbef0c641e78f934bbd13b069a61ec148600857a69125a43fa2"
+    },
+    "tests/test_manifest_lints.py": {
+      "cases": [
+        "test_manifest_lints.ManifestLevels.test_real_inheritance_and_mixed_packages"
+      ],
+      "sha256": "4179b726b55c829a8652ae2999f41691abec6405fa5a68863224dc76e6ee8ea0"
+    },
+    "tests/test_multi_check.py": {
+      "cases": [
+        "test_multi_check.MultiCheckTests.test_inventory_and_mutation_refuse",
+        "test_multi_check.MultiCheckTests.test_staged_authenticated_snapshots_include_ml",
+        "test_multi_check.MultiCheckTests.test_unsafe_session_selection_refuses_before_native_execution"
+      ],
+      "sha256": "8b9a7c59fd76d1f5e5f3314562748e7de5e08f22ac6a47f7e777207cb4d128e6"
+    },
+    "tests/test_native_presets.py": {
+      "cases": [
+        "test_native_presets.NativePresetsTests.test_canonical_clippy_preset_and_override_refusal",
+        "test_native_presets.NativePresetsTests.test_format_uses_explicit_preset_and_rejects_other_files"
+      ],
+      "sha256": "f1d9c7363290d08c179d0c03334588a9e50ea3c9176edb732b951b487b542f8a"
+    },
+    "tests/test_packages.py": {
+      "cases": [
+        "test_packages.ConsumerImports.test_checkout_with_spaces_and_no_top_level_donor_modules"
+      ],
+      "sha256": "001ed7a23fa0f59e0c34d62c9b4b064ba4b2917a2aaa06020f135f1f2d723d65"
+    },
+    "tests/test_process_coverage.py": {
+      "cases": [
+        "test_process_coverage.ProcessCoverageTests.test_critical_skipped_case_is_refused",
+        "test_process_coverage.ProcessCoverageTests.test_detached_reference_detects_removed_case_after_inventory_update",
+        "test_process_coverage.ProcessCoverageTests.test_source_cases_detect_removal_and_substitution",
+        "test_process_coverage.ProcessCoverageTests.test_start_outcomes_detect_skip_duplicate_and_substitution"
+      ],
+      "sha256": "f66fcb0b39de7dc660d1f44fd160011bf2d6777badc3b87dbe1ba097552ea97a"
+    },
+    "tests/test_process_group.py": {
+      "cases": [
+        "test_process_group.ProcessGroupTests.test_closed_descriptor_descendant_is_retired_in_all_exit_modes",
+        "test_process_group.ProcessGroupTests.test_direct_exit_code_and_input_validation",
+        "test_process_group.ProcessGroupTests.test_exited_leader_is_waitable_twice_before_reap"
+      ],
+      "sha256": "3bd213c7520e048bebf6597e47ca7faf526a075e715ec1bfec8a2b3da211d4ef"
+    },
+    "tests/test_process_observer.py": {
+      "cases": [
+        "test_process_observer.ObserverTests.test_failed_start_still_notifies_finish",
+        "test_process_observer.ObserverTests.test_registration_and_reaped_direct_child"
+      ],
+      "sha256": "1de37021e2aba8d9d3e077c185687ba73f1feabb238ddeed4880cf47588b7b75"
+    },
+    "tests/test_proof_import.py": {
+      "cases": [
+        "test_proof_import.ImportTests.test_actual_clang_nodes_bind_cpp_source",
+        "test_proof_import.ImportTests.test_actual_syn_fixture_and_strict_contract",
+        "test_proof_import.ImportTests.test_explicit_callable_scope_preserves_other_unknowns"
+      ],
+      "sha256": "6f0cdcc12b006310c974b2ad99725e3cb64585ec182dcf7af4743aea1e6eb30e"
+    },
+    "tests/test_pyright_runtime.py": {
+      "cases": [
+        "test_pyright_runtime.RuntimeTests.test_bounded_turns_and_explicit_environment",
+        "test_pyright_runtime.RuntimeTests.test_no_fallback_installer"
+      ],
+      "sha256": "1b578af2abf72c9606fd2296f77a275053418a0432dc08503f5e66b746f822ed"
+    },
+    "tests/test_python_call_graph.py": {
+      "cases": [
+        "test_python_call_graph.PythonCallGraphTests.test_class_annotation_comprehension_and_walrus_scopes",
+        "test_python_call_graph.PythonCallGraphTests.test_deep_alias_walk_and_cycle_refusal",
+        "test_python_call_graph.PythonCallGraphTests.test_direct_mutual_alias_import_methods_and_lambdas",
+        "test_python_call_graph.PythonCallGraphTests.test_generic_type_parameters_and_aliases_do_not_resolve_globals",
+        "test_python_call_graph.PythonCallGraphTests.test_gitlink_exclusion_is_explicit_and_reported",
+        "test_python_call_graph.PythonCallGraphTests.test_global_and_nonlocal_declarations_refuse_stale_bindings",
+        "test_python_call_graph.PythonCallGraphTests.test_imported_module_alias_and_class_do_not_fall_back_to_global",
+        "test_python_call_graph.PythonCallGraphTests.test_invalid_relative_import_does_not_resolve_local_module",
+        "test_python_call_graph.PythonCallGraphTests.test_nonimportable_script_paths_still_have_distinct_identities",
+        "test_python_call_graph.PythonCallGraphTests.test_pinned_git_inventory_is_batched",
+        "test_python_call_graph.PythonCallGraphTests.test_rebinding_decorators_and_method_mutations_are_unresolved",
+        "test_python_call_graph.PythonCallGraphTests.test_relative_imports_lexical_nesting_and_reused_tree",
+        "test_python_call_graph.PythonCallGraphTests.test_shadowing_dynamic_methods_and_scope_boundaries_are_explicit"
+      ],
+      "sha256": "5bad9f4739632b7f6cf9142d14d7f1cf055e3f7c2ede1bbcd860e50d8a0b3120"
+    },
+    "tests/test_python_clones.py": {
+      "cases": [
+        "test_python_clones.PythonCloneTests.test_calls_scopes_and_comprehensions",
+        "test_python_clones.PythonCloneTests.test_local_bindings_preserve_global_and_keyword_targets",
+        "test_python_clones.PythonCloneTests.test_policy_rejects_alias_cycle_and_ignores_only_trivial_pairs",
+        "test_python_clones.PythonCloneTests.test_same_parse_for_quality_cycles_and_implementation_candidates",
+        "test_python_clones.PythonCloneTests.test_source_identity_and_nonlocal_fallback"
+      ],
+      "sha256": "58a1930785eb9e7c862708bc09a385f7a595b2eef282acc01f98ff94c74683d9"
+    },
+    "tests/test_python_process.py": {
+      "cases": [
+        "test_python_process.PythonProcessTests.test_invalid_timeout_fails_before_launch",
+        "test_python_process.PythonProcessTests.test_modes_keep_isolation_explicit",
+        "test_python_process.PythonProcessTests.test_native_wrappers_preserve_output_status_and_explicit_environment",
+        "test_python_process.PythonProcessTests.test_offline_pip_install_ignores_hostile_compile_environment",
+        "test_python_process.PythonProcessTests.test_pip_environment_policy",
+        "test_python_process.PythonProcessTests.test_pip_install_is_explicit_and_rejects_compile_overrides",
+        "test_python_process.PythonProcessTests.test_source_and_isolated_do_not_write_bytecode"
+      ],
+      "sha256": "b111035c1bec3b7d3dd6acb02452f472dfed6975ce5c03b92161145394ac53c7"
+    },
+    "tests/test_python_quality.py": {
+      "cases": [
+        "test_python_quality.QualityTest.test_inventory_and_overrides",
+        "test_python_quality.QualityTest.test_pyright_uses_the_running_quality_environment",
+        "test_python_quality.QualityTest.test_real_quality_cli",
+        "test_python_quality.QualityTest.test_same_paths_for_each_tool_and_stop_on_failure",
+        "test_python_quality.QualityTest.test_structural_gate_shares_the_quality_parse"
+      ],
+      "sha256": "ec90263f4324ce0a5d254019e689213ea5a4cf763b6993a2e8246fe26f507b07"
+    },
+    "tests/test_python_source.py": {
+      "cases": [
+        "test_python_source.PythonSourceTests.test_decorators_multiline_crlf_and_missing_locations",
+        "test_python_source.PythonSourceTests.test_gitlink_package_import",
+        "test_python_source.PythonSourceTests.test_invalid_source_and_invalid_name_refused",
+        "test_python_source.PythonSourceTests.test_utf8_bom_and_cr_line_endings",
+        "test_python_source.PythonSourceTests.test_utf8_byte_spans_and_deterministic_tree"
+      ],
+      "sha256": "7aed60bc581dfcaebfd72c73b0c590722bda043929d8820be7872a79d1ed2744"
+    },
+    "tests/test_python_structure.py": {
+      "cases": [
+        "test_python_structure.StructuralTests.test_complexity_boundary",
+        "test_python_structure.StructuralTests.test_function_lines_and_class_fields_are_separate",
+        "test_python_structure.StructuralTests.test_nesting_short_circuit_and_isolated_lambda",
+        "test_python_structure.StructuralTests.test_wildcard_in_test_and_named_import_control"
+      ],
+      "sha256": "5fde39dabe0dd236cd592346314a4701179c08a916c8e4d8dfdc0ca2222632c7"
+    },
+    "tests/test_quality_entry.py": {
+      "cases": [
+        "test_quality_entry.CoverageTests.test_no_empty_plan_or_expired_exceptions",
+        "test_quality_entry.CoverageTests.test_stale_checkout_refused_even_when_paths_match",
+        "test_quality_entry.CoverageTests.test_zero_exit_with_partial_or_malformed_coverage_fails"
+      ],
+      "sha256": "561a1ad89983f19db1c9f96e58a804f9843802bfb22007ddd33f023977696206"
+    },
+    "tests/test_quality_rust_plan.py": {
+      "cases": [
+        "test_quality_rust_plan.RustPlanTests.test_empty_second_profile_cannot_inherit_first_pass",
+        "test_quality_rust_plan.RustPlanTests.test_missing_manifest_and_wrong_toolchain_fail_before_build"
+      ],
+      "sha256": "32bb90d9fbf083a02b1cdce23840539bc4fba99ef0a020e4af2b0f6c0d038c7f"
+    },
+    "tests/test_rust_effects.py": {
+      "cases": [
+        "test_rust_effects.RustEffectReportTests.test_cycle_policy_accepts_uniform_v4_and_v5",
+        "test_rust_effects.RustEffectReportTests.test_missing_target_is_rejected",
+        "test_rust_effects.RustEffectReportTests.test_observation_and_scope",
+        "test_rust_effects.RustEffectReportTests.test_rejects_duplicate_fields",
+        "test_rust_effects.RustEffectReportTests.test_rejects_forged_certainty_and_source",
+        "test_rust_effects.RustEffectReportTests.test_shortest_paths_cycles_and_unknowns"
+      ],
+      "sha256": "0a71b5d5b3157da97a7fcad8603338098e047d0158bb9fdc14d1e3c0bd00aed8"
+    },
+    "tests/test_rust_quality.py": {
+      "cases": [
+        "test_rust_quality.RustQualityTests.test_environment_and_json_fail_closed",
+        "test_rust_quality.RustQualityTests.test_modes_have_exact_forbids_denials_and_locked_scope",
+        "test_rust_quality.RustQualityTests.test_runner_invokes_one_canonical_sequence_and_controls",
+        "test_rust_quality.RustQualityTests.test_scoped_targets_and_native_selection",
+        "test_rust_quality.RustQualityTests.test_tarball_versions_require_native_package_identity",
+        "test_rust_quality.RustQualityTests.test_weakened_missing_duplicate_unknown_and_pin_fail_closed"
+      ],
+      "sha256": "9183a68e6698d1cb15d594f7c1dd696efb6b273b6af8a5095e36ca2096875cdc"
+    },
+    "tests/test_rust_syn_adapter.py": {
+      "cases": [
+        "test_rust_syn_adapter.RustSynAdapterTests.test_batch_matches_independent_single_file_and_refuses_bad_records",
+        "test_rust_syn_adapter.RustSynAdapterTests.test_effect_graph_real_callers_alias_shadow_cfg_and_drop",
+        "test_rust_syn_adapter.RustSynAdapterTests.test_effect_observations_bind_source_and_preserve_unknowns",
+        "test_rust_syn_adapter.RustSynAdapterTests.test_external_module_is_reported",
+        "test_rust_syn_adapter.RustSynAdapterTests.test_malformed_rust_is_refused",
+        "test_rust_syn_adapter.RustSynAdapterTests.test_real_local_cycles_and_uncertain_calls",
+        "test_rust_syn_adapter.RustSynAdapterTests.test_real_syn_records_feed_shared_candidate_policy"
+      ],
+      "sha256": "a2f218bbc88aff6048f4b56e30bf1a04ff1780eea8585e1634437c7f1c30b0aa"
+    },
+    "tests/test_rustdoc.py": {
+      "cases": [
+        "test_rustdoc.RustdocTests.test_empty_targets_refused",
+        "test_rustdoc.RustdocTests.test_environment_rejects_overrides_and_accepts_explicit_crt",
+        "test_rustdoc.RustdocTests.test_false_broken_control_and_missing_docs_are_refused",
+        "test_rustdoc.RustdocTests.test_real_driver_checks_controls_and_nonempty_fresh_docs"
+      ],
+      "sha256": "7776b40999dd9cbbd85bf8775ec68beb1c959cc2167f6e804efc875d7425633c"
+    },
+    "tests/test_scratch_retirement.py": {
+      "cases": [
+        "test_scratch_retirement.ScratchRetirementTests.test_all_attested_terminal_outcomes_preserve_exact_compact_receipts",
+        "test_scratch_retirement.ScratchRetirementTests.test_dead_completed_owner_with_live_group_remains_reserved",
+        "test_scratch_retirement.ScratchRetirementTests.test_dead_owner_recovery_holds_live_group_then_retires",
+        "test_scratch_retirement.ScratchRetirementTests.test_dead_scheduler_finishes_published_partial_retirement",
+        "test_scratch_retirement.ScratchRetirementTests.test_fair_shard_includes_retirement_policy",
+        "test_scratch_retirement.ScratchRetirementTests.test_linux_isolated_entrypoint_retires_verified_tree",
+        "test_scratch_retirement.ScratchRetirementTests.test_live_detached_child_never_authorizes_retirement",
+        "test_scratch_retirement.ScratchRetirementTests.test_no_descendant_attestation_never_retires",
+        "test_scratch_retirement.ScratchRetirementTests.test_published_partial_removal_recovers_without_unknown_material",
+        "test_scratch_retirement.ScratchRetirementTests.test_real_interruption_retains_or_publishes_attested_scratch",
+        "test_scratch_retirement.ScratchRetirementTests.test_real_scheduler_preserves_default_and_retires_opted_in_runs",
+        "test_scratch_retirement.ScratchRetirementTests.test_terminal_statuses_and_zero_logs_publish_before_removal",
+        "test_scratch_retirement.ScratchRetirementTests.test_unknown_bytecode_nonempty_logs_and_symlinks_hold",
+        "test_scratch_retirement.ScratchRetirementTests.test_unverified_receipts_and_mismatched_owners_hold"
+      ],
+      "sha256": "12c38e5e51877ba96e7851b55ab55bee3668e6a85214be6ca1e5c5610d420041"
+    },
+    "tests/test_shared_provenance.py": {
+      "cases": [
+        "test_shared_provenance.ProvenanceTests.test_deterministic_identity_and_adapter_order",
+        "test_shared_provenance.ProvenanceTests.test_refuses_invalid_adapters"
+      ],
+      "sha256": "df6fd3dae19376871ff51865d8a21e9ab55074aa9f85829c6e6a1070663e38f6"
+    },
+    "tests/test_structural_catalog.py": {
+      "cases": [
+        "test_structural_catalog.StructuralCatalogTests.test_git_targets_and_exclusions_are_explicit",
+        "test_structural_catalog.StructuralCatalogTests.test_inclusive_function_fields_and_cognitive_boundaries",
+        "test_structural_catalog.StructuralCatalogTests.test_limits_facts_and_anchored_authentication",
+        "test_structural_catalog.StructuralCatalogTests.test_opt_in_typed_depth_fanout_field_and_span_limits",
+        "test_structural_catalog.StructuralCatalogTests.test_physical_line_endings_and_boundaries",
+        "test_structural_catalog.StructuralCatalogTests.test_wildcard_in_tests_and_python_scope_gaps"
+      ],
+      "sha256": "94dca6f35a698971fcf94f8e500dbece49972035583ec997cf1d49875b88e59a"
+    },
+    "tests/test_windows_job.py": {
+      "cases": [
+        "test_windows_job.WindowsJobTests.test_closed_descriptor_descendant_is_retired",
+        "test_windows_job.WindowsJobTests.test_exit_status_and_validation",
+        "test_windows_job.WindowsJobTests.test_file_descriptor_redirection",
+        "test_windows_job.WindowsJobTests.test_killing_owner_retires_leader_and_descendant",
+        "test_windows_job.WindowsJobTests.test_non_file_standard_handle_refuses_before_child_launch",
+        "test_windows_job.WindowsJobTests.test_timeout_and_callback_exception_retire_child"
+      ],
+      "sha256": "e674911b6e78020b39d76f48ae2e2867d97e6e0862c2dd74e47686f00b2505ea"
+    },
+    "tests/test_workflow_preflight.py": {
+      "cases": [
+        "test_workflow_preflight.WorkflowPreflightTests.test_assume_unchanged_is_refused",
+        "test_workflow_preflight.WorkflowPreflightTests.test_command_reports_caller_and_tooling_separately",
+        "test_workflow_preflight.WorkflowPreflightTests.test_dirty_checkout_and_plan_mutation_are_refused",
+        "test_workflow_preflight.WorkflowPreflightTests.test_dirty_tooling_checkout_is_refused",
+        "test_workflow_preflight.WorkflowPreflightTests.test_duplicate_yaml_job_is_refused",
+        "test_workflow_preflight.WorkflowPreflightTests.test_exact_gitlink_and_plan",
+        "test_workflow_preflight.WorkflowPreflightTests.test_expression_revision_is_refused",
+        "test_workflow_preflight.WorkflowPreflightTests.test_git_configuration_override_is_refused",
+        "test_workflow_preflight.WorkflowPreflightTests.test_hidden_tooling_mutation_is_refused",
+        "test_workflow_preflight.WorkflowPreflightTests.test_hidden_worktree_plan_mutation_is_refused",
+        "test_workflow_preflight.WorkflowPreflightTests.test_reusable_entry_checks_executing_sha_and_exact_workflow",
+        "test_workflow_preflight.WorkflowPreflightTests.test_selection_cli_uses_caller_gitlink_without_job_context",
+        "test_workflow_preflight.WorkflowPreflightTests.test_valid_but_different_workflow_commit_is_refused",
+        "test_workflow_preflight.WorkflowPreflightTests.test_yaml_merge_key_is_refused"
+      ],
+      "sha256": "6f1bceeee0e91d2b0fd20e039ec01815ed25f084f0a64add1ef8c85709c917db"
+    }
+  },
+  "schema": "verified-process-test-inventory-v1"
+}

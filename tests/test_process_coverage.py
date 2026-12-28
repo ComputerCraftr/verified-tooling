@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Source inventory and actual unittest start/outcome controls."""
+
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from process import python_process as process
+from process import process_checks, test_inventory
+
+
+class ProcessCoverageTests(unittest.TestCase):
+    def test_source_cases_detect_removal_and_substitution(self) -> None:
+        before = b"import unittest\nclass C(unittest.TestCase):\n def test_old(self): pass\n def test_keep(self): pass\n"
+        after = before.replace(b"test_old", b"test_new")
+        original = test_inventory.inventory({"tests/test_a.py": before})
+        changed = test_inventory.inventory({"tests/test_a.py": after})
+        self.assertNotEqual(original, changed)
+        self.assertEqual(
+            original["files"]["tests/test_a.py"]["cases"],
+            ["test_a.C.test_keep", "test_a.C.test_old"],
+        )
+        self.assertNotIn(
+            "test_a.C.test_old", changed["files"]["tests/test_a.py"]["cases"]
+        )
+        with self.assertRaises(ValueError):
+            test_inventory.cases("tests/test_a.py", b"def load_tests(*args): pass")
+
+    def test_detached_reference_detects_removed_case_after_inventory_update(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            process.run(["git", "init", "-q", str(root)], check=True)
+            process.run(
+                ["git", "config", "user.email", "fixture@example.invalid"],
+                cwd=root,
+                check=True,
+            )
+            process.run(["git", "config", "user.name", "Fixture"], cwd=root, check=True)
+            (root / "process").mkdir()
+            (root / "tests").mkdir()
+            for name in ("process_checks.py", "test_inventory.py"):
+                (root / "process" / name).write_text("# fixture\n")
+            path = root / "tests" / "test_a.py"
+
+            def commit(source: bytes) -> str:
+                path.write_bytes(source)
+                payload = test_inventory.inventory({"tests/test_a.py": source})
+                (root / test_inventory.INVENTORY).write_text(json.dumps(payload))
+                process.run(["git", "add", "."], cwd=root, check=True)
+                process.run(
+                    ["git", "commit", "-q", "-m", "fixture"], cwd=root, check=True
+                )
+                return process.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=root, text=True
+                ).strip()
+
+            old = b"import unittest\nclass C(unittest.TestCase):\n def test_old(self): pass\n"
+            base = commit(old)
+            commit(old + b" def test_new(self): pass\n")
+            self.assertEqual(
+                len(test_inventory.authenticate(root, {"tests/test_a.py"}, base)), 2
+            )
+            commit(old.replace(b"test_old", b"test_new"))
+            with self.assertRaisesRegex(ValueError, "removed reference test cases"):
+                test_inventory.authenticate(root, {"tests/test_a.py"}, base)
+
+    def test_critical_skipped_case_is_refused(self) -> None:
+        from unittest.mock import Mock
+
+        case = "test_python_process.PythonProcessTests.test_pip_environment_policy"
+        skipped = Mock(spec=unittest.TestCase)
+        skipped.id.return_value = case
+        result = unittest.TestResult()
+        result.skipped.append((skipped, "skipped"))
+        with self.assertRaisesRegex(SystemExit, "pip environment isolation"):
+            process_checks.require_native([], {case}, result)
+
+    def test_start_outcomes_detect_skip_duplicate_and_substitution(self) -> None:
+        class Fixture(unittest.TestCase):
+            def test_ok(self) -> None:
+                pass
+
+            @unittest.skip("intentional")
+            def test_skip(self) -> None:
+                pass
+
+        good = Fixture("test_ok")
+        skipped = Fixture("test_skip")
+        suite = unittest.TestSuite([good, skipped])
+        result = unittest.TextTestRunner(
+            stream=io.StringIO(), resultclass=test_inventory.RecordingResult
+        ).run(suite)
+        if not isinstance(result, test_inventory.RecordingResult):
+            self.fail("wrong result type")
+        result.verify({good.id(), skipped.id()})
+        self.assertEqual([test.id() for test, _ in result.skipped], [skipped.id()])
+        for expected in ({good.id()}, {good.id(), "replaced.test"}):
+            with self.assertRaises(SystemExit):
+                result.verify(expected)
+        result.starts[good.id()] += 1
+        with self.assertRaises(SystemExit):
+            result.verify({good.id(), skipped.id()})

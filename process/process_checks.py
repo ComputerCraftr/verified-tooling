@@ -7,10 +7,13 @@ from pathlib import Path
 import sys
 import unittest
 
+from . import test_inventory
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--reference", help="reviewed Git revision for removal checks")
     tests = Path(__file__).resolve().parents[1] / "tests"
     modules = ["test_python_process", "test_process_observer", "test_host_platforms"]
     if os.name == "posix":
@@ -34,7 +37,43 @@ def main() -> None:
         modules.append("test_windows_job")
     else:
         raise RuntimeError("No native process supervisor")
-    full = parser.parse_args().full
+    args = parser.parse_args()
+    full = args.full
+    root = tests.parent.resolve(strict=True)
+    snapshot = test_inventory.git_inventory.snapshot_git(
+        root, "HEAD", suffixes=(".py",)
+    )
+    paths = {
+        item.entry.path
+        for item in snapshot.files
+        if (
+            (
+                item.entry.path.startswith("tests/test")
+                and "/" not in item.entry.path[6:]
+                and item.entry.path.endswith(".py")
+                and (full or Path(item.entry.path).stem in modules)
+            )
+            or (
+                full
+                and item.entry.path.startswith("build_policy/tests/test_")
+                and item.entry.path.endswith(".py")
+            )
+            or (
+                os.name == "posix"
+                and item.entry.path.startswith("clients/tests/test_")
+                and item.entry.path.endswith(".py")
+            )
+        )
+    }
+    prefixes = (
+        ("tests/test", "build_policy/tests/test_")
+        + (("clients/tests/test_",) if os.name == "posix" else ())
+        if full
+        else ()
+    )
+    expected = test_inventory.authenticate(
+        root, paths, args.reference, reference_prefixes=prefixes
+    )
     patterns = ["test*.py"] if full else [f"{name}.py" for name in modules]
     suite = unittest.TestSuite(
         unittest.TestLoader().discover(str(tests), pattern=pattern)
@@ -57,12 +96,19 @@ def main() -> None:
         )
         modules.append("test_clients")
     discovered = _test_ids(suite)
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if discovered != expected:
+        raise SystemExit("discovered tests do not match authenticated source inventory")
+    result = unittest.TextTestRunner(
+        verbosity=2, resultclass=test_inventory.RecordingResult
+    ).run(suite)
+    if not isinstance(result, test_inventory.RecordingResult):
+        raise SystemExit("unexpected unittest result type")
+    result.verify(expected)
     if not result.wasSuccessful() or result.testsRun != len(discovered):
         for failure, _ in (*result.failures, *result.errors):
             print(f"::error::Native conformance failed in {failure.id()}", flush=True)
         raise SystemExit("Native conformance failed")
-    _require_native(modules, discovered, result)
+    require_native(modules, discovered, result)
 
 
 def build_policy_suite(root: Path) -> unittest.TestSuite:
@@ -70,7 +116,7 @@ def build_policy_suite(root: Path) -> unittest.TestSuite:
     suite = unittest.TestLoader().discover(
         str(root / "build_policy" / "tests"), pattern="test_*.py"
     )
-    if suite.countTestCases() < 11:
+    if suite.countTestCases() == 0:
         raise SystemExit("Shared build policy controls missing")
     return suite
 
@@ -89,10 +135,21 @@ def _test_ids(suite: unittest.TestSuite) -> set[str]:
     return discovered
 
 
-def _require_native(
+def require_native(
     modules: list[str], discovered: set[str], result: unittest.TestResult
 ) -> None:
     executed = discovered.difference(test.id() for test, _ in result.skipped)
+    critical = {
+        "pip environment isolation": "test_python_process.PythonProcessTests.test_pip_environment_policy",
+        "offline pip no-bytecode control": "test_python_process.PythonProcessTests.test_offline_pip_install_ignores_hostile_compile_environment",
+    }
+    if os.name == "nt":
+        critical["Windows job descendant retirement"] = (
+            "test_windows_job.WindowsJobTests.test_killing_owner_retires_leader_and_descendant"
+        )
+    for obligation, case in critical.items():
+        if case not in executed:
+            raise SystemExit(f"Required behavior {obligation} did not execute: {case}")
     for name in modules:
         if not any(case.startswith(name + ".") for case in executed):
             raise SystemExit(f"::error::{name} did not execute on {sys.platform}")
