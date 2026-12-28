@@ -8,3 +8,5 @@ pathspec==1.1.1
 pyright==1.1.414
 ruff==0.17.8
 typing_extensions==4.16.0
+PyYAML==6.0.3
+types-PyYAML==6.0.12.20261226
