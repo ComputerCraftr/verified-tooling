@@ -25,14 +25,12 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: python -B -m git_support.commit_policy check "$BEFORE" "$GITHUB_SHA"
       - run: python -B -m pip install --no-compile -r requirements-quality.txt
-      - run: python -B -m quality --baseline quality/baseline.json
       - name: Install pinned Rust quality toolchain
         run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
-      - name: Check Rust syntax adapter
-        run: python -B -m build_policy.rust_quality --manifest-path source_ast/rust_syn/Cargo.toml --mode adapter --controls
-      - name: Test Rust syntax adapter
-        working-directory: source_ast/rust_syn
-        run: cargo +1.101.0 test --locked
+      - name: Verify tracked Python and Rust adapter sources
+        env:
+          RUSTUP_TOOLCHAIN: 1.101.0
+        run: python -B -m quality --baseline quality/baseline.json --rust-manifest source_ast/rust_syn/Cargo.toml --rust-mode adapter
       - name: Build adapter for cross-language controls
         working-directory: source_ast/rust_syn
         run: cargo +1.101.0 build --locked

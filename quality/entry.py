@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""vt-quality: committed Python policy and cross-language physical source limits."""
+"""vt-quality: committed Python and Rust policy and cross-language source limits."""
 
 from __future__ import annotations
 
@@ -156,6 +156,8 @@ def run(
     links: frozenset[str] = frozenset(),
     baseline: str | None = None,
     visit: Callable[[str, ast.Module], None] | None = None,
+    rust_manifest: str | None = None,
+    rust_mode: str = "production",
 ) -> list[str]:
     root = root.resolve(strict=True)
     pins = {name: version(name) for name in _PINS}
@@ -165,6 +167,8 @@ def run(
     targets = {path.relative_to(root).as_posix() for path in configs}
     if baseline:
         targets.add(baseline)
+    if rust_manifest:
+        targets.add(rust_manifest)
     snapshot = _adapter("git_inventory").snapshot_git(
         root,
         "HEAD",
@@ -179,6 +183,14 @@ def run(
     names, counts = parse_selection(snapshot.files, expected, visit)
     quality.check(root, names, verify_output=True)
     verify_generation(root, snapshot)
+    native = None
+    if rust_manifest is not None:
+        from . import rust
+
+        if rust_manifest not in {f.entry.path for f in snapshot.files}:
+            raise ValueError("Rust manifest outside tracked inventory")
+        native = rust.run(root, rust_manifest, rust_mode)
+        verify_generation(root, snapshot)
     ids = [(f.entry.path, f.entry.mode, f.sha256) for f in snapshot.files]
     print(
         json.dumps(
@@ -186,6 +198,7 @@ def run(
                 schema="vt-quality-v1",
                 revision=snapshot.revision,
                 tools=pins,
+                rust=native,
                 excluded_gitlinks={e.path: e.oid for e in snapshot.excluded_gitlinks},
                 selected=len(ids),
                 inventory_sha256=hashlib.sha256(json.dumps(ids).encode()).hexdigest(),
@@ -201,5 +214,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="vt-quality", description=__doc__)
     parser.add_argument("--baseline")
     parser.add_argument("--gitlink", action="append", default=[])
+    parser.add_argument("--rust-manifest")
+    parser.add_argument(
+        "--rust-mode", choices=("adapter", "production"), default="production"
+    )
     args = parser.parse_args()
-    run(Path.cwd(), links=frozenset(args.gitlink), baseline=args.baseline)
+    run(
+        Path.cwd(),
+        links=frozenset(args.gitlink),
+        baseline=args.baseline,
+        rust_manifest=args.rust_manifest,
+        rust_mode=args.rust_mode,
+    )
