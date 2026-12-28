@@ -45,7 +45,8 @@ def snapshot_git(
     root: Path,
     revision: str,
     *,
-    targets: frozenset[str],
+    targets: frozenset[str] = frozenset(),
+    suffixes: tuple[str, ...] = (),
     excluded_gitlinks: frozenset[str] = frozenset(),
     max_object_bytes: int = 16 * 1024 * 1024,
     max_total_bytes: int = 256 * 1024 * 1024,
@@ -54,10 +55,15 @@ def snapshot_git(
 
     Every excluded Gitlink must be named explicitly and is reported with its
     object ID. Other unselected entries are also reported. No worktree bytes or
-    submodule contents are used; targets are exact Git tree paths.
+    submodule contents are used; targets are exact Git tree paths, plus any files matching declared suffixes.
     """
     root = root.resolve(strict=True)
-    if not revision or revision.startswith("-") or not targets:
+    if (
+        not revision
+        or revision.startswith("-")
+        or not (targets or suffixes)
+        or any(not s.startswith(".") or "/" in s for s in suffixes)
+    ):
         raise ValueError("revision and exact targets are required")
     if any(
         name in os.environ
@@ -109,16 +115,16 @@ def snapshot_git(
             if kind != b"commit" or path not in excluded_gitlinks or path in targets:
                 raise ValueError("gitlink requires explicit exclusion")
             links.append(entry)
-        elif path in targets:
+        elif path in targets or path.endswith(suffixes):
             if mode not in (b"100644", b"100755") or kind != b"blob":
                 raise ValueError("target must be a regular Git blob")
             selected.append(entry)
         else:
             skipped.append(entry)
-    if {e.path for e in selected} != set(targets) or {e.path for e in links} != set(
+    if not set(targets) <= {e.path for e in selected} or {e.path for e in links} != set(
         excluded_gitlinks
     ):
-        raise ValueError("missing target or excluded gitlink")
+        raise ValueError("target or excluded gitlink not present")
     blobs: list[bytes] = _snapshot.read_objects(
         root,
         [e.oid for e in selected],

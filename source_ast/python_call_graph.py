@@ -6,23 +6,11 @@ from __future__ import annotations
 import ast
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-import importlib
-import os
 from pathlib import Path, PurePosixPath
 from typing import cast
 
+from .git_inventory import snapshot_git
 from .python_source import parse_source
-
-_process = importlib.import_module(
-    f"{__package__.rsplit('.', 1)[0]}.python_process"
-    if __package__ and "." in __package__
-    else "python_process"
-)
-_git_snapshot = importlib.import_module(
-    f"{__package__.rsplit('.', 1)[0]}.git_snapshot"
-    if __package__ and "." in __package__
-    else "git_snapshot"
-)
 
 
 @dataclass(frozen=True)
@@ -672,68 +660,13 @@ def analyze_git(
     Exclusions name exact paths, not verified submodule content; the graph makes
     no claims about excluded dependencies. Unlisted or absent links are refused.
     """
-    root = root.resolve(strict=True)
-    if not revision or revision.startswith("-"):
-        raise ValueError("invalid Git revision")
-    overrides = (
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    snapshot = snapshot_git(
+        root, revision, suffixes=(".py",), excluded_gitlinks=excluded_gitlinks
     )
-    if any(name in os.environ for name in overrides):
-        raise ValueError("Git repository or object overrides are unsupported")
-    env = os.environ | {"GIT_NO_REPLACE_OBJECTS": "1"}
-    checkout: str = _process.check_output(
-        ["git", "rev-parse", "--show-toplevel"], cwd=root, env=env, text=True
-    ).strip()
-    if Path(checkout).resolve() != root:
-        raise ValueError("repository must be the Git checkout root")
-    commit: str = _process.check_output(
-        ["git", "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
-        cwd=root,
-        env=env,
-        text=True,
-    ).strip()
-    raw: bytes = _process.check_output(
-        ["git", "ls-tree", "-r", "-z", commit], cwd=root, env=env
-    )
-    if raw and not raw.endswith(b"\0"):
-        raise ValueError("unterminated Git tree")
-    entries: list[tuple[str, str]] = []
-    excluded: list[tuple[str, str]] = []
-    for entry in raw.split(b"\0"):
-        if not entry:
-            continue
-        metadata, sep, name = entry.partition(b"\t")
-        fields = metadata.split(b" ")
-        if not sep or len(fields) != 3:
-            raise ValueError("invalid Git tree record")
-        mode, kind, oid = fields
-        path = os.fsdecode(name)
-        if mode == b"160000":
-            if path not in excluded_gitlinks or kind != b"commit":
-                raise ValueError("gitlink requires explicit excluded scope")
-            excluded.append((path, oid.decode("ascii")))
-            continue
-        if path.endswith(".py"):
-            if mode not in (b"100644", b"100755") or kind != b"blob":
-                raise ValueError("unsafe Python source mode")
-            entries.append((path, oid.decode("ascii")))
-    if {path for path, _ in excluded} != set(excluded_gitlinks):
-        raise ValueError("excluded gitlink not present in pinned tree")
-    blobs: list[bytes] = _git_snapshot.read_objects(
-        root,
-        [oid for _, oid in entries],
-        "blob",
-        max_object_bytes=16 * 1024 * 1024,
-        max_total_bytes=256 * 1024 * 1024,
-    )
-    files = {path: data for (path, _), data in zip(entries, blobs, strict=True)}
-    if len(files) != len(entries):
-        raise ValueError("duplicate Git source path")
     return replace(
-        analyze_sources(files), revision=commit, excluded_gitlinks=tuple(excluded)
+        analyze_sources({file.entry.path: file.data for file in snapshot.files}),
+        revision=snapshot.revision,
+        excluded_gitlinks=tuple(
+            (entry.path, entry.oid) for entry in snapshot.excluded_gitlinks
+        ),
     )
