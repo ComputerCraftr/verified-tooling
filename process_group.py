@@ -49,6 +49,8 @@ def run_group(
     cleanup_seconds: float = 3.0,
     check: Callable[[], None] | None = None,
     on_spawn: Callable[[int], None] | None = None,
+    stdout: int | None = None,
+    stderr: int | None = None,
 ) -> int:
     """Run with inherited standard streams and require group quiescence."""
     import math
@@ -63,6 +65,11 @@ def run_group(
         not isinstance(cast(object, part), str) or not part for part in command
     ):
         raise ValueError("command must contain nonempty strings")
+    for stream in (stdout, stderr):
+        if stream is not None:
+            if type(stream) is not int or stream < 0:
+                raise ValueError("expected an open output descriptor")
+            os.fstat(stream)
     for value in (timeout, cleanup_seconds):
         if value is not None and (
             isinstance(value, bool) or not math.isfinite(value) or value <= 0
@@ -154,6 +161,8 @@ def run_group(
             cwd=cwd,
             env=env,
             start_new_session=True,
+            stdout=stdout,
+            stderr=stderr,
             text=True,
             encoding="utf-8",
         )

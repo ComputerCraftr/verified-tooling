@@ -14,7 +14,7 @@ import python_process as process
 
 
 @unittest.skipUnless(
-    sys.platform == "darwin", "native group behavior is qualified on macOS"
+    sys.platform in ("darwin", "linux", "freebsd"), "POSIX group required"
 )
 class ProcessGroupTests(unittest.TestCase):
     def test_direct_exit_code_and_input_validation(self) -> None:
