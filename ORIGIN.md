@@ -24,3 +24,5 @@ The ML source is copied byte-for-byte. The Python driver is adapted for an expli
 
 The Git object reader and commit policy are new BSD-3-Clause implementations.
 Their tests create disposable local repositories. No third-party hook source is included.
+
+`isabelle_format/Dynamic.scala` is original BSD-3-Clause work authored for Life's external dynamic-keyword prototype. Its tested source SHA-256 is `b8f4cc74c1fc87fafe0aa0e7eb28387a8e26c9965bdcf0c1059ff8c2ca709ead`; the six native fixture cases were run with Isabelle2026. The adapter calls Isabelle's native `Sessions.parse_root`, `Sessions.parse_roots`, `Resources.build_dependencies`, `Dependencies.get_syntax`, and `Outer_Syntax.parse_spans` APIs. The Python fixture generator and its mocked driver controls are separate new BSD-3-Clause work; they do not themselves validate native Isabelle behavior.

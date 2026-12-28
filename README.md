@@ -35,6 +35,24 @@ The native driver invokes Isabelle's `ML_process -l Pure`. The Pure outer lexer 
 
 The source donor targeted Isabelle2026. This control uses Pure only and does not require AFP. Projects that separately build AFP sessions must use an AFP release compatible with their installed Isabelle release and validate their own session dependencies; this tool neither selects nor checks an AFP version. Native execution and other Isabelle versions require independent validation.
 
+### Dynamic Isabelle session prototype
+
+`isabelle_format/Dynamic.scala` separately compares one selected Isabelle session using Isabelle2026's resolved per-theory syntax and native ROOT/ROOTS structure. Supply two immutable session directories, each with `ROOT`, a session name and, optionally, an imported command name that must be recognized:
+
+```sh
+isabelle scala isabelle_format/Dynamic.scala OLD_DIR NEW_DIR SESSION [EXPECTED_COMMAND]
+```
+
+This is a prototype and is not called by the default lexical checker. It refuses missing, unresolved, duplicate, symlinked or unreferenced local theory files. It assumes the directories and their imported dependencies remain immutable throughout execution, and handles only one selected session per invocation; it does not authenticate the directories against Git, cover multiple session roots, or compare ML sources. The existing Pure/ML checker remains separate. ROOT and ROOTS structures are compared with Isabelle's native parsers with source positions omitted; textual comments are not a structural comparison. Source-level comments and cartouches in theories remain part of the token comparison. Isabelle errors or missing dependencies must be treated as refusal, not equivalence.
+
+The six generated positive and negative fixtures can be run with:
+
+```sh
+python3 -B isabelle_format/dynamic_fixtures.py --isabelle /path/to/isabelle
+```
+
+The caller must provide external serialization for native Isabelle processes. Fixtures use temporary directories and an isolated Isabelle user home. The fixture driver requires expected diagnostics for each negative, including a missing parent, to avoid treating unrelated compiler failures as success.
+
 ## Python AST adapter
 
 When this repository is checked out as the `verified_tooling` Gitlink, import `parse_source` from `verified_tooling.source_ast.python_source`. The same module also supports direct import as `source_ast.python_source` when the tooling root itself is on `sys.path`:
