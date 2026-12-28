@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from collections.abc import Callable
+from typing import cast
 
 from host_lease import scratch_retirement as retirement
 from host_lease.scheduler_storage import atomic
@@ -175,7 +177,7 @@ class ScratchRetirementTests(unittest.TestCase):
         from host_lease import scheduler
 
         (self.scratch / "receipt.json").unlink()
-        entry = {
+        entry: dict[str, object] = {
             **self.entry,
             "pid": 1234,
             "start": "fixture",
@@ -191,7 +193,11 @@ class ScratchRetirementTests(unittest.TestCase):
             patch.object(scheduler, "_owner_state", return_value="dead"),
             patch.object(scheduler, "_group_absent", return_value=False),
         ):
-            scheduler._recover(self.parent, state)
+            recover = cast(
+                Callable[[Path, dict[str, object]], list[dict[str, object]]],
+                getattr(scheduler, "_recover"),
+            )
+            recover(self.parent, state)
             self.assertEqual(state["entries"], [entry])
             self.assertTrue(self.scratch.exists())
         with (
@@ -199,7 +205,11 @@ class ScratchRetirementTests(unittest.TestCase):
             patch.object(scheduler, "_owner_state", return_value="dead"),
             patch.object(scheduler, "_group_absent", return_value=True),
         ):
-            scheduler._recover(self.parent, state)
+            recover = cast(
+                Callable[[Path, dict[str, object]], list[dict[str, object]]],
+                getattr(scheduler, "_recover"),
+            )
+            recover(self.parent, state)
             self.assertEqual(state["entries"], [])
             self.assertFalse(self.scratch.exists())
             compact = json.loads(
@@ -253,9 +263,10 @@ class ScratchRetirementTests(unittest.TestCase):
             },
             "command": ["true"],
         }
-        ordinary = profile.expand(job)
-        retired = profile.expand({**job, "retire_scratch": True})
-        assert isinstance(ordinary, dict) and isinstance(retired, dict)
+        ordinary = cast(dict[str, object], profile.expand(job))
+        retired = cast(
+            dict[str, object], profile.expand({**job, "retire_scratch": True})
+        )
         self.assertNotEqual(shard_id(ordinary["shard"]), shard_id(retired["shard"]))
         scheduler_request.validate(retired, resources)
         with self.assertRaises(ValueError):
@@ -452,7 +463,7 @@ class ScratchRetirementTests(unittest.TestCase):
         from unittest.mock import patch
         from host_lease import scheduler
 
-        entry = {
+        entry: dict[str, object] = {
             **self.entry,
             "pid": 1234,
             "start": "fixture",
@@ -476,7 +487,11 @@ class ScratchRetirementTests(unittest.TestCase):
             patch.object(scheduler, "_owner_state", return_value="dead"),
             patch.object(scheduler, "_group_absent", return_value=True),
         ):
-            scheduler._recover(self.parent, state)
+            recover = cast(
+                Callable[[Path, dict[str, object]], list[dict[str, object]]],
+                getattr(scheduler, "_recover"),
+            )
+            recover(self.parent, state)
         self.assertEqual(state["entries"], [])
         self.assertFalse(self.scratch.exists())
 
@@ -529,7 +544,7 @@ class ScratchRetirementTests(unittest.TestCase):
         from unittest.mock import patch
         from host_lease import scheduler
 
-        entry = {
+        entry: dict[str, object] = {
             **self.entry,
             "pid": 1234,
             "start": "fixture",
@@ -545,7 +560,11 @@ class ScratchRetirementTests(unittest.TestCase):
             patch.object(scheduler, "_owner_state", return_value="dead"),
             patch.object(scheduler, "_group_absent", return_value=False),
         ):
-            scheduler._recover(self.parent, state)
+            recover = cast(
+                Callable[[Path, dict[str, object]], list[dict[str, object]]],
+                getattr(scheduler, "_recover"),
+            )
+            recover(self.parent, state)
         self.assertEqual(state["entries"], [entry])
         self.assertTrue(self.scratch.exists())
         self.assertFalse((self.parent / ("retired-" + "1" * 32 + ".json")).exists())

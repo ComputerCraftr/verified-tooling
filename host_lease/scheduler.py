@@ -365,11 +365,11 @@ def _recover(directory: Path, state: dict[str, object]) -> list[dict[str, object
                 probed_pending = entry
                 continue
         scratch_value = cast(str, entry["scratch"])
+        scratch = Path(scratch_value) if scratch_value else None
         group_safe = (entry["group"] is not None and _group_absent(entry)) or (
             entry["group"] is None and phase in {"waiting", "reserved"}
         )
-        if scratch_value:
-            scratch = Path(scratch_value)
+        if scratch is not None:
             if (
                 scratch.parent == directory
                 and not group_safe
@@ -449,7 +449,7 @@ def _recover(directory: Path, state: dict[str, object]) -> list[dict[str, object
             durable["docker"] = entry["docker"]
             durable["docker_observation"] = docker_result
             _atomic(receipt, durable)
-        if scratch_value and group_safe:
+        if scratch is not None and group_safe:
             scratch_retirement.recover(scratch, entry, _atomic)
     result.extend(deferred)
     if probed_pending is not None:
@@ -828,7 +828,7 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
                 check_docker()
 
         def tree_retired() -> None:
-            if request["_retire_scratch"] and paths is not None:
+            if request["_retire_scratch"]:
                 scratch_retirement.attest(paths.run_dir, entry, _atomic)
 
         try:
@@ -890,7 +890,7 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             result["docker"] = entry["docker"]
             result["docker_observation"] = last_docker_observation
         update("completed", receipt=result)
-        if request["_retire_scratch"] and paths is not None:
+        if request["_retire_scratch"]:
             scratch_retirement.retire(paths.run_dir, entry, result, _atomic)
         update("completed", remove=True)
         return result
