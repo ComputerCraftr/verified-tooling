@@ -781,6 +781,14 @@
       ],
       "sha256": "e674911b6e78020b39d76f48ae2e2867d97e6e0862c2dd74e47686f00b2505ea"
     },
+    "tests/test_work_queue.py": {
+      "cases": [
+        "test_work_queue.Dispatch.test_fifo_after_timeout_and_exact_once_ready",
+        "test_work_queue.Dispatch.test_live_generation_cannot_be_displaced_by_recovery_hint",
+        "test_work_queue.Dispatch.test_stale_coverage_and_changed_caps_do_not_qualify"
+      ],
+      "sha256": "db9dd4936bab3e61df4f7edcbde927a74a0642156ef1b2ebb261bc7ea851d713"
+    },
     "tests/test_workflow_preflight.py": {
       "cases": [
         "test_workflow_preflight.WorkflowPreflightTests.test_assume_unchanged_is_refused",
