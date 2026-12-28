@@ -25,6 +25,9 @@ PLAN_SOURCE = json.dumps(
 ).encode()
 
 
+WORKFLOW = b"jobs:\n  linux:\n    name: Linux\n  freebsd:\n    name: FreeBSD\n"
+
+
 class AcceptanceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
@@ -38,6 +41,7 @@ class AcceptanceTests(unittest.TestCase):
         (self.root / "old.py").unlink()
         (self.root / "new.py").write_text("x = 2\n")
         (self.root / "plan.toml").write_bytes(PLAN_SOURCE)
+        (self.root / "workflow.yml").write_bytes(WORKFLOW)
         self.revision = self.commit("candidate")
         self.tree = self.git("rev-parse", "HEAD^{tree}")
         self.git("update-ref", "refs/remotes/origin/main", self.revision)
@@ -99,9 +103,20 @@ class AcceptanceTests(unittest.TestCase):
             self.revision,
             tuple(
                 acceptance.TargetReceipt(
-                    name, 42, self.revision, self.digest, evidence_hash, payload
+                    name,
+                    target,
+                    job_id,
+                    "success",
+                    42,
+                    self.revision,
+                    self.digest,
+                    evidence_hash,
+                    payload,
                 )
-                for name in ("linux", "freebsd")
+                for name, target, job_id in (
+                    ("linux", "Linux", 1),
+                    ("freebsd", "FreeBSD", 2),
+                )
             ),
         )
         self.removals = acceptance.Removals(self.baseline, (), ("old.py",))
@@ -119,6 +134,8 @@ class AcceptanceTests(unittest.TestCase):
             "main_revision": self.revision,
             "plan_path": "plan.toml",
             "plan_source": self.source,
+            "workflow_path": "workflow.yml",
+            "workflow_source": WORKFLOW,
             "selected_plan": self.selected,
             "ci_results": self.jobs,
             "ci_run": self.ci,
@@ -151,6 +168,31 @@ class AcceptanceTests(unittest.TestCase):
             {"ci_run": replace(self.ci, run_id=0)},
             {"ci_run": replace(self.ci, head_sha="b" * 40)},
             {"ci_run": replace(self.ci, targets=self.ci.targets * 2)},
+            {
+                "ci_run": replace(
+                    self.ci,
+                    targets=(self.ci.targets[0], replace(self.ci.targets[1], job_id=1)),
+                )
+            },
+            {
+                "ci_run": replace(
+                    self.ci,
+                    targets=(
+                        replace(self.ci.targets[0], target="Other"),
+                        self.ci.targets[1],
+                    ),
+                )
+            },
+            {"workflow_source": b"jobs: {}"},
+            {
+                "ci_run": replace(
+                    self.ci,
+                    targets=(
+                        replace(self.ci.targets[0], status="failure"),
+                        self.ci.targets[1],
+                    ),
+                )
+            },
             {"ci_results": {"selection": "success", "linux": "success"}},
             {"plan_source": b"changed"},
         ):
@@ -173,6 +215,8 @@ class AcceptanceTests(unittest.TestCase):
                     main_revision=self.revision,
                     plan_path="plan.toml",
                     plan_source=self.source,
+                    workflow_path="workflow.yml",
+                    workflow_source=WORKFLOW,
                     selected_plan=self.selected,
                     ci_results=self.jobs,
                     ci_run=self.ci,
@@ -195,6 +239,29 @@ class AcceptanceTests(unittest.TestCase):
         reduced["jobs"] = reduced["jobs"][:2]
         with self.assertRaisesRegex(ValueError, "authenticated plan"):
             self.check(selected_plan=json.dumps(reduced))
+
+    def test_matrix_needs_distinct_real_receipts(self) -> None:
+        required: dict[str, tuple[str, ...]] = {"linux": ("Linux (x86)", "Linux (arm)")}
+        first = replace(self.ci.targets[0], target="Linux (x86)")
+        second = replace(first, target="Linux (arm)", job_id=3)
+        acceptance.validate_targets(
+            replace(self.ci, targets=(first, second)),
+            self.identity,
+            self.digest,
+            required,
+        )
+        for targets in (
+            (first,),
+            (first, replace(second, job_id=first.job_id)),
+            (first, replace(second, target="Linux (x86)")),
+        ):
+            with self.subTest(targets=targets), self.assertRaises(ValueError):
+                acceptance.validate_targets(
+                    replace(self.ci, targets=targets),
+                    self.identity,
+                    self.digest,
+                    required,
+                )
 
     def test_unmerged_candidate_is_not_ancestry(self) -> None:
         self.git("update-ref", "refs/remotes/origin/main", self.baseline)

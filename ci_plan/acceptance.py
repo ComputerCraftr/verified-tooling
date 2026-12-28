@@ -16,6 +16,8 @@ from pathlib import Path, PurePosixPath
 import re
 from typing import Any, Literal, cast
 
+from .matrix_targets import workflow_targets
+from .reusable_targets import authenticated_reusable
 from .plan import Identity
 from .verdict import evaluate, parse_job_specs, parse_plan, selected_plan as derive_plan
 
@@ -46,6 +48,9 @@ class Receipt:
 @dataclass(frozen=True)
 class TargetReceipt:
     job: str
+    target: str
+    job_id: int
+    status: Literal["success", "failure", "cancelled", "skipped"]
     run_id: int
     head_sha: str
     plan_sha256: str
@@ -142,15 +147,29 @@ def _ancestor(root: Path, older: str, newer: str) -> None:
     )
 
 
-def _source(root: Path, identity: Identity, plan_path: str, plan_source: bytes) -> Any:
+def _source(
+    root: Path,
+    identity: Identity,
+    plan_path: str,
+    plan_source: bytes,
+    workflow_path: str,
+    workflow_source: bytes,
+) -> Any:
     if not plan_source or len(plan_source) > 1048576:
         raise ValueError("invalid plan source")
     selected_path = _path(plan_path)
+    workflow_path = _path(workflow_path)
+    if (
+        selected_path == workflow_path
+        or not workflow_source
+        or len(workflow_source) > 1048576
+    ):
+        raise ValueError("invalid workflow source")
     current = _snapshot(
         root,
         identity.revision,
         tuple(name for name, _ in identity.links),
-        targets=(selected_path,),
+        targets=(selected_path, workflow_path),
     )
     if current.revision != identity.revision or tuple(
         sorted((e.path, e.oid) for e in current.excluded_gitlinks)
@@ -160,11 +179,19 @@ def _source(root: Path, identity: Identity, plan_path: str, plan_source: bytes) 
         f.entry.path == selected_path and f.data == plan_source for f in current.files
     ):
         raise ValueError("plan source does not match authenticated Git tree")
+    if not any(
+        f.entry.path == workflow_path and f.data == workflow_source
+        for f in current.files
+    ):
+        raise ValueError("workflow source does not match authenticated Git tree")
     return current
 
 
-def _targets(
-    ci_run: CIRun, identity: Identity, digest: str, required_jobs: set[str]
+def validate_targets(
+    ci_run: CIRun,
+    identity: Identity,
+    digest: str,
+    required_targets: dict[str, tuple[str, ...]],
 ) -> None:
     if (
         type(ci_run.run_id) is not int
@@ -172,13 +199,23 @@ def _targets(
         or ci_run.head_sha != identity.revision
     ):
         raise ValueError("invalid workflow run identity")
-    jobs = {receipt.job: receipt for receipt in ci_run.targets}
-    if len(jobs) != len(ci_run.targets) or set(jobs) != required_jobs:
+    jobs = {(receipt.job, receipt.target) for receipt in ci_run.targets}
+    expected = {
+        (job, target) for job, targets in required_targets.items() for target in targets
+    }
+    ids = [receipt.job_id for receipt in ci_run.targets]
+    if (
+        len(jobs) != len(ci_run.targets)
+        or jobs != expected
+        or any(type(job_id) is not int or job_id <= 0 for job_id in ids)
+        or len(set(ids)) != len(ids)
+    ):
         raise ValueError("missing, duplicate or unexpected CI target receipt")
     for target_receipt in ci_run.targets:
         _oid(target_receipt.evidence_sha256, sha256=True)
         if (
-            type(target_receipt.run_id) is not int
+            target_receipt.status != "success"
+            or type(target_receipt.run_id) is not int
             or target_receipt.run_id != ci_run.run_id
             or target_receipt.head_sha != ci_run.head_sha
             or target_receipt.plan_sha256 != digest
@@ -191,8 +228,10 @@ def _targets(
 
 
 def _coverage(
+    root: Path,
     identity: Identity,
     plan_source: bytes,
+    workflow_source: bytes,
     selected_plan: str,
     ci_results: dict[str, str],
     ci_run: CIRun,
@@ -223,7 +262,18 @@ def _coverage(
         for job in plan.jobs
         if job.selected and job.kind in ("native", "platform")
     }
-    _targets(ci_run, identity, digest, required_jobs)
+    validate_targets(
+        ci_run,
+        identity,
+        digest,
+        workflow_targets(
+            workflow_source,
+            required_jobs,
+            reusable=authenticated_reusable(
+                root, identity, workflow_source, required_jobs
+            ),
+        ),
+    )
     verdict = evaluate(plan, ci_results)
     if not verdict.passed:
         raise ValueError(f"CI obligations failed: {verdict.failures}")
@@ -324,6 +374,8 @@ def validate(
     main_revision: str,
     plan_path: str,
     plan_source: bytes,
+    workflow_path: str,
+    workflow_source: bytes,
     selected_plan: str,
     ci_results: dict[str, str],
     ci_run: CIRun,
@@ -346,8 +398,12 @@ def validate(
     ):
         raise ValueError("Git repository overrides are unsupported")
     _oid(main_revision)
-    current = _source(root, identity, plan_path, plan_source)
-    digest = _coverage(identity, plan_source, selected_plan, ci_results, ci_run)
+    current = _source(
+        root, identity, plan_path, plan_source, workflow_path, workflow_source
+    )
+    digest = _coverage(
+        root, identity, plan_source, workflow_source, selected_plan, ci_results, ci_run
+    )
     names = _predicate_receipts(identity, digest, predicates, receipts)
     removed = _landed(root, identity, main_revision, current, removals)
     return Accepted(identity.revision, identity.tree, main_revision, names, removed)

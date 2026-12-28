@@ -65,7 +65,7 @@ def _checkout_bytes(root: Path, path: str, data: bytes) -> None:
         raise ValueError("checkout file differs from tracked object")
 
 
-def _workflow_uses(data: bytes, job: str) -> str:
+def workflow_document(data: bytes) -> dict[str, object]:
     # Compose the safe loader's nodes and reject aliases and duplicate keys before
     # loading. No custom tags or arbitrary Python objects are constructed.
     compose = cast(Callable[..., object], yaml.compose)
@@ -106,7 +106,11 @@ def _workflow_uses(data: bytes, job: str) -> str:
     fields = cast(dict[str, object], document)
     if not isinstance(fields.get("jobs"), dict):
         raise ValueError("workflow lacks jobs")
-    jobs = cast(dict[str, object], fields["jobs"])
+    return fields
+
+
+def _workflow_uses(data: bytes, job: str) -> str:
+    jobs = cast(dict[str, object], workflow_document(data)["jobs"])
     selected = jobs.get(job)
     if not isinstance(selected, dict):
         raise ValueError("job is not a literal reusable workflow")

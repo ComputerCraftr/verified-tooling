@@ -39,13 +39,14 @@
     "tests/test_acceptance.py": {
       "cases": [
         "test_acceptance.AcceptanceTests.test_ci_run_and_plan_must_match_all_target_receipts",
+        "test_acceptance.AcceptanceTests.test_matrix_needs_distinct_real_receipts",
         "test_acceptance.AcceptanceTests.test_missing_duplicate_and_unrelated_receipts_fail",
         "test_acceptance.AcceptanceTests.test_origin_main_and_deleted_paths_are_real_git_facts",
         "test_acceptance.AcceptanceTests.test_source_tree_pin_and_target_identity_are_checked",
         "test_acceptance.AcceptanceTests.test_unmerged_candidate_is_not_ancestry",
         "test_acceptance.AcceptanceTests.test_valid_receipts_source_ancestry_and_removal"
       ],
-      "sha256": "676fc0a8b855a402e20949c762a317ddccf17d0833063e7f824c4a30a705126f"
+      "sha256": "28652a88a0c5633c7741a65c7554c7a06207983ef7849f822d585d2925a080e9"
     },
     "tests/test_acceptance_claim.py": {
       "cases": [
@@ -451,6 +452,14 @@
       ],
       "sha256": "4179b726b55c829a8652ae2999f41691abec6405fa5a68863224dc76e6ee8ea0"
     },
+    "tests/test_matrix_targets.py": {
+      "cases": [
+        "test_matrix_targets.MatrixTargetsTests.test_all_expanded_names_are_required",
+        "test_matrix_targets.MatrixTargetsTests.test_ambiguous_or_dynamic_workflows_fail",
+        "test_matrix_targets.MatrixTargetsTests.test_nested_reusable_workflow_is_refused"
+      ],
+      "sha256": "d53e3c6671d018bffdce2f6f80ef02d637610865337483a52094aab06d096ddd"
+    },
     "tests/test_multi_check.py": {
       "cases": [
         "test_multi_check.MultiCheckTests.test_inventory_and_mutation_refuse",
@@ -611,6 +620,13 @@
         "test_quality_rust_plan.RustPlanTests.test_missing_manifest_and_wrong_toolchain_fail_before_build"
       ],
       "sha256": "32bb90d9fbf083a02b1cdce23840539bc4fba99ef0a020e4af2b0f6c0d038c7f"
+    },
+    "tests/test_reusable_targets.py": {
+      "cases": [
+        "test_reusable_targets.ReusableTargetTests.test_pinned_source_exact_expansion_and_receipts",
+        "test_reusable_targets.ReusableTargetTests.test_wrong_pin_dirty_donor_and_unbound_suffix_refused"
+      ],
+      "sha256": "b97ceed587b306d5ffa9e2310a8fa826dd3312b322e8c63dd7c4c8487e1bcda5"
     },
     "tests/test_rust_effects.py": {
       "cases": [
