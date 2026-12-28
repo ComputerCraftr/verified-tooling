@@ -24,6 +24,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--clang", required=True)
     parser.add_argument("--lld", required=True)
+    parser.add_argument("--arch", choices=("x86_64", "aarch64"), default="x86_64")
     args = parser.parse_args()
     package = __package__ or ""
     prefix = package.split(".build_policy", 1)[0] if ".build_policy" in package else ""
@@ -43,7 +44,7 @@ def main() -> None:
         common = [
             args.clang,
             "-target",
-            "x86_64-unknown-linux-musl",
+            f"{args.arch}-unknown-linux-musl",
             f"-fuse-ld={args.lld}",
             "-nostdlib",
         ]
@@ -85,10 +86,13 @@ def main() -> None:
                 ],
                 check=True,
             )
-        validate_static_musl_executable(root / "static", "x86_64")
+        from typing import Literal
+
+        target = cast(Literal["x86_64", "aarch64"], args.arch)
+        validate_static_musl_executable(root / "static", target)
         for name, expected in (("interp", "PT_INTERP"), ("needed", "DT_NEEDED")):
             try:
-                validate_static_musl_executable(root / name, "x86_64")
+                validate_static_musl_executable(root / name, target)
             except ArtifactError as error:
                 if expected not in str(error):
                     raise

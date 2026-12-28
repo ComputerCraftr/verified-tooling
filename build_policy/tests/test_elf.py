@@ -7,7 +7,11 @@ import struct
 import tempfile
 import unittest
 
-from build_policy.elf import ArtifactError, validate_static_musl_executable
+from build_policy.elf import (
+    ArtifactError,
+    validate_elf_extension,
+    validate_static_musl_executable,
+)
 
 
 def elf(machine: int = 62, interp: bool = False, needed: bool = False) -> bytes:
@@ -60,3 +64,15 @@ class ElfTests(unittest.TestCase):
                 path.write_bytes(bad)
                 with self.assertRaises(ArtifactError):
                     validate_static_musl_executable(path, "x86_64")
+
+    def test_shared_object_and_text_relocation_controls(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "module.so"
+            shared = bytearray(elf())
+            struct.pack_into("<H", shared, 16, 3)
+            path.write_bytes(shared)
+            validate_elf_extension(path, "x86_64")
+            struct.pack_into("<qQ", shared, 192, 22, 1)
+            path.write_bytes(shared)
+            with self.assertRaises(ArtifactError):
+                validate_elf_extension(path, "x86_64")
