@@ -44,7 +44,7 @@ def main() -> None:
     full = args.full
     root = tests.parent.resolve(strict=True)
     snapshot = test_inventory.git_inventory.snapshot_git(
-        root, "HEAD", suffixes=(".py",)
+        root, "HEAD", suffixes=(".py",), targets=frozenset({test_inventory.INVENTORY})
     )
     paths = {
         item.entry.path
@@ -80,7 +80,7 @@ def main() -> None:
         ci_coverage.resolve(root, dict(os.environ))[1] if args.ci else args.reference
     )
     expected = test_inventory.authenticate(
-        root, paths, reference, reference_prefixes=prefixes
+        root, paths, reference, reference_prefixes=prefixes, snapshot=snapshot
     )
     patterns = ["test*.py"] if full else [f"{name}.py" for name in modules]
     suite = unittest.TestSuite(

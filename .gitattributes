@@ -1,0 +1,3 @@
+# Authenticated Python test sources and their inventory must match Git bytes.
+*.py text eol=lf
+process/test_inventory.json text eol=lf

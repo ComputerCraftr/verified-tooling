@@ -81,6 +81,7 @@ def authenticate(
     reference: str | None = None,
     *,
     reference_prefixes: tuple[str, ...] = (),
+    snapshot: Any | None = None,
 ) -> set[str]:
     """Authenticate selected files and committed inventory against the Git tree."""
     sources = frozenset(
@@ -92,8 +93,17 @@ def authenticate(
             "process/ci_coverage.py",
         }
     )
-    snapshot = git_inventory.snapshot_git(root, "HEAD", targets=sources)
-    data = {item.entry.path: item.data for item in snapshot.files}
+    if snapshot is None:
+        snapshot = git_inventory.snapshot_git(root, "HEAD", targets=sources)
+    if snapshot is None:
+        raise ValueError("missing Git snapshot")
+    data = {
+        item.entry.path: item.data
+        for item in snapshot.files
+        if item.entry.path in sources
+    }
+    if set(data) != set(sources):
+        raise ValueError("snapshot is missing authenticated test sources")
     for name, raw in data.items():
         path = root / name
         if (
