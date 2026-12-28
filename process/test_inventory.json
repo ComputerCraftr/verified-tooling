@@ -105,9 +105,10 @@
     "tests/test_ci_workspace.py": {
       "cases": [
         "test_ci_workspace.WorkspaceTests.test_matching_names_status_counts_and_boundaries",
-        "test_ci_workspace.WorkspaceTests.test_real_workspace_and_empty_library"
+        "test_ci_workspace.WorkspaceTests.test_real_workspace_and_empty_library",
+        "test_ci_workspace.WorkspaceTests.test_rustdoc_merged_footer_is_terminal_and_doc_only"
       ],
-      "sha256": "4a904555774e6d69cf464f39550627a381e154c6f62df1806cd71b2e38eb6e38"
+      "sha256": "a25611ee20f2a237f484943fb3f13b4a5dd09df2dc09ce983debec55273c54fb"
     },
     "tests/test_clang_format_snapshot.py": {
       "cases": [
