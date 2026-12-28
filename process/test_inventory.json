@@ -365,6 +365,14 @@
       ],
       "sha256": "001ed7a23fa0f59e0c34d62c9b4b064ba4b2917a2aaa06020f135f1f2d723d65"
     },
+    "tests/test_pip_bootstrap.py": {
+      "cases": [
+        "test_pip_bootstrap.PipBootstrapTests.test_existing_destination_is_never_modified",
+        "test_pip_bootstrap.PipBootstrapTests.test_invalid_wheel_is_rejected_before_creating_venv",
+        "test_pip_bootstrap.PipBootstrapTests.test_real_offline_venv_has_pinned_pip_without_bytecode"
+      ],
+      "sha256": "01e14b40e4e9137b3e38c21bf4f492f9781ac394fd315594ae9dd7d28d82391e"
+    },
     "tests/test_process_coverage.py": {
       "cases": [
         "test_process_coverage.ProcessCoverageTests.test_critical_skipped_case_is_refused",
