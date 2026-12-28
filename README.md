@@ -135,3 +135,26 @@ and forward the complete original pre-push input to each handler.
 The commit-msg hook checks syntax only, including initial commits and amendments.
 The local push hook checks actual parent edges on updates to refs/heads/main. Keep the range check
 mandatory in CI because local hooks can be skipped.
+
+## Strict Python checks
+
+Install the exact versions in `requirements-quality.txt` with
+`python3 -B -m pip install --no-compile -r requirements-quality.txt`.
+Run `python3 -B python_quality.py` at this repository root or
+`python3 -B verified_tooling/python_quality.py .` in a consumer.
+Consumers install their own pinned tool versions. The runner reports
+the versions used. Python 3.11 or later is required.
+
+The runner reads the index once, rejects linked or unmerged Python files,
+parses working bytes and passes the same explicit paths to Ruff format,
+Ruff check, strict mypy and strict Pyright. Projects can call
+`python_quality.run(root, visit)` to apply local policy to each parsed
+module and reuse the file list for test discovery. Keep the checkout stable
+for the whole run. The inventory includes local edits and cannot authenticate
+a release commit by itself.
+
+Use `mypy.ini`, `pyrightconfig.json` and `ruff.toml` or their corresponding
+`pyproject.toml` sections. Strict typing and the E4/E7/E9/F rule groups
+are mandatory. Explicit project paths, platform settings and additional
+Ruff groups are supported. The runner rejects unreviewed settings that
+could suppress diagnostics. Use a separate gate for each pinned gitlink.

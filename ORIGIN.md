@@ -28,3 +28,9 @@ Their tests create disposable local repositories. No third-party hook source is 
 `isabelle_format/Dynamic.scala` is original BSD-3-Clause work authored for Life's external dynamic-keyword prototype. Its tested source SHA-256 is `b8f4cc74c1fc87fafe0aa0e7eb28387a8e26c9965bdcf0c1059ff8c2ca709ead`; the six native fixture cases were run with Isabelle2026. The adapter calls Isabelle's native `Sessions.parse_root`, `Sessions.parse_roots`, `Resources.build_dependencies`, `Dependencies.get_syntax`, and `Outer_Syntax.parse_spans` APIs. The Python fixture generator and its mocked driver controls are separate new BSD-3-Clause work; they do not themselves validate native Isabelle behavior.
 
 `isabelle_format/Multi.scala` and `isabelle_format/multi_check.py` are original BSD-3-Clause work extending the single-session prototype. They use Isabelle2026 native session dependencies, per-node syntax, and ROOT/ROOTS parsers. The Git snapshot driver uses the existing bounded object reader and lexical controls; no GPL source was imported. Native generated parent/child session controls cover imported keyword recognition, whitespace, command and quote changes, ROOT timeout, parent keyword kind, unowned theory, path escapes, and the Git snapshot wrapper.
+
+The strict Python inventory and tool plan adapt the BSD-3-Clause
+ASimpleLife `.github/scripts/python_checks.py` at
+`154008e2aaf62e09130b2ccb11506ee9df478180`. The tool versions and baseline
+configuration derive from that same revision. The process-group supervisor
+was extracted from this repository's host lease.
