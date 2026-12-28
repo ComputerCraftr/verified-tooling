@@ -125,46 +125,9 @@ def catalog(
     )
     if checked != provenance:
         raise ValueError("invalid or noncanonical provenance")
-    if not capabilities <= _KINDS:
-        raise ValueError("unknown fact capability")
-    numbers = (
-        limits.file_lines,
-        limits.function_lines,
-        limits.fields,
-        limits.cognitive,
-        limits.depth,
-        limits.fanout,
-        limits.span_bytes,
-        limits.typed_field_nodes,
-    )
-    if type(limits.inclusive) is not bool or any(
-        v is not None and (type(v) is not int or v < 0) for v in numbers
-    ):
-        raise ValueError("invalid limits")
+    _check_limits(limits)
     nodes = {n.path: n for n in provenance.nodes}
-    seen: set[tuple[str, tuple[str, ...], str]] = set()
-    for fact in facts:
-        if (
-            not _instance(fact, AdapterFact)
-            or fact.kind not in capabilities
-            or fact.node_path not in nodes
-            or not _instance(fact.label, str)
-            or not fact.label
-            or type(fact.value) is not int
-            or fact.value < 0
-        ):
-            raise ValueError("invalid or undeclared adapter fact")
-        key = (fact.kind, fact.node_path, fact.label)
-        if key in seen:
-            raise ValueError("duplicate adapter fact")
-        seen.add(key)
-    functions = {f.node_path for f in facts if f.kind == "function"}
-    cognitive = [f for f in facts if f.kind == "cognitive"]
-    if "cognitive" in capabilities and (
-        "function" not in capabilities
-        or Counter(f.node_path for f in cognitive) != Counter(functions)
-    ):
-        raise ValueError("cognitive facts must cover each function exactly once")
+    _check_facts(facts, capabilities, set(nodes))
     result: list[Finding] = []
 
     def record(
@@ -222,3 +185,52 @@ def catalog(
         tuple(result),
         tuple(sorted(required - capabilities)),
     )
+
+
+def _check_limits(limits: Limits) -> None:
+    numbers = (
+        limits.file_lines,
+        limits.function_lines,
+        limits.fields,
+        limits.cognitive,
+        limits.depth,
+        limits.fanout,
+        limits.span_bytes,
+        limits.typed_field_nodes,
+    )
+    if type(limits.inclusive) is not bool or any(
+        v is not None and (type(v) is not int or v < 0) for v in numbers
+    ):
+        raise ValueError("invalid limits")
+
+
+def _check_facts(
+    facts: tuple[AdapterFact, ...],
+    capabilities: frozenset[str],
+    nodes: set[tuple[str, ...]],
+) -> None:
+    if not capabilities <= _KINDS:
+        raise ValueError("unknown fact capability")
+    seen: set[tuple[str, tuple[str, ...], str]] = set()
+    for fact in facts:
+        if (
+            not _instance(fact, AdapterFact)
+            or fact.kind not in capabilities
+            or fact.node_path not in nodes
+            or not _instance(fact.label, str)
+            or not fact.label
+            or type(fact.value) is not int
+            or fact.value < 0
+        ):
+            raise ValueError("invalid or undeclared adapter fact")
+        key = (fact.kind, fact.node_path, fact.label)
+        if key in seen:
+            raise ValueError("duplicate adapter fact")
+        seen.add(key)
+    functions = {f.node_path for f in facts if f.kind == "function"}
+    cognitive = [f for f in facts if f.kind == "cognitive"]
+    if "cognitive" in capabilities and (
+        "function" not in capabilities
+        or Counter(f.node_path for f in cognitive) != Counter(functions)
+    ):
+        raise ValueError("cognitive facts must cover each function exactly once")

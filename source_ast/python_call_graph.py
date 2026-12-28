@@ -551,19 +551,23 @@ def _resolve(
             break
         expr, scope = binding.expr, binding.scope
     if binding and binding.kind == "import":
-        module, _, member = binding.value.partition(":")
-        child = f"{module}.{member}" if module else member
-        owner = modules.get(module)
-        binding = (
-            _Binding("module", child)
-            if child in modules
-            else (_lookup(owner, member) if owner else None)
-        )
+        binding = _import_member(binding, modules)
     for attr in reversed(attributes):
         if binding is None:
             return None
         binding = _member(binding, attr, modules, classes, attributes_mutable)
     return binding
+
+
+def _import_member(binding: _Binding, modules: Mapping[str, _Scope]) -> _Binding | None:
+    module, _, member = binding.value.partition(":")
+    child = f"{module}.{member}" if module else member
+    owner = modules.get(module)
+    return (
+        _Binding("module", child)
+        if child in modules
+        else (_lookup(owner, member) if owner else None)
+    )
 
 
 def _member(

@@ -87,16 +87,20 @@ def typed_facts(tree: ast.Module, provenance: Provenance) -> tuple[AdapterFact, 
                 AdapterFact("wildcard", path, "." * node.level + (node.module or ""))
             )
         elif isinstance(node, ast.ClassDef):
-            for index, statement in enumerate(node.body):
-                if isinstance(statement, ast.AnnAssign) and isinstance(
-                    statement.target, ast.Name
-                ):
-                    facts.append(
-                        AdapterFact("field", path, f"{index}:{statement.target.id}")
-                    )
+            facts.extend(_declared_fields(node, path))
     if pending:
         raise ValueError("incomplete Python occurrences")
     return tuple(facts)
+
+
+def _declared_fields(
+    node: ast.ClassDef, path: tuple[str, ...]
+) -> Iterable[AdapterFact]:
+    for index, statement in enumerate(node.body):
+        if isinstance(statement, ast.AnnAssign) and isinstance(
+            statement.target, ast.Name
+        ):
+            yield AdapterFact("field", path, f"{index}:{statement.target.id}")
 
 
 def inspect_source(path: str, source: bytes, limits: Limits = Limits()) -> Catalog:

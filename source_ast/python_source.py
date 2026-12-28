@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 import io
 import sys
@@ -84,6 +84,26 @@ def parse_source(name: str, source: bytes) -> tuple[ast.Module, Provenance]:
         return _Entry(path, role, node, start, end, [])
 
     root = entry_for(tree, ("root",), "root")
+    nodes = _anchored_nodes(root, entry_for, len(source))
+    version = f"{sys.implementation.name}-{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    provenance = build_provenance(
+        name,
+        source,
+        language="python",
+        adapter="python-stdlib-ast",
+        adapter_version=version,
+        tokens=(),
+        nodes=tuple(nodes),
+    )
+    return tree, provenance
+
+
+def _anchored_nodes(
+    root: _Entry,
+    entry_for: Callable[[ast.AST, tuple[str, ...], str], _Entry],
+    size: int,
+) -> list[Node]:
+    """Expand parents bottom-up, then give synthetic children a parent anchor."""
     ordered = [root]
     for entry in ordered:
         entry.children = [
@@ -102,7 +122,7 @@ def parse_source(name: str, source: bytes) -> tuple[ast.Module, Provenance]:
                 entry.end = (
                     child.end if entry.end is None else max(entry.end, child.end)
                 )
-    root.start, root.end = 0, len(source)
+    root.start, root.end = 0, size
     nodes: list[Node] = []
     for entry in ordered:
         if entry.start is None or entry.end is None:
@@ -120,14 +140,4 @@ def parse_source(name: str, source: bytes) -> tuple[ast.Module, Provenance]:
             if child.start is None:
                 child.start = child.end = entry.start
 
-    version = f"{sys.implementation.name}-{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
-    provenance = build_provenance(
-        name,
-        source,
-        language="python",
-        adapter="python-stdlib-ast",
-        adapter_version=version,
-        tokens=(),
-        nodes=tuple(nodes),
-    )
-    return tree, provenance
+    return nodes

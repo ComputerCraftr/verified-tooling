@@ -92,6 +92,27 @@ def snapshot_git(
     raw: bytes = _process.check_output(
         ["git", "ls-tree", "-r", "-z", commit], cwd=root, env=env
     )
+    selected, skipped, links = _partition(raw, targets, suffixes, excluded_gitlinks)
+    blobs: list[bytes] = _snapshot.read_objects(
+        root,
+        [e.oid for e in selected],
+        "blob",
+        max_object_bytes=max_object_bytes,
+        max_total_bytes=max_total_bytes,
+    )
+    files = tuple(
+        GitFile(e, hashlib.sha256(data).hexdigest(), data)
+        for e, data in zip(selected, blobs, strict=True)
+    )
+    return GitInventory(commit, files, tuple(skipped), tuple(links))
+
+
+def _partition(
+    raw: bytes,
+    targets: frozenset[str],
+    suffixes: tuple[str, ...],
+    excluded_gitlinks: frozenset[str],
+) -> tuple[list[GitEntry], list[GitEntry], list[GitEntry]]:
     if raw and not raw.endswith(b"\0"):
         raise ValueError("unterminated Git tree")
     selected: list[GitEntry] = []
@@ -125,15 +146,4 @@ def snapshot_git(
         excluded_gitlinks
     ):
         raise ValueError("target or excluded gitlink not present")
-    blobs: list[bytes] = _snapshot.read_objects(
-        root,
-        [e.oid for e in selected],
-        "blob",
-        max_object_bytes=max_object_bytes,
-        max_total_bytes=max_total_bytes,
-    )
-    files = tuple(
-        GitFile(e, hashlib.sha256(data).hexdigest(), data)
-        for e, data in zip(selected, blobs, strict=True)
-    )
-    return GitInventory(commit, files, tuple(skipped), tuple(links))
+    return selected, skipped, links

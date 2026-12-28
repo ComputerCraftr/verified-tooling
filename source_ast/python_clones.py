@@ -80,24 +80,27 @@ def _describe(node: _Function) -> tuple[str, str, bool]:
         for item in nodes
     )
     if safe:
-        names: dict[str, str] = {}
-        args = signature.args
-        public = {
-            a.arg for a in [*args.args, *args.kwonlyargs, args.kwarg, args.vararg] if a
-        }
-        for arg in args.posonlyargs:
-            arg.arg = names.setdefault(arg.arg, f"$local{len(names)}")
-        for item in nodes:
-            if (
-                isinstance(item, ast.Name)
-                and isinstance(item.ctx, (ast.Store, ast.Del))
-                and item.id not in public
-            ):
-                names.setdefault(item.id, f"$local{len(names)}")
-        for item in nodes:
-            if isinstance(item, ast.Name):
-                item.id = names.get(item.id, item.id)
+        _rename_bindings(signature.args, nodes)
     return ast.dump(signature), repr(tuple(ast.dump(stmt) for stmt in body)), safe
+
+
+def _rename_bindings(args: ast.arguments, nodes: list[ast.AST]) -> None:
+    names: dict[str, str] = {}
+    public = {
+        a.arg for a in [*args.args, *args.kwonlyargs, args.kwarg, args.vararg] if a
+    }
+    for arg in args.posonlyargs:
+        arg.arg = names.setdefault(arg.arg, f"$local{len(names)}")
+    for item in nodes:
+        if (
+            isinstance(item, ast.Name)
+            and isinstance(item.ctx, (ast.Store, ast.Del))
+            and item.id not in public
+        ):
+            names.setdefault(item.id, f"$local{len(names)}")
+    for item in nodes:
+        if isinstance(item, ast.Name):
+            item.id = names.get(item.id, item.id)
 
 
 def analyze(files: Mapping[str, bytes]) -> Inventory:
@@ -105,6 +108,16 @@ def analyze(files: Mapping[str, bytes]) -> Inventory:
     return analyze_parsed(
         {path: (data, parse_source(path, data)[0]) for path, data in files.items()}
     )
+
+
+def _line_starts(data: bytes) -> list[int]:
+    offsets = [3 if data.startswith(b"\xef\xbb\xbf") else 0]
+    offsets.extend(
+        i + 1
+        for i, b in enumerate(data)
+        if b == 10 or (b == 13 and data[i + 1 : i + 2] != b"\n")
+    )
+    return offsets
 
 
 def analyze_parsed(files: Mapping[str, tuple[bytes, ast.Module]]) -> Inventory:
@@ -116,12 +129,7 @@ def analyze_parsed(files: Mapping[str, tuple[bytes, ast.Module]]) -> Inventory:
     for path, (data, tree) in sorted(files.items()):
         trees[path] = tree
         hashes.append((path, hashlib.sha256(data).hexdigest()))
-        offsets = [3 if data.startswith(b"\xef\xbb\xbf") else 0]
-        offsets.extend(
-            i + 1
-            for i, b in enumerate(data)
-            if b == 10 or (b == 13 and data[i + 1 : i + 2] != b"\n")
-        )
+        offsets = _line_starts(data)
         starts[path] = offsets
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
