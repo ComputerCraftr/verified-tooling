@@ -53,16 +53,16 @@ def expected(
         digest(content),
         digest(typed_term("imp_sample", content, node.kind)),
     )
-    return dict(
-        expected_source_path=provenance.source_path,
-        expected_source_sha256=digest(source),
-        expected_language=provenance.language,
-        expected_adapter=provenance.adapter,
-        expected_adapter_version=provenance.adapter_version,
-        expected_template_sha256=digest(template),
-        requirements=(spec,),
-        selected=("imp_sample",),
-    )
+    return {
+        "expected_source_path": provenance.source_path,
+        "expected_source_sha256": digest(source),
+        "expected_language": provenance.language,
+        "expected_adapter": provenance.adapter,
+        "expected_adapter_version": provenance.adapter_version,
+        "expected_template_sha256": digest(template),
+        "requirements": (spec,),
+        "selected": ("imp_sample",),
+    }
 
 
 class ImportTests(unittest.TestCase):
