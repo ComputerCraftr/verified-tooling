@@ -26,3 +26,13 @@ paths. They return paths to the actual cross-linked controls; they do not claim
 that those controls establish a production binary's libc or CRT provenance.
 
 Rustdoc consumers may call `build_policy.rustdoc.run(manifest, toolchain=..., control_parent=...)` after their normal setup. It verifies the selected compiler, runs real good and broken intra-doc link controls, and checks nonempty generated HTML for authenticated workspace targets in a fresh private target directory. Pass `extra_flags=("-C", "target-feature=+crt-static")` only where the consumer requires it; other inherited Rustdoc flags and a configured cross target are refused. The fresh target favors a verifiable result over reuse of an existing documentation cache.
+
+`clang_format.check_snapshot` formats the nonempty tracked C/C++ source set and
+`.c.in` / `.h.in` templates from an authenticated Git snapshot against the shared
+preset. It requires an exact caller-supplied formatter version, rejects staged,
+missing, symlinked or modified selected inputs, and reports source-inventory,
+invoked formatter and preset SHA-256 digests. Template inputs are formatted using
+their corresponding `.c` or `.h` filename. The formatter digest identifies the
+invoked executable; if that executable is a launcher, it does not authenticate a
+separate binary or runtime loaded by the launcher. The caller owns toolchain
+provenance and checkout isolation.
