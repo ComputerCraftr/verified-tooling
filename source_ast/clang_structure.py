@@ -82,6 +82,116 @@ def _position(value: object, source_len: int, *, end: bool) -> int | None:
     return offset + length
 
 
+@dataclass
+class _Occurrence:
+    item: dict[str, Any]
+    kind: str
+    children: list[object]
+    begin: int
+    finish: int
+    path: tuple[str, ...]
+    parent_record: tuple[str, ...] | None
+
+    def node(self) -> Node:
+        return Node(self.path, self.kind, self.path[-1], self.begin, self.finish)
+
+
+def _implicit(data: bytes, children: list[object]) -> None:
+    pending = children.copy()
+    while pending:
+        descendant = pending.pop()
+        if not isinstance(descendant, dict):
+            raise ValueError("invalid Clang descendant")
+        entry = cast(dict[str, Any], descendant)
+        descendant_range = entry.get("range", {})
+        if not isinstance(descendant_range, dict):
+            raise ValueError("invalid Clang descendant range")
+        descendant_range = cast(dict[str, Any], descendant_range)
+        if (
+            _position(descendant_range.get("begin"), len(data), end=False) is not None
+            or _position(entry.get("loc"), len(data), end=False) is not None
+        ):
+            raise ValueError("unanchored parent has anchored descendant")
+        nested = entry.get("inner", [])
+        if not isinstance(nested, list):
+            raise ValueError("invalid Clang descendant children")
+        pending.extend(cast(list[object], nested))
+
+
+def _occurrence(
+    data: bytes,
+    obj: object,
+    path: tuple[str, ...],
+    parent_record: tuple[str, ...] | None,
+) -> _Occurrence | None:
+    if len(path) > 512 or not isinstance(obj, dict):
+        raise ValueError("invalid or excessive Clang AST")
+    item = cast(dict[str, Any], obj)
+    kind = item.get("kind")
+    if not isinstance(kind, str) or not kind:
+        raise ValueError("Clang AST node lacks kind")
+    span = item.get("range", {})
+    if not isinstance(span, dict):
+        raise ValueError("invalid Clang range")
+    span = cast(dict[str, Any], span)
+    begin = _position(span.get("begin"), len(data), end=False)
+    finish = _position(span.get("end"), len(data), end=True)
+    if (begin is None) != (finish is None):
+        raise ValueError("partial Clang source range")
+    if begin is not None and finish is not None and begin > finish:
+        raise ValueError("reversed Clang source range")
+    children = item.get("inner", [])
+    if not isinstance(children, list):
+        raise ValueError("invalid Clang child list")
+    # Implicit and external builtins without source locations do not carry
+    # user-authored facts. Do not promote their descendants into this scope.
+    if begin is None:
+        if _position(item.get("loc"), len(data), end=False) is not None:
+            raise ValueError("source node has no range")
+
+        _implicit(data, cast(list[object], children))
+        return None
+    assert finish is not None
+    return _Occurrence(
+        item, kind, cast(list[object], children), begin, finish, path, parent_record
+    )
+
+
+def _facts(current: _Occurrence, facts: list[AdapterFact]) -> None:
+    item, kind, children = current.item, current.kind, current.children
+    begin, path, parent_record = current.begin, current.path, current.parent_record
+    name = item.get("name")
+    label = name if isinstance(name, str) and name else f"{kind}@{begin}"
+    if kind == "UsingDirectiveDecl":
+        facts.append(AdapterFact("wildcard", path, label))
+    if (
+        kind == "FieldDecl"
+        and parent_record is not None
+        and not item.get("isImplicit", False)
+    ):
+        facts.append(AdapterFact("field", parent_record, f"{begin}:{label}"))
+    if (
+        kind in _FUNCTIONS
+        and not item.get("isImplicit", False)
+        and any(
+            isinstance(child, dict)
+            and cast(dict[str, Any], child).get("kind")
+            in ("CompoundStmt", "CXXTryStmt")
+            for child in children
+        )
+    ):
+        facts.append(AdapterFact("function", path, label))
+
+
+def _children(
+    children: list[object], path: tuple[str, ...], record: tuple[str, ...] | None
+) -> list[tuple[object, tuple[str, ...], tuple[str, ...] | None]]:
+    return [
+        (children[i], (*path, f"inner[{i}]"), record)
+        for i in reversed(range(len(children)))
+    ]
+
+
 def extract_clang_nodes(
     data: bytes, tree: object
 ) -> tuple[tuple[Node, ...], tuple[AdapterFact, ...]]:
@@ -94,107 +204,40 @@ def extract_clang_nodes(
     facts: list[AdapterFact] = []
     count = 0
 
-    def visit(
-        obj: object,
-        path: tuple[str, ...],
-        role: str,
-        parent_record: tuple[str, ...] | None,
-    ) -> tuple[int, int] | None:
-        nonlocal count
-        count += 1
-        if count > 500_000 or len(path) > 512 or not isinstance(obj, dict):
-            raise ValueError("invalid or excessive Clang AST")
-        item = cast(dict[str, Any], obj)
-        kind = item.get("kind")
-        if not isinstance(kind, str) or not kind:
-            raise ValueError("Clang AST node lacks kind")
-        span = item.get("range", {})
-        if not isinstance(span, dict):
-            raise ValueError("invalid Clang range")
-        span = cast(dict[str, Any], span)
-        begin = _position(span.get("begin"), len(data), end=False)
-        finish = _position(span.get("end"), len(data), end=True)
-        if (begin is None) != (finish is None):
-            raise ValueError("partial Clang source range")
-        if begin is not None and finish is not None and begin > finish:
-            raise ValueError("reversed Clang source range")
-        children = item.get("inner", [])
-        if not isinstance(children, list):
-            raise ValueError("invalid Clang child list")
-        # Implicit and external builtins without source locations do not carry
-        # user-authored facts. Do not promote their descendants into this scope.
-        if begin is None:
-            if _position(item.get("loc"), len(data), end=False) is not None:
-                raise ValueError("source node has no range")
-            pending = list(cast(list[object], children))
-            while pending:
-                descendant = pending.pop()
-                if not isinstance(descendant, dict):
-                    raise ValueError("invalid Clang descendant")
-                entry = cast(dict[str, Any], descendant)
-                descendant_range = entry.get("range", {})
-                if not isinstance(descendant_range, dict):
-                    raise ValueError("invalid Clang descendant range")
-                descendant_range = cast(dict[str, Any], descendant_range)
-                if (
-                    _position(descendant_range.get("begin"), len(data), end=False)
-                    is not None
-                    or _position(entry.get("loc"), len(data), end=False) is not None
-                ):
-                    raise ValueError("unanchored parent has anchored descendant")
-                nested = entry.get("inner", [])
-                if not isinstance(nested, list):
-                    raise ValueError("invalid Clang descendant children")
-                pending.extend(cast(list[object], nested))
-            return None
-        record = (
-            path
-            if kind in _RECORDS and item.get("completeDefinition") is True
-            else parent_record
-        )
-        child_spans: list[tuple[int, int]] = []
-        # Clang embeds a referenced declaration under a using-shadow node;
-        # it is not another declaration owned by this occurrence.
-        nested_children = (
-            [] if kind == "UsingShadowDecl" else cast(list[object], children)
-        )
-        for index, child in enumerate(nested_children):
-            found = visit(child, (*path, f"inner[{index}]"), f"inner[{index}]", record)
-            if found is not None:
-                child_spans.append(found)
-        assert finish is not None
-        lo = min([begin, *(span[0] for span in child_spans)])
-        hi = max([finish, *(span[1] for span in child_spans)])
-        nodes.append(Node(path, kind, role, lo, hi))
-        name = item.get("name")
-        label = name if isinstance(name, str) and name else f"{kind}@{begin}"
-        if kind == "UsingDirectiveDecl":
-            facts.append(AdapterFact("wildcard", path, label))
-        if (
-            kind == "FieldDecl"
-            and parent_record is not None
-            and not item.get("isImplicit", False)
-        ):
-            facts.append(AdapterFact("field", parent_record, f"{begin}:{label}"))
-        if (
-            kind in _FUNCTIONS
-            and not item.get("isImplicit", False)
-            and any(
-                isinstance(child, dict)
-                and cast(dict[str, Any], child).get("kind")
-                in ("CompoundStmt", "CXXTryStmt")
-                for child in cast(list[object], children)
-            )
-        ):
-            facts.append(AdapterFact("function", path, label))
-        return lo, hi
-
     root = cast(dict[str, Any], tree)
     children = root.get("inner", [])
     if not isinstance(children, list):
         raise ValueError("invalid Clang root children")
-    for index, item in enumerate(cast(list[object], children)):
-        visit(item, ("root", f"inner[{index}]"), f"inner[{index}]", None)
+
+    pending = _children(cast(list[object], children), ("root",), None)
+    parents: list[_Occurrence] = []
+    while pending or parents:
+        # A sibling at the same depth closes the current occurrence. Preserve
+        # the original postorder and expand enclosing spans across child ranges.
+        if parents and (not pending or len(pending[-1][1]) <= len(parents[-1].path)):
+            done = parents.pop()
+            nodes.append(done.node())
+            if parents:
+                parent = parents[-1]
+                parent.begin = min(parent.begin, done.begin)
+                parent.finish = max(parent.finish, done.finish)
+            continue
+        count += 1
+        if count > 500_000:
+            raise ValueError("invalid or excessive Clang AST")
+        current = _occurrence(data, *pending.pop())
+        if current is None:
+            continue
+        _facts(current, facts)
+        parents.append(current)
+        if current.kind != "UsingShadowDecl":
+            record = (
+                current.path
+                if current.kind in _RECORDS
+                and current.item.get("completeDefinition") is True
+                else current.parent_record
+            )
+            pending.extend(_children(current.children, current.path, record))
     nodes.append(Node(("root",), "TranslationUnitDecl", "root", 0, len(data)))
     return tuple(nodes), tuple(
         sorted(facts, key=lambda f: (f.node_path, f.kind, f.label))

@@ -55,6 +55,40 @@ class ClangStructureTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             extract_clang_nodes(b"x", tree)
 
+    def test_ranges_expand_in_postorder_without_absorbing_siblings(self) -> None:
+        def at(kind: str, offset: int, *children: object) -> dict[str, object]:
+            loc = {"offset": offset, "tokLen": 1}
+            return {
+                "kind": kind,
+                "range": {"begin": loc, "end": loc},
+                "inner": list(children),
+            }
+
+        tree = {
+            "kind": "TranslationUnitDecl",
+            "inner": [
+                at(
+                    "CompoundStmt",
+                    3,
+                    at("ReturnStmt", 2, at("IntegerLiteral", 1)),
+                    at("NullStmt", 5),
+                ),
+                at("UsingShadowDecl", 7, at("IntegerLiteral", 8)),
+            ],
+        }
+        nodes, _ = extract_clang_nodes(b"0123456789", tree)
+        self.assertEqual(
+            [(n.kind, n.start, n.end) for n in nodes],
+            [
+                ("IntegerLiteral", 1, 2),
+                ("ReturnStmt", 1, 3),
+                ("NullStmt", 5, 6),
+                ("CompoundStmt", 1, 6),
+                ("UsingShadowDecl", 7, 8),
+                ("TranslationUnitDecl", 0, 10),
+            ],
+        )
+
     @unittest.skipUnless(
         os.environ.get("VERIFIED_CLANG") and os.environ.get("VERIFIED_CLANG_TIDY"),
         "native tools and external host lock required",
