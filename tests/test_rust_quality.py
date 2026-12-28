@@ -7,7 +7,7 @@ from typing import Literal
 import unittest
 from unittest.mock import patch
 
-from build_policy import rust_quality
+from build_policy import cargo_events, rust_quality
 from build_policy.rust_quality_controls import error_codes
 
 
@@ -87,15 +87,14 @@ class RustQualityTests(unittest.TestCase):
             selection = rust_quality.ManifestSelection(manifest, (manifest,))
             with (
                 patch.object(rust_quality.process, "run") as run,
-                patch.object(
-                    rust_quality.cargo_events, "verify", return_value="verified"
-                ) as verify,
+                patch.object(cargo_events, "verify", return_value="verified") as verify,
                 patch.object(rust_quality, "verify_toolchain"),
                 patch.object(
                     rust_quality, "metadata_selection", return_value=selection
                 ),
                 patch("build_policy.rust_quality_controls.run_controls") as controls,
             ):
+                run.return_value.returncode = 0
                 rust_quality.run_quality(manifest, "adapter", controls=True)
             self.assertEqual(verify.call_count, 3)
             self.assertEqual(run.call_count, 4)
