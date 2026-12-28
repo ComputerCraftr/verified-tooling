@@ -46,3 +46,23 @@ syntax, provenance = parse_source("src/example.py", b"answer = 42\n")
 The adapter accepts UTF-8 Python bytes, including a UTF-8 BOM, and rejects other declared encodings and malformed source. It returns the standard-library `ast.Module` and a `Provenance` record with the exact source hash, the running Python implementation and version, and one record per AST occurrence. Python's AST columns are UTF-8 byte offsets. The adapter converts these to offsets in the original byte stream, including line endings and any BOM. Parent spans expand when needed to contain decorators or other children. Nodes without native positions use their positioned descendants or a zero-width anchor in their parent. Paths and roles describe AST fields and list indices.
 
 The adapter does not emit lexical tokens, does not preserve comments as AST nodes, and does not establish semantic equivalence or prove that a downstream checker has consumed every node. Consumers must retain their own checks, source pins and proof obligations. Python grammar and AST shape depend on the recorded interpreter version.
+
+## Cooperative host lease
+
+`host_lease.acquire` provides one POSIX advisory lease over an **existing** caller-supplied regular lock file. It never creates, replaces or unlinks that lock. Supply a different writable owner-receipt path and a positive finite contention timeout:
+
+```python
+from pathlib import Path
+from verified_tooling.host_lease import acquire
+
+with acquire(Path("/path/to/existing.lock"), Path("/path/to/owner.json"), wait_seconds=30) as lease:
+    exit_code = lease.run(["example-command", "--check"], timeout=120)
+```
+
+All participating jobs must use the same lock inode and a receipt reserved for that lock. The acquisition refuses nested leases in the same process, symbolic-link locks, inode replacement and owner-receipt modification. It records the PID, `ps` start string, lock device and inode, independent generation and nonce, and held or released state in a separate atomically replaced JSON receipt. The start string has the precision of the platform's `ps` output and is not a cryptographic identity. The contention timeout bounds waiting for `flock`; publishing the receipt and supervising a child take additional time.
+
+`Lease.run` uses the common `python_process` handler, supervises one direct child in a new POSIX session and keeps the lease until that child is reaped. It handles SIGINT, SIGTERM and child timeout by sending SIGTERM to the child's process group, then SIGKILL if the direct child does not exit within the cleanup interval. It must run on the thread that acquired the lease and that thread must be the main thread. It checks the lock and receipt during the run. Processes that detach, close inherited resources or survive after their direct parent exits are not guaranteed to be retired; callers needing whole-process-tree guarantees must provide a stronger supervisor. If the lock or receipt is changed, the operation fails closed. A killed owner may leave a stale held receipt, which the next lock holder replaces with its own generation.
+
+The implementation requires `flock`, `ps` and a supported macOS, Linux or FreeBSD host. Unsupported platforms fail closed. It does not configure, create, or discover a machine-global lock and does not acquire a second lease.
+
+`create_run_scratch(private_root, resource)` supplies a stable host/UID/resource directory, an `owner.json` path within it, and a distinct `mkdtemp` directory for each run. The caller supplies an existing private root owned by its UID with mode 0700. The helper checks the root, resource directory and new run directory for ownership, mode and final-component symlinks, and checks directory identities before and after creation. The hostname is represented by its SHA-256 digest; stability depends on the host keeping its hostname. Run directories are retained for the caller to manage. These checks do not defend against an adversarial process running as the same UID and racing directory operations. They do not create or replace the separate existing host lock.
