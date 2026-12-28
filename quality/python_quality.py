@@ -54,18 +54,38 @@ def tracked_python(root: Path) -> list[str]:
     return files
 
 
+def _enforce_structure(
+    name: str, data: bytes, tree: ast.Module, receipt: object
+) -> None:
+    adapter = importlib.import_module(
+        f"{_prefix}.source_ast.python_structure"
+        if _prefix
+        else "source_ast.python_structure"
+    )
+    report = adapter.inspect_parsed(data, tree, receipt)
+    if report.findings:
+        details = [
+            f"{name} {finding.metric} {finding.label!r} observed={finding.observed} limit={finding.limit} at {finding.node_path!r}"
+            for finding in report.findings
+        ]
+        raise ValueError("\n".join(details))
+
+
 def parse_inventory(
     root: Path,
     files: list[str],
     visit: Callable[[str, ast.Module], None] | None = None,
     *,
     collect: Callable[[str, bytes, ast.Module], None] | None = None,
+    structure: bool = False,
 ) -> str:
     digest = hashlib.sha256()
     for name in sorted(files):
         data = (root / name).read_bytes()
         tree, receipt = source.parse_source(name, data)
         digest.update(receipt.json_bytes())
+        if structure:
+            _enforce_structure(name, data, tree, receipt)
         if collect is not None:
             collect(name, data, tree)
         if visit is not None:
@@ -196,11 +216,12 @@ def run(
     visit: Callable[[str, ast.Module], None] | None = None,
     *,
     collect: Callable[[str, bytes, ast.Module], None] | None = None,
+    structure: bool = False,
 ) -> list[str]:
     files = tracked_python(root)
     print(
         "Python AST inventory SHA-256",
-        parse_inventory(root, files, visit, collect=collect),
+        parse_inventory(root, files, visit, collect=collect, structure=structure),
     )
     check(root, files)
     return files
@@ -209,4 +230,6 @@ def run(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", nargs="?", type=Path, default=Path.cwd())
-    run(parser.parse_args().root.resolve())
+    parser.add_argument("--structure", action="store_true")
+    options = parser.parse_args()
+    run(options.root.resolve(), structure=options.structure)

@@ -24,6 +24,23 @@ class QualityTest(unittest.TestCase):
             shutil.copy(Path(quality.__file__).parents[1] / config, self.root)
         process.run(["git", "add", "."], cwd=self.root, check=True)
 
+    def test_structural_gate_shares_the_quality_parse(self) -> None:
+        with patch.object(
+            quality.source, "parse_source", wraps=quality.source.parse_source
+        ) as parse:
+            with patch.object(quality, "check"):
+                quality.run(self.root, structure=True)
+            self.assertEqual(parse.call_count, 1)
+        for text, expected in (
+            ("from math import *\n", "wildcard"),
+            ("def branch(x):\n" + "    if x: return x\n" * 26, "cognitive"),
+            ("#\r\n" * 1001, "file_lines"),
+        ):
+            with self.subTest(expected=expected):
+                self.source.write_bytes(text.encode())
+                with self.assertRaisesRegex(ValueError, "nested file.py " + expected):
+                    quality.run(self.root, structure=True)
+
     def test_inventory_and_overrides(self) -> None:
         (self.root / "untracked.py").touch()
         self.assertEqual(quality.tracked_python(self.root), [".hidden/nested file.py"])
