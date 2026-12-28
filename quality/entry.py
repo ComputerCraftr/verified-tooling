@@ -1,0 +1,179 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""vt-quality: committed Python policy and cross-language physical source limits."""
+
+from __future__ import annotations
+
+import argparse
+import ast
+from collections.abc import Callable
+from datetime import date
+import hashlib
+import importlib
+from importlib.metadata import version
+import json
+from pathlib import Path
+from typing import Any
+
+from . import pyright_runtime, python_quality as quality
+
+
+def _adapter(name: str) -> Any:
+    prefix = (__package__ or "").rpartition(".")[0]
+    return importlib.import_module(".".join(filter(None, (prefix, "source_ast", name))))
+
+
+_SUFFIXES = (
+    ".py",
+    ".pyi",
+    ".rs",
+    ".c",
+    ".cpp",
+    ".cc",
+    ".cxx",
+    ".h",
+    ".hh",
+    ".hpp",
+    ".ML",
+    ".thy",
+    ".md",
+)
+_PINS = {"ruff": "0.17.8", "mypy": "2.5.0", "pyright": pyright_runtime.PYRIGHT}
+
+
+def _verify(root: Path, files: tuple[Any, ...]) -> None:
+    for f in files:
+        path = root / f.entry.path
+        if (
+            path.resolve(strict=True) != path
+            or not path.is_file()
+            or path.read_bytes() != f.data
+        ):
+            raise ValueError(f"stale or linked quality input: {path}")
+
+
+def _expected(raw: bytes) -> set[str]:
+    data = json.loads(raw)
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"expires", "reason", "entries"}
+        or not data["reason"]
+    ):
+        raise ValueError("malformed quality baseline")
+    if date.fromisoformat(data["expires"]) <= date.today():
+        raise ValueError("expired quality baseline")
+    rows = data["entries"]
+    if (
+        not isinstance(rows, list)
+        or not rows
+        or not all(isinstance(x, str) for x in rows)
+        or sorted(set(rows)) != rows
+    ):
+        raise ValueError("invalid quality exceptions")
+    return set(rows)
+
+
+def _exceptions(path: str, data: bytes, tree: ast.Module, receipt: Any) -> set[str]:
+    report = _adapter("python_structure").inspect_parsed(data, tree, receipt)
+    nodes = {node.path: node for node in receipt.nodes}
+    result: set[str] = set()
+    for finding in report.findings:
+        if finding.metric not in {"function_lines", "cognitive"}:
+            raise ValueError(f"{path}: {finding}")
+        node = nodes[finding.node_path]
+        digest = hashlib.sha256(data[node.start : node.end]).hexdigest()
+        key = f"{path} {finding.label} {finding.metric} {finding.observed} {digest}"
+        if key in result:
+            raise ValueError(f"ambiguous exception: {key}")
+        result.add(key)
+    return result
+
+
+def _parse(
+    files: tuple[Any, ...],
+    expected: set[str],
+    visit: Callable[[str, ast.Module], None] | None,
+) -> tuple[list[str], dict[str, object]]:
+    parsed: dict[str, tuple[bytes, ast.Module]] = {}
+    observed: set[str] = set()
+    digest = hashlib.sha256()
+    lines = _adapter("structural_catalog").physical_lines
+    for f in files:
+        path, data = f.entry.path, f.data
+        limit = {"README.md": 120, "docs/index.md": 150}.get(path, 1000)
+        if lines(data) > limit:
+            raise ValueError(f"{path} exceeds {limit} physical lines")
+        if not path.endswith((".py", ".pyi")):
+            continue
+        tree, receipt = quality.source.parse_source(path, data)
+        digest.update(receipt.json_bytes())
+        observed.update(_exceptions(path, data, tree, receipt))
+        if visit:
+            visit(path, tree)
+        parsed[path] = (data, tree)
+    if not parsed or observed != expected:
+        raise ValueError(
+            f"empty Python selection or mismatched quality exceptions: {sorted(observed ^ expected)}"
+        )
+    clones = _adapter("python_clones")
+    inventory = clones.analyze_parsed(parsed)
+    clones.enforce(inventory)
+    return list(parsed), dict(
+        ast_sha256=digest.hexdigest(),
+        python_files=len(parsed),
+        callables=len(inventory.records),
+        resolved=len(inventory.graph.edges),
+        unresolved=len(inventory.graph.unresolved),
+        exceptions=len(observed),
+    )
+
+
+def run(
+    root: Path,
+    *,
+    links: frozenset[str] = frozenset(),
+    baseline: str | None = None,
+    visit: Callable[[str, ast.Module], None] | None = None,
+) -> list[str]:
+    root = root.resolve(strict=True)
+    pins = {name: version(name) for name in _PINS}
+    if pins != _PINS:
+        raise ValueError(f"quality version mismatch: {pins}")
+    configs = quality.configs(root)
+    targets = {path.relative_to(root).as_posix() for path in configs}
+    if baseline:
+        targets.add(baseline)
+    snapshot = _adapter("git_inventory").snapshot_git(
+        root,
+        "HEAD",
+        targets=frozenset(targets),
+        suffixes=_SUFFIXES,
+        excluded_gitlinks=links,
+    )
+    _verify(root, snapshot.files)
+    expected = _expected((root / baseline).read_bytes()) if baseline else set()
+    names, counts = _parse(snapshot.files, expected, visit)
+    quality.check(root, names, verify_output=True)
+    _verify(root, snapshot.files)
+    ids = [(f.entry.path, f.entry.mode, f.sha256) for f in snapshot.files]
+    print(
+        json.dumps(
+            dict(
+                schema="vt-quality-v1",
+                revision=snapshot.revision,
+                tools=pins,
+                selected=len(ids),
+                inventory_sha256=hashlib.sha256(json.dumps(ids).encode()).hexdigest(),
+                **counts,
+            ),
+            sort_keys=True,
+        )
+    )
+    return names
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="vt-quality", description=__doc__)
+    parser.add_argument("--baseline")
+    parser.add_argument("--gitlink", action="append", default=[])
+    args = parser.parse_args()
+    run(Path.cwd(), links=frozenset(args.gitlink), baseline=args.baseline)

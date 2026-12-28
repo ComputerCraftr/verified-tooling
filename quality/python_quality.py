@@ -194,24 +194,66 @@ def configs(root: Path) -> tuple[Path, Path, Path]:
     return ruff, mypy, pyright
 
 
-def check(root: Path, files: list[str]) -> None:
+def _verify_output(action: str, output: str, paths: list[str]) -> None:
+    count = len(paths)
+    unit = "file" if count == 1 else "files"
+    if action == "inventory":
+        observed = output.splitlines()
+        if count and len(observed) == count and set(observed) == set(paths):
+            return
+    elif (
+        count
+        and output.strip()
+        == {
+            "format": f"{count} {unit} already formatted",
+            "lint": "All checks passed!",
+            "types": f"Success: no issues found in {count} source {unit}",
+        }[action]
+    ):
+        return
+    raise ValueError(
+        f"{action} tool coverage mismatch for {count} files: {output[:300]!r}"
+    )
+
+
+def check(root: Path, files: list[str], *, verify_output: bool = False) -> None:
     if not files or len(files) != len(set(files)):
         raise ValueError("empty or repeated Python source")
     ruff, mypy, pyright = configs(root)
     paths = [str((root / name).absolute()) for name in files]
-    for module, args in (
-        ("ruff", ["format", "--check", "--config", str(ruff.resolve())]),
-        ("ruff", ["check", "--config", str(ruff.resolve())]),
-        ("mypy", ["--config-file", str(mypy.resolve())]),
-    ):
+    steps = [
+        ("format", "ruff", ["format", "--check", "--config", str(ruff.resolve())]),
+        ("lint", "ruff", ["check", "--config", str(ruff.resolve())]),
+        ("types", "mypy", ["--config-file", str(mypy.resolve())]),
+    ]
+    if verify_output:
+        steps.insert(
+            0,
+            (
+                "inventory",
+                "ruff",
+                ["check", "--show-files", "--config", str(ruff.resolve())],
+            ),
+        )
+    for action, module, args in steps:
         print(
             f"Checking {len(files)} sources with {module} {version(module)}", flush=True
         )
-        process.run(
-            process.python_argv("source", "-m", module, *args, *paths),
-            cwd=root,
-            check=True,
-        )
+        try:
+            result = process.run(
+                process.python_argv("source", "-m", module, *args, *paths),
+                cwd=root,
+                check=True,
+                stdout=process.PIPE if verify_output else None,
+                text=True,
+                timeout=300,
+            )
+        except subprocess.CalledProcessError as exc:
+            if exc.stdout:
+                print(exc.stdout, flush=True)
+            raise
+        if verify_output:
+            _verify_output(action, result.stdout, paths)
 
     check_pyright(root, pyright, files)
 
