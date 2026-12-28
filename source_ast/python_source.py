@@ -112,16 +112,7 @@ def _anchored_nodes(
         ]
         ordered.extend(entry.children)
     for entry in reversed(ordered):
-        for child in entry.children:
-            if child.start is not None and child.end is not None:
-                entry.start = (
-                    child.start
-                    if entry.start is None
-                    else min(entry.start, child.start)
-                )
-                entry.end = (
-                    child.end if entry.end is None else max(entry.end, child.end)
-                )
+        _contain_children(entry)
     root.start, root.end = 0, size
     nodes: list[Node] = []
     for entry in ordered:
@@ -141,3 +132,13 @@ def _anchored_nodes(
                 child.start = child.end = entry.start
 
     return nodes
+
+
+def _contain_children(entry: _Entry) -> None:
+    """Decorators and synthetic containers can extend the parent's native span."""
+    for child in entry.children:
+        if child.start is not None and child.end is not None:
+            entry.start = (
+                child.start if entry.start is None else min(entry.start, child.start)
+            )
+            entry.end = child.end if entry.end is None else max(entry.end, child.end)

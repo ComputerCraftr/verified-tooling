@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 import hashlib
 import importlib
@@ -113,11 +114,32 @@ def _partition(
     suffixes: tuple[str, ...],
     excluded_gitlinks: frozenset[str],
 ) -> tuple[list[GitEntry], list[GitEntry], list[GitEntry]]:
-    if raw and not raw.endswith(b"\0"):
-        raise ValueError("unterminated Git tree")
     selected: list[GitEntry] = []
     skipped: list[GitEntry] = []
     links: list[GitEntry] = []
+    for entry, kind in _tree_entries(raw):
+        path = entry.path
+        mode = entry.mode
+        if mode == "160000":
+            if kind != b"commit" or path not in excluded_gitlinks or path in targets:
+                raise ValueError("gitlink requires explicit exclusion")
+            links.append(entry)
+        elif path in targets or path.endswith(suffixes):
+            if mode not in ("100644", "100755") or kind != b"blob":
+                raise ValueError("target must be a regular Git blob")
+            selected.append(entry)
+        else:
+            skipped.append(entry)
+    if not set(targets) <= {e.path for e in selected} or {e.path for e in links} != set(
+        excluded_gitlinks
+    ):
+        raise ValueError("target or excluded gitlink not present")
+    return selected, skipped, links
+
+
+def _tree_entries(raw: bytes) -> Iterator[tuple[GitEntry, bytes]]:
+    if raw and not raw.endswith(b"\0"):
+        raise ValueError("unterminated Git tree")
     seen: set[str] = set()
     for line in raw.split(b"\0"):
         if not line:
@@ -132,18 +154,4 @@ def _partition(
             raise ValueError("empty or duplicate Git path")
         seen.add(path)
         entry = GitEntry(path, mode.decode("ascii"), oid.decode("ascii"))
-        if mode == b"160000":
-            if kind != b"commit" or path not in excluded_gitlinks or path in targets:
-                raise ValueError("gitlink requires explicit exclusion")
-            links.append(entry)
-        elif path in targets or path.endswith(suffixes):
-            if mode not in (b"100644", b"100755") or kind != b"blob":
-                raise ValueError("target must be a regular Git blob")
-            selected.append(entry)
-        else:
-            skipped.append(entry)
-    if not set(targets) <= {e.path for e in selected} or {e.path for e in links} != set(
-        excluded_gitlinks
-    ):
-        raise ValueError("target or excluded gitlink not present")
-    return selected, skipped, links
+        yield entry, kind

@@ -102,14 +102,26 @@ def build_provenance(
     ):
         raise ValueError("missing adapter identity or unsupported syntax model")
 
-    def span(start: int, end: int) -> None:
-        if (
-            type(start) is not int
-            or type(end) is not int
-            or not 0 <= start <= end <= len(source)
-        ):
-            raise ValueError("invalid source byte span")
+    ordered_tokens = _checked_tokens(tokens, len(source))
+    ordered_nodes = _checked_nodes(nodes, len(source))
+    return Provenance(
+        source_path,
+        hashlib.sha256(source).hexdigest(),
+        len(source),
+        language,
+        adapter,
+        adapter_version,
+        ordered_tokens,
+        ordered_nodes,
+    )
 
+
+def _span(start: int, end: int, size: int) -> None:
+    if type(start) is not int or type(end) is not int or not 0 <= start <= end <= size:
+        raise ValueError("invalid source byte span")
+
+
+def _checked_tokens(tokens: tuple[Token, ...], size: int) -> tuple[Token, ...]:
     if any(
         not _instance(t, Token)
         or not _instance(t.kind, str)
@@ -118,6 +130,18 @@ def build_provenance(
         for t in tokens
     ):
         raise ValueError("invalid token types")
+    ordered_tokens = tuple(sorted(tokens, key=lambda t: (t.start, t.end, t.kind)))
+    last_end = 0
+    for token in ordered_tokens:
+        _span(token.start, token.end, size)
+        if not token.kind or token.start == token.end or token.start < last_end:
+            raise ValueError("invalid or overlapping token")
+        last_end = token.end
+
+    return ordered_tokens
+
+
+def _checked_nodes(nodes: tuple[Node, ...], size: int) -> tuple[Node, ...]:
     if any(
         not _instance(n, Node)
         or not _instance(n.path, tuple)
@@ -129,18 +153,10 @@ def build_provenance(
         for n in nodes
     ):
         raise ValueError("invalid AST node types")
-    ordered_tokens = tuple(sorted(tokens, key=lambda t: (t.start, t.end, t.kind)))
-    last_end = 0
-    for token in ordered_tokens:
-        span(token.start, token.end)
-        if not token.kind or token.start == token.end or token.start < last_end:
-            raise ValueError("invalid or overlapping token")
-        last_end = token.end
-
     ordered_nodes = tuple(sorted(nodes, key=lambda n: n.path))
     by_path: dict[tuple[str, ...], Node] = {}
     for node in ordered_nodes:
-        span(node.start, node.end)
+        _span(node.start, node.end, size)
         if (
             not node.path
             or node.path[0] != "root"
@@ -158,15 +174,6 @@ def build_provenance(
                 raise ValueError("missing or non-containing AST parent")
         by_path[node.path] = node
     root = by_path.get(("root",))
-    if root is None or (root.start, root.end) != (0, len(source)):
+    if root is None or (root.start, root.end) != (0, size):
         raise ValueError("missing or incomplete AST root")
-    return Provenance(
-        source_path,
-        hashlib.sha256(source).hexdigest(),
-        len(source),
-        language,
-        adapter,
-        adapter_version,
-        ordered_tokens,
-        ordered_nodes,
-    )
+    return ordered_nodes
