@@ -149,7 +149,8 @@ def assess_landing(
     run: CIRun,
     lanes: dict[Key, Lane],
     *,
-    required_checks: dict[str, str],
+    required_checks: dict[str, str] | None,
+    authenticated_names: frozenset[str] | None = None,
     observe: Callable[[TargetReceipt], Observation],
     resolve: Callable[[TargetReceipt, Lane], Execution],
 ) -> Landing:
@@ -160,9 +161,15 @@ def assess_landing(
     Local run/job IDs are positive identifiers in the local producer namespace.
     A return value permits local consideration only; any refusal raises.
     """
-    if not required_checks or any(
-        not k.strip() or v != "success" for k, v in required_checks.items()
+    # None means unknown. An empty result alone is not proof of no rules.
+    if required_checks is None or (not required_checks and authenticated_names is None):
+        raise ValueError("unknown branch requirements")
+    if (
+        authenticated_names is not None
+        and frozenset(required_checks) != authenticated_names
     ):
+        raise ValueError("incomplete branch check results")
+    if any(not k.strip() or v != "success" for k, v in required_checks.items()):
         raise ValueError("missing or unsatisfied required checks")
     _validate_matrix(plan, run, lanes)
     hosted = evaluate(plan, results)

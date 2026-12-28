@@ -135,6 +135,22 @@ class VerdictTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(json.loads(result.stdout)["passed"])
 
+    def test_fixed_workflow_requires_every_declared_job(self) -> None:
+        for status in ("success", "failure", "cancelled", "skipped", None):
+            needs = {"quality": {"result": "success"}}
+            if status is not None:
+                needs["process"] = {"result": status}
+            result = process.run(
+                process.python_argv(
+                    "source", "-m", "ci_plan.verdict", "--require", "quality", "process"
+                ),
+                env=dict(os.environ, CI_NEEDS_JSON=json.dumps(needs)),
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertEqual(result.returncode == 0, status == "success")
+            self.assertEqual(json.loads(result.stdout)["passed"], status == "success")
+
 
 if __name__ == "__main__":
     unittest.main()

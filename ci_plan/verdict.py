@@ -226,12 +226,16 @@ def selected_plan(
 
 def evaluate(plan: SelectedPlan, results: dict[str, str]) -> Verdict:
     """Require success for each selected job and explain every omitted job."""
+    return _evaluate(plan.jobs, results)
+
+
+def _evaluate(jobs: tuple[Obligation, ...], results: dict[str, str]) -> Verdict:
     failures: list[str] = []
-    known = {job.name for job in plan.jobs}
+    known = {job.name for job in jobs}
     failures.extend(
         f"unexpected result: {name}" for name in sorted(set(results) - known)
     )
-    for job in plan.jobs:
+    for job in jobs:
         status = results.get(job.name)
         if job.selected and status != "success":
             failures.append(f"selected {job.name}: {status or 'missing'}")
@@ -241,12 +245,27 @@ def evaluate(plan: SelectedPlan, results: dict[str, str]) -> Verdict:
 
 
 def main() -> None:
-    plan = parse_plan(
-        os.environ["CI_SELECTED_PLAN_JSON"],
-        revision=os.environ["CALLER_SHA"],
-        plan_sha256=os.environ["CI_PLAN_SHA256"],
-    )
-    verdict = evaluate(plan, parse_needs(os.environ["CI_NEEDS_JSON"]))
+    results = parse_needs(os.environ["CI_NEEDS_JSON"])
+    if sys.argv[1:] and sys.argv[1] == "--require":
+        names = sys.argv[2:]
+        if (
+            not names
+            or len(set(names)) != len(names)
+            or any(not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_-]*", n) for n in names)
+        ):
+            raise ValueError("invalid fixed workflow obligations")
+        verdict = _evaluate(
+            tuple(Obligation(n, "platform", True, None) for n in names), results
+        )
+    elif sys.argv[1:]:
+        raise ValueError("unknown verdict options")
+    else:
+        plan = parse_plan(
+            os.environ["CI_SELECTED_PLAN_JSON"],
+            revision=os.environ["CALLER_SHA"],
+            plan_sha256=os.environ["CI_PLAN_SHA256"],
+        )
+        verdict = evaluate(plan, results)
     print(json.dumps(asdict(verdict), sort_keys=True))
     if not verdict.passed:
         sys.exit(1)

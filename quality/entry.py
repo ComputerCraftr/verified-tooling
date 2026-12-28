@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 from typing import Any, Protocol, cast
 
-from . import pyright_runtime, python_quality as quality
+from . import presets, pyright_runtime, python_quality as quality
 
 
 class TeardownException(Protocol):
@@ -169,6 +169,23 @@ def parse_selection(
     )
 
 
+def _check_python(root: Path, snapshot: Any, names: list[str], shared: bool) -> None:
+    if shared:
+        tracked = {f.entry.path: f.data for f in snapshot.files}
+        if presets.MANIFEST not in tracked or "verified_tooling" not in {
+            link.path for link in snapshot.excluded_gitlinks
+        }:
+            raise ValueError("unbound quality presets")
+        presets.guard(
+            set(tracked) | {e.path for e in snapshot.excluded_files},
+            tracked.get("pyproject.toml", b""),
+        )
+        with presets.configured(root) as configs:
+            quality.check(root, names, verify_output=True, settings=configs)
+    else:
+        quality.check(root, names, verify_output=True)
+
+
 def run(
     root: Path,
     *,
@@ -185,8 +202,13 @@ def run(
     pins = {name: version(name) for name in _PINS}
     if pins != _PINS:
         raise ValueError(f"quality version mismatch: {pins}")
-    configs = quality.configs(root)
-    targets = {path.relative_to(root).as_posix() for path in configs}
+    shared = root / "verified_tooling" == presets.DONOR
+    if shared:
+        targets = {presets.MANIFEST}
+        if (root / "pyproject.toml").exists():
+            targets.add("pyproject.toml")
+    else:
+        targets = {p.relative_to(root).as_posix() for p in quality.configs(root)}
     if baseline:
         targets.add(baseline)
     if rust_manifest:
@@ -205,7 +227,7 @@ def run(
     names, counts = parse_selection(
         snapshot.files, expected, visit, teardown_exceptions
     )
-    quality.check(root, names, verify_output=True)
+    _check_python(root, snapshot, names, shared)
     verify_generation(root, snapshot)
     native = None
     if rust_manifest is not None:

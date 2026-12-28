@@ -156,11 +156,12 @@
     "tests/test_ci_landing.py": {
       "cases": [
         "test_ci_landing.LandingTests.test_configuration_inventory_and_evidence_are_exact",
+        "test_ci_landing.LandingTests.test_known_empty_branch_rules_are_distinct_from_unknown",
         "test_ci_landing.LandingTests.test_local_or_other_run_preserves_hosted_failure",
         "test_ci_landing.LandingTests.test_never_substitute_a_started_cancelled_or_unrelated_job",
         "test_ci_landing.LandingTests.test_required_and_other_checks_are_mandatory"
       ],
-      "sha256": "42e6ee53cb516c9cf987d4251440d356936717a324cdbca8abe5651348012919"
+      "sha256": "ce463f73e43c6c8ed8eabef1206560b56d678c482031b1d3b7b1da373ae302b4"
     },
     "tests/test_ci_plan.py": {
       "cases": [
@@ -189,10 +190,11 @@
         "test_ci_verdict.VerdictTests.test_cli_fails_on_missing_selected_platform",
         "test_ci_verdict.VerdictTests.test_docs_plan_requires_selection_and_documentation",
         "test_ci_verdict.VerdictTests.test_explicit_omission_passes_and_unexplained_omission_fails",
+        "test_ci_verdict.VerdictTests.test_fixed_workflow_requires_every_declared_job",
         "test_ci_verdict.VerdictTests.test_missing_selected_freebsd_fails",
         "test_ci_verdict.VerdictTests.test_needs_shape_duplicate_and_revision_checks"
       ],
-      "sha256": "ff5ee6518f581723891df30a8f3ac4ae6075afdbc94939b81a185015e912793d"
+      "sha256": "0b42f629dd7d144f64c728b8635905e349b2e27a438a278d1f8fe39cff53153c"
     },
     "tests/test_ci_workspace.py": {
       "cases": [
@@ -634,6 +636,13 @@
         "test_quality_entry.CoverageTests.test_zero_exit_with_partial_or_malformed_coverage_fails"
       ],
       "sha256": "561a1ad89983f19db1c9f96e58a804f9843802bfb22007ddd33f023977696206"
+    },
+    "tests/test_quality_presets.py": {
+      "cases": [
+        "test_quality_presets.Presets.test_consumer_overlays_only_strengthen_baseline",
+        "test_quality_presets.Presets.test_reject_local_copies_preserve_packaging"
+      ],
+      "sha256": "70c277a4f6114968048f1b6bdd7919564568b3aff0fdb8ad018741820a211844"
     },
     "tests/test_quality_rust_plan.py": {
       "cases": [

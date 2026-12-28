@@ -216,10 +216,16 @@ def verify_output_summary(action: str, output: str, paths: list[str]) -> None:
     )
 
 
-def check(root: Path, files: list[str], *, verify_output: bool = False) -> None:
+def check(
+    root: Path,
+    files: list[str],
+    *,
+    verify_output: bool = False,
+    settings: tuple[Path, Path, Path] | None = None,
+) -> None:
     if not files or len(files) != len(set(files)):
         raise ValueError("empty or repeated Python source")
-    ruff, mypy, pyright = configs(root)
+    ruff, mypy, pyright = settings or configs(root)
     paths = [str((root / name).absolute()) for name in files]
     steps = [
         ("format", "ruff", ["format", "--check", "--config", str(ruff.resolve())]),

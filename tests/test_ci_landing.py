@@ -65,7 +65,8 @@ class LandingTests(unittest.TestCase):
                 evidence_sha256=hashlib.sha256(evidence).hexdigest(),
             ),
         )
-        self.required = {"quality": "success"}
+        self.required: dict[str, str] | None = {"quality": "success"}
+        self.names: frozenset[str] | None = None
         self.results = {"selection": "success", "cross": "cancelled"}
 
     def decide(
@@ -77,6 +78,7 @@ class LandingTests(unittest.TestCase):
             CIRun(12, self.source.revision, (self.job, self.other)),
             {("cross", "mac"): self.lane, ("cross", "other"): self.lane},
             required_checks=self.required,
+            authenticated_names=self.names,
             observe=lambda _: observation or self.observation,
             resolve=lambda _, _lane: proof,
         )
@@ -154,3 +156,14 @@ class LandingTests(unittest.TestCase):
             self.required = checks
             with self.assertRaises(ValueError):
                 self.decide(self.good)
+
+    def test_known_empty_branch_rules_are_distinct_from_unknown(self) -> None:
+        self.required = None
+        with self.assertRaises(ValueError):
+            self.decide(self.good)
+        self.required = {}
+        self.names = frozenset({"required"})
+        with self.assertRaises(ValueError):
+            self.decide(self.good)
+        self.names = frozenset()
+        self.assertFalse(self.decide(self.good).hosted.passed)

@@ -42,3 +42,33 @@ construct observed fields from expected values. Unauthenticated JSON is
 insufficient. A different hosted run needs a distinct successful job.
 Keep the original run, substitutions and local decision together. A returned
 decision never changes GitHub status or grants permission to bypass branch rules.
+
+### Required CI verdict
+
+For a fixed, nonempty job set, put one always-run job named `Required CI verdict`
+outside the matrix in the canonical workflow. Set its dependencies to every
+required producer. Pass the real `toJSON(needs)` through `CI_NEEDS_JSON` and
+invoke `python -B -m verified_tooling.ci_plan.verdict --require quality process freebsd`
+with the project's exact job IDs. Each producer must verify its own nonempty
+execution inventory. Use the existing authenticated selected-plan mode for
+conditional jobs. Never reuse this check name inside a called workflow.
+Unknown branch requirements must be passed as None to local assessment.
+Only after trusted discovery of **all** applicable protection and ruleset checks
+can an empty result be paired with `authenticated_names=frozenset()`.
+
+### Consumer quality metadata
+
+Pin the submodule at `verified_tooling` and commit `verified-quality.toml`
+containing `version = 1`. Optional fields are `python_version` (for example
+`"3.11"`), `import_roots` (repository-relative directories), `extend_select`
+(additional Ruff rules), and `follow_untyped` (dependencies whose sources to
+analyze). Keep packaging and test settings in pyproject.toml. Remove copied
+Ruff, mypy, Pyright, Clippy and Clang presets. CI uses explicit tracked sources.
+Run the shared entry point from the consumer root. Native lint still requires
+the authenticated compilation plan.
+
+For clangd, point the editor's `--compile-commands-dir` at the actual configured
+build directory, resolved against the workspace by the editor. Alternatively
+use a thin .clangd with `CompileFlags: {CompilationDatabase: build}` when the
+project uses that relative directory. Keep language standards, target flags
+and include paths in the actual build. Do not commit generated databases.

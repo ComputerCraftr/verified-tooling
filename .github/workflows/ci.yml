@@ -83,3 +83,18 @@ jobs:
             set -e
             python3.12 -B -m build_policy.native_identity
             python3.12 -B -m process.ci_coverage guest
+
+  verdict:
+    name: Required CI verdict
+    if: always()
+    needs: [quality, process, freebsd]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Evaluate native matrix and quality results
+        env:
+          CI_NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 -B -m ci_plan.verdict --require quality process freebsd
