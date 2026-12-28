@@ -80,9 +80,17 @@ class RustQualityTests(unittest.TestCase):
     def test_runner_invokes_one_canonical_sequence_and_controls(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             manifest = Path(tmp) / "Cargo.toml"
-            manifest.write_text("[workspace]\n", encoding="utf-8")
+            manifest.write_text(
+                '[package]\nname="fixture"\nversion="0.0.0"\n[workspace]\n',
+                encoding="utf-8",
+            )
+            selection = rust_quality.ManifestSelection(manifest, (manifest,))
             with (
                 patch.object(rust_quality.process, "run") as run,
+                patch.object(rust_quality, "verify_toolchain"),
+                patch.object(
+                    rust_quality, "metadata_selection", return_value=selection
+                ),
                 patch("build_policy.rust_quality_controls.run_controls") as controls,
             ):
                 rust_quality.run_quality(manifest, "adapter", controls=True)
@@ -94,3 +102,34 @@ class RustQualityTests(unittest.TestCase):
             self.assertNotIn("--all-features", run.call_args_list[2].args[0])
             self.assertIn("--all-features", run.call_args_list[3].args[0])
             controls.assert_called_once()
+
+    def test_scoped_targets_and_native_selection(self) -> None:
+        scope = rust_quality.CargoScope("pkthere", "bin", "pkthere")
+        flags = rust_quality.clippy_argv(
+            self.policy,
+            Path("Cargo.toml"),
+            "production",
+            all_features=True,
+            scope=scope,
+            toolchain=rust_quality.Toolchain("rustup", "1.98.0"),
+        )
+        self.assertEqual(flags[:3], ["cargo", "+1.98.0", "clippy"])
+        self.assertIn("--no-deps", flags)
+        self.assertNotIn("--workspace", flags)
+        with self.assertRaises(ValueError):
+            rust_quality.CargoScope("--bad", "bin", "pkthere")
+        with self.assertRaises(ValueError):
+            rust_quality.CargoScope("pkthere", "lib", "unexpected")
+        with patch("build_policy.rust_quality.sys.platform", "freebsd15"):
+            native = rust_quality.Toolchain("native", "1.101.0")
+            native_flags = rust_quality.clippy_argv(
+                self.policy,
+                Path("Cargo.toml"),
+                "test",
+                all_features=False,
+                toolchain=native,
+            )
+            self.assertEqual(native_flags[:2], ["cargo", "clippy"])
+        with patch("build_policy.rust_quality.sys.platform", "linux"):
+            with self.assertRaises(ValueError):
+                rust_quality.Toolchain("native", "1.101.0")

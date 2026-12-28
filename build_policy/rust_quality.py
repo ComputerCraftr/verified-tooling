@@ -7,6 +7,7 @@ import argparse
 from collections.abc import Mapping
 from dataclasses import dataclass
 import importlib
+import json
 import os
 import re
 import shutil
@@ -225,6 +226,7 @@ def clippy_argv(
     json_output: bool = False,
     scope: CargoScope | None = None,
     toolchain: Toolchain | None = None,
+    selection: ManifestSelection | None = None,
 ) -> list[str]:
     """Generate fixed all-targets arguments; callers cannot append lint overrides."""
     if (
@@ -257,12 +259,116 @@ def clippy_argv(
         command.append("--all-features")
     if json_output:
         command.append("--message-format=json")
-    command += ["--", "-D", "warnings"]
+    lint_flags = ["-D", "warnings"]
     for lint in policy.forbid:
-        command += ["-F", lint]
+        lint_flags += ["-F", lint]
     for lint in (*policy.deny, *policy.extras[mode]):
-        command += ["-D", lint]
+        lint_flags += ["-D", lint]
+    if selection is not None:
+        from .manifest_lints import missing_flags
+
+        lint_flags = missing_flags(
+            selection.workspace_manifest, lint_flags, members=selection.members
+        )
+    command += ["--", *lint_flags]
+
     return command
+
+
+@dataclass(frozen=True)
+class ManifestSelection:
+    """Actual Cargo metadata workspace and selected package manifests."""
+
+    workspace_manifest: Path
+    members: tuple[Path, ...]
+
+
+def metadata_selection(
+    manifest: Path, toolchain: Toolchain, *, scope: CargoScope | None = None
+) -> ManifestSelection:
+    """Resolve actual selected packages from one locked Cargo metadata output."""
+    result = process.run(
+        [
+            *_cargo(toolchain),
+            "metadata",
+            "--locked",
+            "--no-deps",
+            "--format-version",
+            "1",
+            "--manifest-path",
+            str(manifest),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        value = dict(pairs)
+        if len(value) != len(pairs):
+            raise ValueError("duplicate Cargo metadata field")
+        return value
+
+    raw: object = json.loads(result.stdout, object_pairs_hook=unique)
+    if not isinstance(raw, dict):
+        raise ValueError("invalid Cargo metadata")
+    meta = cast(dict[str, object], raw)
+    root, member_ids, packages = (
+        meta.get("workspace_root"),
+        meta.get("workspace_members"),
+        meta.get("packages"),
+    )
+    if (
+        not isinstance(root, str)
+        or not Path(root).is_absolute()
+        or not isinstance(member_ids, list)
+        or not isinstance(packages, list)
+    ):
+        raise ValueError("incomplete Cargo metadata")
+    ids = cast(list[object], member_ids)
+    package_list = cast(list[object], packages)
+    if (
+        not ids
+        or any(not isinstance(value, str) for value in ids)
+        or len(set(cast(list[str], ids))) != len(ids)
+    ):
+        raise ValueError("invalid Cargo workspace members")
+    selected: list[Path] = []
+    found: set[str] = set()
+    for raw_package in package_list:
+        if not isinstance(raw_package, dict):
+            raise ValueError("invalid Cargo package")
+        package = cast(dict[str, object], raw_package)
+        ident, name, path = (
+            package.get("id"),
+            package.get("name"),
+            package.get("manifest_path"),
+        )
+        if (
+            not isinstance(ident, str)
+            or not isinstance(name, str)
+            or not isinstance(path, str)
+        ):
+            raise ValueError("invalid Cargo package identity")
+        if ident not in ids:
+            continue
+        if ident in found:
+            raise ValueError("duplicate Cargo package identity")
+        found.add(ident)
+        if scope is None or name == scope.package:
+            candidate = Path(path)
+            if not candidate.is_absolute() or not candidate.is_file():
+                raise ValueError("missing Cargo package manifest")
+            selected.append(candidate.resolve())
+    if (
+        found != set(ids)
+        or not selected
+        or (scope is not None and len(selected) != 1)
+        or len(set(selected)) != len(selected)
+    ):
+        raise ValueError("missing or ambiguous Cargo package selection")
+    workspace = (Path(root) / "Cargo.toml").resolve(strict=True)
+    return ManifestSelection(workspace, tuple(selected))
 
 
 def _check_environment(env: Mapping[str, str]) -> None:
@@ -299,6 +405,7 @@ def run_quality(
     selected = toolchain or Toolchain("rustup", policy.toolchains["stable"])
     verify_toolchain(selected)
     cargo = _cargo(selected)
+    selection = metadata_selection(manifest, selected)
     commands = [
         [
             *cargo,
@@ -319,8 +426,22 @@ def run_quality(
             "--all-targets",
             "--all-features",
         ],
-        clippy_argv(policy, manifest, mode, all_features=False, toolchain=selected),
-        clippy_argv(policy, manifest, mode, all_features=True, toolchain=selected),
+        clippy_argv(
+            policy,
+            manifest,
+            mode,
+            all_features=False,
+            toolchain=selected,
+            selection=selection,
+        ),
+        clippy_argv(
+            policy,
+            manifest,
+            mode,
+            all_features=True,
+            toolchain=selected,
+            selection=selection,
+        ),
     ]
     for command in commands:
         print("Rust quality:", " ".join(command), flush=True)
