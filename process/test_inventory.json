@@ -67,7 +67,7 @@
       "cases": [
         "test_cache_package.CachePackageTests.test_nested_package_imports"
       ],
-      "sha256": "aca6d654a4c1ecdb9123d9e457930009afe16f4efb08a6fb1d79c5f47426aebd"
+      "sha256": "9b561f4ada3a8fd0676f305a77c4561407a1019c671f65aa0069fda2c09ef0d3"
     },
     "tests/test_cache_policy.py": {
       "cases": [
@@ -635,7 +635,7 @@
         "test_teardown_guard.TeardownGuardTests.test_cross_module_teardown_fails_integrated_selection",
         "test_teardown_guard.TeardownGuardTests.test_non_teardown_and_nonidentical_teardown_are_not_candidates"
       ],
-      "sha256": "5c8e87c867ca7a9af3bfeb8b7bc8925b69c21ae6c897bb5a2cae3fb951d67f60"
+      "sha256": "cc868d0efbe8dcd0a57082c9d47b3bee6f1dcaa3c4f8e558502f62e4f75e63ff"
     },
     "tests/test_windows_job.py": {
       "cases": [
