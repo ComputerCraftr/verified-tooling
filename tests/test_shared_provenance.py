@@ -4,7 +4,7 @@ import unittest
 from collections.abc import Callable
 from typing import TypedDict, Unpack
 
-from shared_provenance import Node, Provenance, Token, build_provenance
+from source_ast.shared_provenance import Node, Provenance, Token, build_provenance
 
 
 class BuildChanges(TypedDict, total=False):
