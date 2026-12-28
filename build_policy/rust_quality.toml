@@ -1,0 +1,36 @@
+schema = "verified-tooling-rust-quality-v1"
+forbid = [
+  "dead_code",
+  "unused_imports",
+  "unsafe_op_in_unsafe_fn",
+  "clippy::missing_safety_doc",
+  "clippy::undocumented_unsafe_blocks",
+]
+deny = [
+  "unused_must_use",
+  "clippy::cast_possible_truncation",
+  "clippy::cast_possible_wrap",
+  "clippy::cast_sign_loss",
+  "clippy::expect_used",
+  "clippy::large_enum_variant",
+  "clippy::panic",
+  "clippy::todo",
+  "clippy::unimplemented",
+  "clippy::unreachable",
+  "clippy::unwrap_used",
+]
+
+[modes.production]
+extra_deny = []
+
+[modes.test]
+extra_deny = []
+
+[modes.adapter]
+extra_deny = ["clippy::cognitive_complexity"]
+
+[toolchains]
+verified_on = "2026-12-28"
+stable = "1.101.0"
+msrv = "1.98.0"
+miri = "nightly-2026-12-28"
