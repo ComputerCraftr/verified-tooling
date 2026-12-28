@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 import unittest
 
-from . import ci_coverage, test_inventory
+from . import ci_coverage, reporting, test_inventory
 
 
 def _selected(name: str, modules: list[str], full: bool, *, clients: bool) -> bool:
@@ -161,7 +161,7 @@ def _execute(tests: Path, modules: list[str], full: bool, expected: set[str]) ->
         raise SystemExit("unexpected unittest result type")
     if not result.wasSuccessful() or result.testsRun != len(discovered):
         for failure, _ in (*result.failures, *result.errors):
-            print(f"::error::Native conformance failed in {failure.id()}", flush=True)
+            reporting.error("", f"Native conformance failed in {failure.id()}")
         raise SystemExit("Native conformance failed")
     result.verify(expected)
     require_native(modules, discovered, result)
@@ -212,7 +212,9 @@ def require_native(
             raise SystemExit(f"Required behavior {obligation} did not execute: {case}")
     for name in modules:
         if not any(case.startswith(name + ".") for case in executed):
-            raise SystemExit(f"::error::{name} did not execute on {sys.platform}")
+            message = f"{name} did not execute on {sys.platform}"
+            reporting.error("", message)
+            raise SystemExit(message)
     platform_cases = {
         "test_scratch_retirement.ScratchRetirementTests.test_linux_isolated_entrypoint_retires_verified_tree": "linux",
         "test_group_lifetime.AdoptionTests.test_lone_supervisor_reaps_before_returning": "linux",

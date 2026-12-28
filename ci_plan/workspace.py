@@ -22,6 +22,9 @@ _prefix = (__package__ or "").rpartition(".")[0]
 process = importlib.import_module(
     f"{_prefix}.process.python_process" if _prefix else "process.python_process"
 )
+reporting = importlib.import_module(
+    f"{_prefix}.process.reporting" if _prefix else "process.reporting"
+)
 OUTPUT_LIMIT = 32 * 1024 * 1024
 _HEADER = re.compile(r"^\s*(Running .+ \(.+\)|Doc-tests .+)$")
 _RUNNING = re.compile(r"running ([0-9]+) tests?")
@@ -242,11 +245,6 @@ def _miri_filters(arguments: list[str]) -> tuple[tuple[str, ...], bool]:
     return tuple(filters), exact
 
 
-def _diagnostic(text: str) -> None:
-    if text:
-        print(text[-65536:], end="", flush=True)
-
-
 def _capture(command: list[str], timeout: int) -> tuple[str, int]:
     with tempfile.TemporaryFile() as output:
         env = os.environ | {"CARGO_TERM_COLOR": "never", "NO_COLOR": "1"}
@@ -257,17 +255,17 @@ def _capture(command: list[str], timeout: int) -> tuple[str, int]:
         except BaseException:
             output.seek(0, os.SEEK_END)
             output.seek(max(0, output.tell() - 65536))
-            _diagnostic(output.read().decode("utf-8", errors="replace"))
+            reporting.excerpt(output.read().decode("utf-8", errors="replace"))
             raise
         output.seek(0)
         raw: bytes = output.read(OUTPUT_LIMIT + 1)
     if len(raw) > OUTPUT_LIMIT:
-        _diagnostic(raw[:OUTPUT_LIMIT].decode("utf-8", errors="replace"))
+        reporting.excerpt(raw[:OUTPUT_LIMIT].decode("utf-8", errors="replace"))
         raise ValueError("Cargo test output exceeds limit")
     try:
         return raw.decode("utf-8"), result.returncode
     except UnicodeDecodeError:
-        _diagnostic(raw.decode("utf-8", errors="replace"))
+        reporting.excerpt(raw.decode("utf-8", errors="replace"))
         raise
 
 
@@ -301,7 +299,7 @@ def _compile_workspace(cargo: list[str], timeout: int) -> None:
         raise ValueError("invalid workspace compilation request")
     log, status = _phase("test compilation", [*cargo, "--no-run"], timeout)
     if status:
-        _diagnostic(log)
+        reporting.excerpt(log)
         raise ValueError(_failure_summary("compilation", status, log))
 
 
@@ -328,7 +326,7 @@ def run_workspace(
         outputs.append(text)
         codes.append(code)
         if code != 0:
-            _diagnostic(text)
+            reporting.excerpt(text)
             raise ValueError(_failure_summary(name, code, text))
     incidental = "--workspace" in cargo and not any(
         arg in ("--lib", "--bins", "--bin", "--tests", "--test")
@@ -347,7 +345,7 @@ def run_workspace(
         )
     except ValueError:
         for text in outputs:
-            _diagnostic(text)
+            reporting.excerpt(text)
         raise
     digest = hashlib.sha256(outputs[0].encode("utf-8")).hexdigest()
     print(

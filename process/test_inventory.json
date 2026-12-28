@@ -651,6 +651,14 @@
       ],
       "sha256": "32bb90d9fbf083a02b1cdce23840539bc4fba99ef0a020e4af2b0f6c0d038c7f"
     },
+    "tests/test_reporting.py": {
+      "cases": [
+        "test_reporting.Reporting.test_action_files_reject_extra_records",
+        "test_reporting.Reporting.test_group_closes_without_swallowing_failure",
+        "test_reporting.Reporting.test_injected_commands_and_property_delimiters"
+      ],
+      "sha256": "c9ccc7f51e288503dadf22197061dcf7633523c1d513af6d78396916c742a99f"
+    },
     "tests/test_reusable_targets.py": {
       "cases": [
         "test_reusable_targets.ReusableTargetTests.test_pinned_source_exact_expansion_and_receipts",
