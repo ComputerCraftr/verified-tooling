@@ -25,12 +25,19 @@ release. A missing launch-group identity, live/unknown owner or surviving group
 is retained. Group supervision does not cover a child that changes process
 session or group, and a supervisor crash cannot prove such detached processes
 retired. PID start strings and random generations are not cryptographic identity.
+
+Optional `docker` contains exactly `context` and `engine_id`, and the command
+must begin `docker --context CONTEXT run`. The scheduler owns the CID file and
+unique run label. An unverified or lost CID holds the reservation and scratch;
+recovery requires a previously observed matching container on the same engine,
+then an independent terminal or absent result after the client group is gone.
+The caller must control all clients able to restart an observed stopped
+container. A run removed before it is first observed remains held. These
+provisions do not cover malicious detached clients or hostile daemon changes.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 import importlib
 import json
 import math
@@ -48,8 +55,14 @@ import time
 from typing import Any, Protocol, cast
 from uuid import uuid4
 
-from .runtime import create_run_scratch
+from .runtime import RuntimePaths, create_run_scratch, resource_directory
 from .platforms import supported
+from .docker_lifecycle import ContainerIdentity, observe
+from .shard import shard_id
+from .profile import expand
+from .resources import resources, stored_resources, resources_conflict
+from .scheduler_lock import SchedulerError as SchedulerError
+from .scheduler_lock import transaction as _transaction
 
 
 class _Groups(Protocol):
@@ -77,12 +90,9 @@ process = cast(
     ),
 )
 _REQUEST_SCHEMA = "verified-tooling-scheduler-request-v1"
+_FAIR_REQUEST_SCHEMA = "verified-tooling-scheduler-request-v2"
 _RECEIPT_SCHEMA = "verified-tooling-scheduler-receipt-v1"
 _STATE_SCHEMA = "verified-tooling-scheduler-state-v1"
-
-
-class SchedulerError(RuntimeError):
-    """Admission or evidence could not be established safely."""
 
 
 class SchedulerCancelled(SchedulerError):
@@ -96,6 +106,12 @@ def _object(value: object, keys: set[str]) -> dict[str, object]:
     if set(obj) != keys:
         raise ValueError("unexpected or missing scheduler fields")
     return obj
+
+
+def _has_key(value: object, key: str) -> bool:
+    if not isinstance(value, dict):
+        return False
+    return key in cast(dict[object, object], value)
 
 
 def _integer(value: object, *, minimum: int = 0) -> int:
@@ -264,94 +280,10 @@ def _available(root: Path) -> tuple[int, int, int, float]:
     return cpus, memory, free, load
 
 
-def _pin_admission_lock(directory: Path, identity: tuple[int, int]) -> None:
-    """Create once and then verify the private admission lock's inode pin."""
-    path = directory / "admission.identity"
-    encoded = (json.dumps(list(identity), separators=(",", ":")) + "\n").encode("ascii")
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    except FileExistsError:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-        try:
-            info = os.fstat(fd)
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_uid != os.getuid()
-                or stat.S_IMODE(info.st_mode) != 0o600
-                or info.st_nlink != 1
-                or info.st_size > 256
-            ):
-                raise SchedulerError("unsafe admission identity")
-            current = os.read(fd, 257)
-        finally:
-            os.close(fd)
-        if current != encoded:
-            raise SchedulerError("admission lock identity changed")
-    else:
-        try:
-            info = os.fstat(fd)
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_uid != os.getuid()
-                or stat.S_IMODE(info.st_mode) != 0o600
-                or info.st_nlink != 1
-            ):
-                raise SchedulerError("unsafe admission identity")
-            if os.write(fd, encoded) != len(encoded):
-                raise SchedulerError("short admission identity write")
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        root = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            os.fsync(root)
-        finally:
-            os.close(root)
-
-
-@contextmanager
-def _transaction(directory: Path, deadline: float) -> Iterator[tuple[int, int]]:
-    fcntl = importlib.import_module("fcntl")
-    path = directory / "admission.lock"
-    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    try:
-        opened = os.fstat(fd)
-        if (
-            not stat.S_ISREG(opened.st_mode)
-            or opened.st_uid != os.getuid()
-            or stat.S_IMODE(opened.st_mode) != 0o600
-            or opened.st_nlink != 1
-        ):
-            raise SchedulerError("unsafe admission lock")
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TimeoutError("admission transaction timed out")
-                time.sleep(min(0.02, remaining))
-        identity = (opened.st_dev, opened.st_ino)
-        _pin_admission_lock(directory, identity)
-        visible = path.lstat()
-        if (
-            not stat.S_ISREG(visible.st_mode)
-            or (visible.st_dev, visible.st_ino) != identity
-        ):
-            raise SchedulerError("admission lock identity changed")
-        yield identity
-        visible = path.lstat()
-        if (visible.st_dev, visible.st_ino) != (opened.st_dev, opened.st_ino):
-            raise SchedulerError("admission lock identity changed")
-    finally:
-        os.close(fd)
-
-
 def _receipt(
     entry: dict[str, object], status: str, exit_code: int | None
 ) -> dict[str, object]:
-    return {
+    record: dict[str, object] = {
         "schema": _RECEIPT_SCHEMA,
         "job_id": entry["job_id"],
         "generation": entry["generation"],
@@ -359,10 +291,16 @@ def _receipt(
         "exit_code": exit_code,
         "scratch": entry["scratch"],
     }
+    if "shard" in entry:
+        record["shard_id"] = entry["shard"]
+    return record
 
 
 def _read_state(
-    directory: Path, limits: dict[str, object], lock_identity: tuple[int, int]
+    directory: Path,
+    limits: dict[str, object],
+    lock_identity: tuple[int, int],
+    profile: str,
 ) -> dict[str, object]:
     path = directory / "state.json"
     if not path.exists() and not path.is_symlink():
@@ -372,15 +310,20 @@ def _read_state(
             "next_ticket": 0,
             "entries": [],
             "lock_identity": list(lock_identity),
+            "profile": profile,
         }
     if path.is_symlink() or not path.is_file():
         raise SchedulerError("unsafe scheduler state")
     if path.stat().st_size > 16 * 1024 * 1024:
         raise SchedulerError("scheduler state exceeds size bound")
     raw: object = json.loads(path.read_bytes())
-    state = _object(
-        raw, {"schema", "limits", "next_ticket", "entries", "lock_identity"}
-    )
+    state_keys = {"schema", "limits", "next_ticket", "entries", "lock_identity"}
+    if _has_key(raw, "profile"):
+        state_keys.add("profile")
+    state = _object(raw, state_keys)
+    stored_profile = state.get("profile", "v1")
+    if stored_profile != profile:
+        raise SchedulerError("scheduler profile differs; drain and migrate explicitly")
     if (
         state["schema"] != _STATE_SCHEMA
         or state["limits"] != limits
@@ -395,21 +338,23 @@ def _read_state(
 def _entries(state: dict[str, object]) -> list[dict[str, object]]:
     result: list[dict[str, object]] = []
     for raw in cast(list[object], state["entries"]):
-        entry = _object(
-            raw,
-            {
-                "job_id",
-                "generation",
-                "pid",
-                "start",
-                "ticket",
-                "phase",
-                "group",
-                "claims",
-                "resources",
-                "scratch",
-            },
-        )
+        entry_keys = {
+            "job_id",
+            "generation",
+            "pid",
+            "start",
+            "ticket",
+            "phase",
+            "group",
+            "claims",
+            "resources",
+            "scratch",
+        }
+        if _has_key(raw, "docker"):
+            entry_keys.add("docker")
+        if _has_key(raw, "shard"):
+            entry_keys.add("shard")
+        entry = _object(raw, entry_keys)
         if not isinstance(entry["job_id"], str) or not re.fullmatch(
             r"[0-9a-f]{32}", entry["job_id"]
         ):
@@ -418,6 +363,11 @@ def _entries(state: dict[str, object]) -> list[dict[str, object]]:
             r"[0-9a-f]{32}", entry["generation"]
         ):
             raise SchedulerError("invalid scheduler generation")
+        if "shard" in entry and (
+            not isinstance(entry["shard"], str)
+            or not re.fullmatch(r"[0-9a-f]{64}", entry["shard"])
+        ):
+            raise SchedulerError("invalid stored shard")
         _integer(entry["pid"], minimum=1)
         _integer(entry["ticket"])
         if entry["phase"] not in {
@@ -432,7 +382,7 @@ def _entries(state: dict[str, object]) -> list[dict[str, object]]:
         claims = _object(entry["claims"], {"cpu_units", "memory_bytes", "disk_bytes"})
         for name, value in claims.items():
             _integer(value, minimum=1 if name == "cpu_units" else 0)
-        _stored_resources(entry["resources"])
+        stored_resources(entry["resources"])
         if not isinstance(entry["scratch"], str):
             raise SchedulerError("invalid scheduler scratch")
         result.append(entry)
@@ -445,6 +395,9 @@ def _entries(state: dict[str, object]) -> list[dict[str, object]]:
 
 def _recover(directory: Path, state: dict[str, object]) -> list[dict[str, object]]:
     result: list[dict[str, object]] = []
+    deferred: list[dict[str, object]] = []
+    docker_probed = False
+    probed_pending: dict[str, object] | None = None
     entries = _entries(state)
     try:
         starts = _cached_start_table() if entries else {}
@@ -455,16 +408,60 @@ def _recover(directory: Path, state: dict[str, object]) -> list[dict[str, object
             result.append(entry)
             continue
         phase = entry["phase"]
+        docker_result: str | None = None
         if phase == "launching" or (
             phase in {"running", "uncertain"}
             and (entry["group"] is None or not _group_absent(entry))
         ):
             result.append(entry)
             continue
-        scratch = Path(cast(str, entry["scratch"]))
-        if scratch.parent != directory or scratch.is_symlink() or not scratch.is_dir():
-            raise SchedulerError("unsafe abandoned scratch")
-        receipt = scratch / "receipt.json"
+        if "docker" in entry and phase in {
+            "launching",
+            "running",
+            "uncertain",
+            "completed",
+        }:
+            docker = _object(entry["docker"], {"context", "engine_id", "cid", "label"})
+            cid = docker["cid"]
+            if not all(
+                isinstance(docker[k], str)
+                for k in ("context", "engine_id", "label", "cid")
+            ):
+                result.append(entry)
+                continue
+            if docker_probed:
+                deferred.append(entry)
+                continue
+            docker_probed = True
+            try:
+                identity = ContainerIdentity(
+                    cast(str, docker["context"]),
+                    cast(str, docker["engine_id"]),
+                    cast(str, cid),
+                    "verified-tooling.scheduler",
+                    cast(str, docker["label"]),
+                )
+                docker_result = observe(identity, timeout=1)
+                if docker_result not in {"terminal", "absent"}:
+                    probed_pending = entry
+                    continue
+            except (OSError, ValueError):
+                probed_pending = entry
+                continue
+        scratch_value = cast(str, entry["scratch"])
+        if scratch_value:
+            scratch = Path(scratch_value)
+            if (
+                scratch.parent != directory
+                or scratch.is_symlink()
+                or not scratch.is_dir()
+            ):
+                raise SchedulerError("unsafe abandoned scratch")
+            receipt = scratch / "receipt.json"
+        else:
+            if phase not in {"waiting", "reserved"}:
+                raise SchedulerError("missing active scratch")
+            receipt = directory / f"receipt-{entry['job_id']}.json"
         if receipt.is_symlink():
             raise SchedulerError("unsafe completion receipt")
         if receipt.is_file():
@@ -504,79 +501,19 @@ def _recover(directory: Path, state: dict[str, object]) -> list[dict[str, object
             continue
         else:
             _atomic(receipt, _receipt(entry, "abandoned", None))
+        if docker_result is not None:
+            recorded: object = json.loads(receipt.read_bytes())
+            if not isinstance(recorded, dict):
+                raise SchedulerError("invalid Docker recovery receipt")
+            durable = cast(dict[str, object], recorded)
+            durable["docker"] = entry["docker"]
+            durable["docker_observation"] = docker_result
+            _atomic(receipt, durable)
+    result.extend(deferred)
+    if probed_pending is not None:
+        result.append(probed_pending)
     state["entries"] = result
     return result
-
-
-def _resources(value: object) -> list[str]:
-    if not isinstance(value, list):
-        raise ValueError("resources must be a list")
-    items = cast(list[object], value)
-    if len(items) > 128:
-        raise ValueError("too many resource keys")
-    normalized: list[str] = []
-    for item in items:
-        if not isinstance(item, str) or "\0" in item or len(item) > 512:
-            raise ValueError("invalid resource key")
-        kind, separator, key = item.partition(":")
-        if (
-            not separator
-            or kind not in {"target", "cache", "prune", "daemon"}
-            or not key
-        ):
-            raise ValueError("unknown resource kind or empty key")
-        if kind == "daemon":
-            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", key):
-                raise ValueError("invalid daemon key")
-        else:
-            path = Path(key)
-            if not path.is_absolute():
-                raise ValueError("filesystem resource must be absolute")
-            key = str(path.resolve(strict=False))
-        normalized.append(f"{kind}:{key}")
-    if len(set(normalized)) != len(normalized):
-        raise ValueError("duplicate resource key")
-    return sorted(normalized)
-
-
-def _stored_resources(value: object) -> list[str]:
-    if not isinstance(value, list):
-        raise SchedulerError("invalid scheduler resources")
-    items = cast(list[object], value)
-    if len(items) > 128 or any(not isinstance(item, str) for item in items):
-        raise SchedulerError("invalid scheduler resources")
-    strings = cast(list[str], items)
-    if strings != sorted(set(strings)):
-        raise SchedulerError("scheduler resources are not canonical")
-    for item in strings:
-        kind, separator, key = item.partition(":")
-        if not separator or not key or "\0" in key or len(item) > 512:
-            raise SchedulerError("invalid scheduler resources")
-        if kind == "daemon":
-            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", key):
-                raise SchedulerError("invalid scheduler daemon")
-        elif (
-            kind not in {"target", "cache", "prune"}
-            or not os.path.isabs(key)
-            or os.path.normpath(key) != key
-        ):
-            raise SchedulerError("invalid scheduler filesystem resource")
-    return strings
-
-
-def _resources_conflict(left: list[str], right: list[str]) -> bool:
-    for first in left:
-        first_kind, first_key = first.split(":", 1)
-        for second in right:
-            second_kind, second_key = second.split(":", 1)
-            if "daemon" in (first_kind, second_kind):
-                if first_kind == second_kind and first_key == second_key:
-                    return True
-            else:
-                a, b = Path(first_key), Path(second_key)
-                if a.is_relative_to(b) or b.is_relative_to(a):
-                    return True
-    return False
 
 
 def _fits(
@@ -589,7 +526,7 @@ def _fits(
         return False
     keys = cast(list[str], entry["resources"])
     if any(
-        _resources_conflict(keys, cast(list[str], item["resources"])) for item in active
+        resources_conflict(keys, cast(list[str], item["resources"])) for item in active
     ):
         return False
     claimed = {
@@ -617,10 +554,28 @@ def _fits(
 
 def _validate(
     value: object,
-) -> tuple[Path, dict[str, object], dict[str, object], list[str]]:
-    payload = _object(value, {"schema", "runtime_root", "limits", "request", "command"})
-    if payload["schema"] != _REQUEST_SCHEMA:
-        raise ValueError("unknown scheduler request schema")
+) -> tuple[
+    Path,
+    dict[str, object],
+    dict[str, object],
+    list[str],
+    dict[str, object] | None,
+    str | None,
+]:
+    keys = {"schema", "runtime_root", "limits", "request", "command"}
+    if _has_key(value, "docker"):
+        keys.add("docker")
+    if _has_key(value, "shard"):
+        keys.add("shard")
+    payload = _object(value, keys)
+    if payload["schema"] == _FAIR_REQUEST_SCHEMA:
+        if "shard" not in payload:
+            raise ValueError("fair scheduler request requires a shard")
+        fair_id: str | None = shard_id(payload["shard"])
+    elif payload["schema"] == _REQUEST_SCHEMA and "shard" not in payload:
+        fair_id = None
+    else:
+        raise ValueError("unknown or malformed scheduler request schema")
     root = payload["runtime_root"]
     if not isinstance(root, str) or not Path(root).is_absolute():
         raise ValueError("runtime_root must be absolute")
@@ -659,7 +614,7 @@ def _validate(
             raise ValueError(f"request exceeds configured {key}")
     _duration(request["wait_seconds"], maximum=3600)
     _duration(request["timeout_seconds"], maximum=86400)
-    request["resources"] = _resources(request["resources"])
+    request["resources"] = resources(request["resources"])
     command = payload["command"]
     if not isinstance(command, list):
         raise ValueError("invalid command")
@@ -670,16 +625,30 @@ def _validate(
         or any(not isinstance(arg, str) or not arg or "\0" in arg for arg in args)
     ):
         raise ValueError("invalid command")
-    return Path(root), limits, request, cast(list[str], args)
+    docker: dict[str, object] | None = None
+    if "docker" in payload:
+        docker = _object(payload["docker"], {"context", "engine_id"})
+        context, engine = docker["context"], docker["engine_id"]
+        if not isinstance(context, str) or not isinstance(engine, str):
+            raise ValueError("invalid Docker identity")
+        ContainerIdentity(context, engine, "0" * 64, "verified-tooling.scheduler", "0")
+        if args[:4] != ["docker", "--context", context, "run"]:
+            raise ValueError("Docker mode requires explicit context and docker run")
+        for arg in args[4:]:
+            assert isinstance(arg, str)
+            if arg.startswith(("-l", "--label", "--cidfile")):
+                raise ValueError("Docker label and CID are scheduler-owned")
+    return Path(root), limits, request, cast(list[str], args), docker, fair_id
 
 
 def run_request(value: object, *, stdout: int | None = None) -> dict[str, object]:
     """Queue, supervise, durably record, then release one resource reservation."""
     if os.name != "posix" or not supported(sys.platform):
         raise SchedulerError("scheduler requires a supported POSIX platform")
-    root, limits, request, command = _validate(value)
-    paths = create_run_scratch(root, "scheduler")
-    directory = paths.resource_dir
+    root, limits, request, command, docker_config, fair_id = _validate(expand(value))
+    profile = "fair-v2:no-bridge" if fair_id is not None else "v1"
+    directory = resource_directory(root, "scheduler")
+    paths: RuntimePaths | None = None
     job_id, generation = uuid4().hex, uuid4().hex
     pid, start = os.getpid(), _start(os.getpid())
     deadline = time.monotonic() + _duration(request["wait_seconds"], maximum=3600)
@@ -695,8 +664,12 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             name: request[name] for name in ("cpu_units", "memory_bytes", "disk_bytes")
         },
         "resources": sorted(cast(list[str], request["resources"])),
-        "scratch": str(paths.run_dir),
+        "scratch": "",
     }
+    if fair_id is not None:
+        entry["shard"] = fair_id
+    if docker_config is not None:
+        entry["docker"] = {**docker_config, "cid": None, "label": generation}
     pending: list[int] = []
 
     def interrupted(signum: int, _frame: object) -> None:
@@ -721,9 +694,11 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
         group: int | None = None,
         receipt: dict[str, object] | None = None,
         remove: bool = False,
+        docker_cid: str | None = None,
+        admitted_scratch: str | None = None,
     ) -> None:
         with _transaction(directory, transaction_deadline()) as lock_identity:
-            state = _read_state(directory, limits, lock_identity)
+            state = _read_state(directory, limits, lock_identity, profile)
             entries = _recover(directory, state)
             own = next(
                 (
@@ -736,8 +711,23 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             if own is None:
                 raise SchedulerError("scheduler reservation is missing")
             if receipt is not None:
-                _atomic(paths.run_dir / "receipt.json", receipt)
+                receipt_path = (
+                    paths.run_dir / "receipt.json"
+                    if paths is not None
+                    else directory / f"receipt-{job_id}.json"
+                )
+                _atomic(receipt_path, receipt)
             own["phase"] = phase
+            if admitted_scratch is not None:
+                own["scratch"] = admitted_scratch
+                entry["scratch"] = admitted_scratch
+            if docker_cid is not None:
+                stored = _object(
+                    own.get("docker"), {"context", "engine_id", "cid", "label"}
+                )
+                stored["cid"] = docker_cid
+                own["docker"] = stored
+                entry["docker"] = stored
             if group is not None:
                 own["group"] = group
             if remove:
@@ -747,8 +737,14 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
 
     try:
         with _transaction(directory, deadline) as lock_identity:
-            state = _read_state(directory, limits, lock_identity)
+            state = _read_state(directory, limits, lock_identity, profile)
             entries = _recover(directory, state)
+            if fair_id is not None and any(
+                item.get("shard") == fair_id for item in entries
+            ):
+                duplicate = _receipt(entry, "duplicate", None)
+                duplicate["shard_id"] = fair_id
+                return duplicate
             if len(entries) >= 256:
                 raise SchedulerError("scheduler queue is full")
             entry["ticket"] = _integer(state["next_ticket"])
@@ -763,7 +759,7 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             if time.monotonic() >= deadline:
                 raise TimeoutError("scheduler admission timed out")
             with _transaction(directory, deadline) as lock_identity:
-                state = _read_state(directory, limits, lock_identity)
+                state = _read_state(directory, limits, lock_identity, profile)
                 entries = _recover(directory, state)
                 own = next(
                     (
@@ -794,6 +790,19 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             raise SchedulerCancelled(
                 f"reserved request interrupted by signal {pending[0]}"
             )
+        paths = create_run_scratch(root, "scheduler")
+        if paths.resource_dir != directory:
+            raise SchedulerError("resource directory changed after admission")
+        update("reserved", admitted_scratch=str(paths.run_dir))
+        if docker_config is not None:
+            command = [
+                *command[:4],
+                "--cidfile",
+                str(paths.run_dir / "docker.cid"),
+                "--label",
+                f"verified-tooling.scheduler={generation}",
+                *command[4:],
+            ]
         # Persist this state before spawning. An owner death before on_spawn is
         # deliberately unrecoverable: the child group identity may be unknown.
         update("launching")
@@ -801,9 +810,50 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
         def started(group: int) -> None:
             update("running", group=group)
 
+        last_probe = 0.0
+        last_docker_observation: str | None = None
+
+        def check_docker() -> bool:
+            nonlocal last_docker_observation
+            if docker_config is None:
+                return True
+            path = paths.run_dir / "docker.cid"
+            try:
+                info = path.lstat()
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_uid != os.getuid()
+                    or info.st_size > 65
+                ):
+                    return False
+                cid = path.read_text(encoding="ascii").strip()
+                identity = ContainerIdentity(
+                    cast(str, docker_config["context"]),
+                    cast(str, docker_config["engine_id"]),
+                    cid,
+                    "verified-tooling.scheduler",
+                    generation,
+                )
+                observed = observe(identity, timeout=1)
+                if observed in {"active", "terminal"}:
+                    last_docker_observation = observed
+                    update("running", docker_cid=cid)
+                    return observed == "terminal"
+                stored = cast(dict[str, object], entry["docker"])
+                if observed == "absent" and stored["cid"] == cid:
+                    last_docker_observation = observed
+                    return True
+                return False
+            except (OSError, ValueError, UnicodeError):
+                return False
+
         def check_cancelled() -> None:
+            nonlocal last_probe
             if pending:
                 raise groups.GroupInterrupted(pending[0])
+            if docker_config is not None and time.monotonic() - last_probe >= 1:
+                last_probe = time.monotonic()
+                check_docker()
 
         try:
             spawn_may_exist = True
@@ -826,12 +876,24 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             update("uncertain", receipt=result)
             return result
         except Exception as error:
+            if docker_config is not None:
+                result = _receipt(entry, "unverified", None)
+                result["error"] = str(error)[:500]
+                update("uncertain", receipt=result)
+                return result
             result = _receipt(entry, "error", None)
             result["error"] = str(error)[:500]
             update("completed", receipt=result)
             update("completed", remove=True)
             return result
+        if docker_config is not None and not check_docker():
+            result = _receipt(entry, "unverified", None)
+            update("uncertain", receipt=result)
+            return result
         result = _receipt(entry, status, exit_code)
+        if docker_config is not None:
+            result["docker"] = entry["docker"]
+            result["docker_observation"] = last_docker_observation
         update("completed", receipt=result)
         update("completed", remove=True)
         return result

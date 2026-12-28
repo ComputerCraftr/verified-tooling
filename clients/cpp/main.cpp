@@ -24,7 +24,7 @@ int main() {
     if (python == nullptr || *python == '\0') {
         python = "python3";
     }
-    const char* const args[] = {python, "-m", module, nullptr};
+    const char* const args[] = {python, "-B", "-m", module, nullptr};
 #if defined(_WIN32)
     const auto result = _spawnvp(_P_WAIT, python, args);
     if (result != -1) {

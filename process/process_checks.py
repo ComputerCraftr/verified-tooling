@@ -20,6 +20,10 @@ def main() -> None:
                 "test_group_lifetime",
                 "test_host_lease",
                 "test_host_scheduler",
+                "test_host_runtime",
+                "test_host_shard",
+                "test_docker_lifecycle",
+                "test_docker_scheduler",
             ]
         )
     elif os.name == "nt":

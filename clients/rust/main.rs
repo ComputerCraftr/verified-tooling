@@ -21,7 +21,7 @@ fn main() -> ExitCode {
         .filter(|path| !path.is_empty())
         .unwrap_or_else(|| "python3".into());
     let mut command = Command::new(python);
-    command.arg("-m").arg(module);
+    command.arg("-B").arg("-m").arg(module);
 
     // Replace this process on POSIX: signals, standard streams, and exit status
     // reach the scheduler directly without an intermediate lock owner.

@@ -166,18 +166,33 @@ class NativeSchedulerClients(unittest.TestCase):
                 "raise SystemExit(8 if expired else 0)",
             )
         )
+        profile = root / "host profile.json"
+        if not profile.exists():
+            profile.write_text(
+                json.dumps(
+                    {
+                        "schema": "verified-tooling-host-profile-v1",
+                        "legacy_lock": None,
+                        "limits": {
+                            "max_parallel": 1,
+                            "cpu_units": 1,
+                            "memory_bytes": 0,
+                            "disk_bytes": 0,
+                            "min_free_memory_bytes": 0,
+                            "min_free_disk_bytes": 0,
+                            "max_load_milli": 0,
+                        },
+                    }
+                )
+            )
+            profile.chmod(0o600)
         return {
-            "schema": "verified-tooling-scheduler-request-v1",
-            "runtime_root": str(root),
-            "limits": {
-                "max_parallel": 1,
-                "cpu_units": 1,
-                "memory_bytes": 0,
-                "disk_bytes": 0,
-                "min_free_memory_bytes": 0,
-                "min_free_disk_bytes": 0,
-                "max_load_milli": 0,
-            },
+            "schema": "verified-tooling-profile-job-v1",
+            "profile": str(profile),
+            "source": "fixture:two-native-clients",
+            "scope": entered.name,
+            "toolchain": sys.version,
+            "features": [],
             "request": {
                 "cpu_units": 1,
                 "memory_bytes": 0,

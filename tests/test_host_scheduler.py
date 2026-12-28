@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -324,6 +325,79 @@ class SchedulerTests(unittest.TestCase):
             (self.root / "release").touch()
         self.assertNotEqual(child.wait(timeout=10), 0)
 
+    def test_profile_clients_share_a_queue_and_cannot_override_limits(self) -> None:
+        template = self.payload(command=self.command("shared"))
+        config = self.root / "host profile.json"
+        config.write_text(
+            json.dumps(
+                {
+                    "schema": "verified-tooling-host-profile-v1",
+                    "limits": template["limits"],
+                    "legacy_lock": None,
+                }
+            )
+        )
+        config.chmod(0o600)
+        job: dict[str, object] = {
+            "schema": "verified-tooling-profile-job-v1",
+            "profile": str(config),
+            "request": template["request"],
+            "source": "tree:fixed",
+            "scope": "native",
+            "features": ["release", "neon"],
+            "toolchain": "fixture",
+            "command": template["command"],
+        }
+        first = self.start(job)
+        try:
+            self.wait_for(self.root / "shared-ready")
+            other = self.start({**job, "features": ["neon", "release"]})
+            self.assertEqual(self.finish(other)[1]["status"], "duplicate")
+            linked = self.root / "alias"
+            linked.symlink_to(config)
+            invalid: list[dict[str, object]] = [
+                {"limits": {}},
+                {"runtime_root": str(self.root)},
+                {"profile": str(linked)},
+            ]
+            for changes in invalid:
+                self.assertEqual(
+                    self.finish(self.start({**job, **changes}))[1]["status"], "error"
+                )
+            config.chmod(0o644)
+            self.assertEqual(self.finish(self.start(job))[1]["status"], "error")
+            self.assertEqual(len(list(self.root.glob("host-*/run-*"))), 1)
+        finally:
+            (self.root / "shared-release").touch()
+            self.assertEqual(self.finish(first)[1]["status"], "passed")
+
+    def test_fair_shard_duplicate_and_profile_refusal(self) -> None:
+        payload = self.payload(command=self.command("fair"))
+        payload["schema"] = "verified-tooling-scheduler-request-v2"
+        payload["shard"] = {
+            "source": "commit:abc",
+            "scope": "proof",
+            "toolchain": "rust:1",
+            "host": socket.gethostname(),
+            "platform": sys.platform,
+            "features": ["a", "b"],
+        }
+        first = self.start(payload)
+        try:
+            self.wait_for(self.root / "fair-ready")
+            duplicate = self.start(payload)
+            code, result = self.finish(duplicate)
+            self.assertEqual((code, result["status"]), (1, "duplicate"))
+            self.assertEqual(result["scratch"], "")
+            self.assertEqual(len(list(self.root.glob("host-*/run-*"))), 1)
+            incompatible = self.start(self.payload())
+            self.assertEqual(self.finish(incompatible)[1]["status"], "error")
+            self.assertEqual(len(self.state()["entries"]), 1)
+            (self.root / "fair-release").touch()
+            self.assertEqual(self.finish(first)[1]["status"], "passed")
+        finally:
+            (self.root / "fair-release").touch()
+
     def test_measured_free_is_not_double_charged(self) -> None:
         fits = cast(
             Callable[
@@ -561,12 +635,16 @@ class SchedulerTests(unittest.TestCase):
             while len(self.state()["entries"]) != 2 and time.monotonic() < deadline:
                 time.sleep(0.01)
             self.assertEqual(len(self.state()["entries"]), 2)
+            self.assertEqual(len(list(self.root.glob("host-*/run-*"))), 1)
             os.kill(second.pid, signal.SIGTERM)
             code, result = self.finish(second)
             self.assertEqual(
                 (code, result["status"]), (128 + signal.SIGTERM, "interrupted")
             )
-            self.assertTrue((Path(result["scratch"]) / "receipt.json").is_file())
+            self.assertEqual(result["scratch"], "")
+            receipts = list(self.root.glob(f"host-*/receipt-{result['job_id']}.json"))
+            self.assertEqual(len(receipts), 1)
+            self.assertEqual(json.loads(receipts[0].read_text()), result)
             self.assertEqual(len(self.state()["entries"]), 1)
             (self.root / "one-release").touch()
             self.assertEqual(self.finish(first)[1]["status"], "passed")
