@@ -13,10 +13,11 @@ from importlib.metadata import version
 import json
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import tomllib
 from typing import Any
+
+from . import pyright_runtime
 
 _prefix = (__package__ or "").rpartition(".")[0]
 process = importlib.import_module(
@@ -217,6 +218,7 @@ def check(root: Path, files: list[str]) -> None:
 
 def check_pyright(root: Path, config: Path, files: list[str]) -> None:
     """Pyright 1.1.414 skips hidden descendants even with explicit argv."""
+    runtime = pyright_runtime.resolve()
     groups: dict[Path, list[str]] = {}
     for name in files:
         path = root / name
@@ -234,7 +236,7 @@ def check_pyright(root: Path, config: Path, files: list[str]) -> None:
         groups.setdefault(base, []).append(str(path.absolute()))
     for base, paths in groups.items():
         if base == root:
-            _pyright(root, config, paths)
+            _pyright(runtime, root, config, paths)
             continue
         # Keep original paths, package roots, configured interpreter and strictness.
         settings = (
@@ -259,41 +261,33 @@ def check_pyright(root: Path, config: Path, files: list[str]) -> None:
                 ),
                 encoding="utf8",
             )
-            _pyright(root, temporary, paths)
+            _pyright(runtime, root, temporary, paths)
         finally:
             temporary.unlink(missing_ok=True)
 
 
-def _pyright(root: Path, config: Path, paths: list[str]) -> None:
-    print(
-        f"Checking {len(paths)} sources with pyright {version('pyright')}", flush=True
-    )
-    try:
-        result = process.run(
-            process.python_argv(
-                "source",
-                "-m",
-                "pyright",
-                "--outputjson",
-                "--pythonpath",
-                sys.executable,
-                "--project",
-                str(config.resolve()),
-                *paths,
-            ),
-            cwd=root,
-            check=True,
-            stdout=process.PIPE,
-            text=True,
+def _pyright(
+    runtime: pyright_runtime.Runtime, root: Path, config: Path, paths: list[str]
+) -> None:
+    for batch in pyright_runtime.batches(runtime, config, paths):
+        print(
+            f"Checking {len(batch.files)} sources with pyright {pyright_runtime.PYRIGHT} on Node {pyright_runtime.NODE}",
+            flush=True,
         )
-    except subprocess.CalledProcessError as error:
-        print(error.stdout, flush=True)
-        raise
-    summary = json.loads(result.stdout)["summary"]
-    if summary["filesAnalyzed"] != len(paths) or summary["errorCount"] != 0:
-        raise ValueError(
-            f"Pyright coverage mismatch for {len(paths)} sources: {summary}"
-        )
+        try:
+            result = process.run(
+                list(batch.argv),
+                env=batch.environment(),
+                cwd=root,
+                check=True,
+                stdout=process.PIPE,
+                text=True,
+                timeout=300,
+            )
+        except subprocess.CalledProcessError as error:
+            print(error.stdout, flush=True)
+            raise
+        batch.validate(result.stdout)
 
 
 def run(
