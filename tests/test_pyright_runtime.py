@@ -10,7 +10,7 @@ from quality import pyright_runtime as runtime
 
 class RuntimeTests(unittest.TestCase):
     def test_no_fallback_installer(self) -> None:
-        with patch.object(runtime.shutil, "which", return_value=None):
+        with patch("quality.pyright_runtime.shutil.which", return_value=None):
             with self.assertRaisesRegex(ValueError, "install Node"):
                 runtime.resolve()
         with patch.object(runtime.process, "check_output", return_value="v26.0.0"):

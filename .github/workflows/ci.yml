@@ -70,4 +70,7 @@ jobs:
           copyback: "false"
           disable-cache: true
           prepare: env ASSUME_ALWAYS_YES=yes pkg install -y python312 rust
-          run: python3.12 -B -m process.process_checks
+          run: |
+            set -e
+            python3.12 -B -m build_policy.native_identity
+            python3.12 -B -m process.process_checks

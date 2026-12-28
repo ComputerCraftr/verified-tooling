@@ -103,6 +103,33 @@ class RustQualityTests(unittest.TestCase):
             self.assertIn("--all-features", run.call_args_list[3].args[0])
             controls.assert_called_once()
 
+    def test_tarball_versions_require_native_package_identity(self) -> None:
+        with patch("build_policy.rust_quality.sys.platform", "freebsd15"):
+            native = rust_quality.Toolchain("native", "1.101.0")
+        rustup = rust_quality.Toolchain("rustup", "1.101.0")
+        compiler = "rustc 1.101.0 (built from a source tarball)"
+        clippy = "clippy 0.1.101"
+        rust_quality.verify_versions(native, compiler, clippy)
+        for pair in [(rustup, clippy), (native, "clippy 0.1.100")]:
+            with self.assertRaises(ValueError):
+                rust_quality.verify_versions(pair[0], compiler, pair[1])
+        with self.assertRaisesRegex(ValueError, "identity mismatch"):
+            rust_quality.verify_versions(
+                native,
+                "rustc 1.101.0 (1234567 2026-12-24)",
+                clippy + " (abcdef0 2026-12-24)",
+            )
+        with (
+            patch("build_policy.rust_quality.shutil.which", return_value=__file__),
+            patch.object(
+                rust_quality.process,
+                "check_output",
+                side_effect=["rust-1", "rust-1", "rust-2"],
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, "identities differ"):
+                rust_quality.verify_package()
+
     def test_scoped_targets_and_native_selection(self) -> None:
         scope = rust_quality.CargoScope("pkthere", "bin", "pkthere")
         flags = rust_quality.clippy_argv(

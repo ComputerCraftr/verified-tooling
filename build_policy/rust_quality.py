@@ -20,6 +20,9 @@ from typing import Any, Literal, Protocol, cast
 
 
 class _Processes(Protocol):
+    def check_output(
+        self, args: list[str], *, text: Literal[True], timeout: int
+    ) -> str: ...
     def run(self, *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]: ...
 
 
@@ -135,37 +138,54 @@ def verify_toolchain(toolchain: Toolchain) -> None:
         text=True,
         check=True,
     ).stdout.strip()
-    rust_match = re.fullmatch(
-        r"rustc ([0-9]+\.[0-9]+\.[0-9]+) \(([0-9a-f]+) [^)]+\)", compiler
-    )
-    clippy_match = re.fullmatch(
-        r"clippy [0-9]+\.[0-9]+\.[0-9]+ \(([0-9a-f]+) [^)]+\)", clippy
-    )
-    if (
-        rust_match is None
-        or clippy_match is None
-        or rust_match.group(1) != toolchain.version
-        or not (
-            rust_match.group(2).startswith(clippy_match.group(1))
-            or clippy_match.group(1).startswith(rust_match.group(2))
-        )
-    ):
-        raise ValueError("Rust/Clippy version or build identity mismatch")
+    verify_versions(toolchain, compiler, clippy)
     if toolchain.kind == "native":
-        paths = [shutil.which(name) for name in ("rustc", "clippy-driver")]
-        if any(path is None for path in paths):
-            raise ValueError("native Rust tools unavailable")
-        owners = [
-            process.run(
-                ["pkg", "which", "-q", str(Path(cast(str, path)).resolve())],
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.strip()
-            for path in paths
-        ]
-        if not owners[0] or owners[0] != owners[1]:
-            raise ValueError("native rustc and Clippy package identities differ")
+        verify_package()
+
+
+def verify_versions(toolchain: Toolchain, compiler: str, clippy: str) -> None:
+    """Rustup requires matching Git builds. FreeBSD source packages can omit Git metadata."""
+    release = toolchain.version
+    major, minor, _patch = release.split(".")
+    expected = (f"rustc {release}", f"clippy 0.{major}.{minor}")
+    hashes: list[str] = []
+    for text, prefix in zip((compiler, clippy), expected, strict=True):
+        details = (
+            text.removesuffix(" (built from a source tarball)")
+            if toolchain.kind == "native"
+            else text
+        )
+        if details == prefix and toolchain.kind == "native":
+            continue
+        match = re.fullmatch(
+            re.escape(prefix) + r" \(([0-9a-f]{7,40}) [^)]+\)", details
+        )
+        if not match:
+            raise ValueError(f"unexpected tool version {text!r}, expected {prefix}")
+        hashes.append(match.group(1))
+    if len(hashes) == 2 and not (
+        hashes[0].startswith(hashes[1]) or hashes[1].startswith(hashes[0])
+    ):
+        raise ValueError("Rust/Clippy build identity mismatch")
+
+
+def verify_package() -> None:
+    """Require one actual FreeBSD package for the compiler, driver and cargo subcommand."""
+    owners: set[str] = set()
+    for name in ("rustc", "clippy-driver", "cargo-clippy"):
+        path = shutil.which(name)
+        if not path:
+            raise ValueError(f"missing package tool: {name}")
+        owner = process.check_output(
+            ["pkg", "which", "-q", str(Path(path).resolve(strict=True))],
+            text=True,
+            timeout=15,
+        ).strip()
+        if not owner or len(owner.splitlines()) != 1:
+            raise ValueError(f"unverified native package: {name}")
+        owners.add(owner)
+    if len(owners) != 1:
+        raise ValueError("native rustc and Clippy package identities differ")
 
 
 def _items(value: object, expected: frozenset[str]) -> tuple[str, ...]:
