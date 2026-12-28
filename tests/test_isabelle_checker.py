@@ -198,6 +198,14 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(len(report.revision), 64)
         self.assertEqual(report.compared, 1)
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO support required")
+    def test_fifo_source_is_refused_without_blocking(self) -> None:
+        file = self.repo / "Example.thy"
+        file.unlink()
+        os.mkfifo(file)
+        with self.assertRaisesRegex(ValueError, "unsafe tracked source"):
+            check.check(self.repo, self.base, "fixture")
+
     def test_checkout_root_is_required(self) -> None:
         nested = self.repo / "nested"
         nested.mkdir()
