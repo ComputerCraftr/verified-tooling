@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from . import cargo_events
 import importlib
 import json
 import os
@@ -301,6 +302,7 @@ class ManifestSelection:
 
     workspace_manifest: Path
     members: tuple[Path, ...]
+    targets: dict[cargo_events.Target, bool] = field(default_factory=dict)
 
 
 def metadata_selection(
@@ -329,7 +331,10 @@ def metadata_selection(
             raise ValueError("duplicate Cargo metadata field")
         return value
 
-    raw: object = json.loads(result.stdout, object_pairs_hook=unique)
+    return _members(json.loads(result.stdout, object_pairs_hook=unique), scope)
+
+
+def _workspace(raw: object) -> tuple[str, set[str], list[object]]:
     if not isinstance(raw, dict):
         raise ValueError("invalid Cargo metadata")
     meta = cast(dict[str, object], raw)
@@ -353,6 +358,12 @@ def metadata_selection(
         or len(set(cast(list[str], ids))) != len(ids)
     ):
         raise ValueError("invalid Cargo workspace members")
+    return root, set(cast(list[str], ids)), package_list
+
+
+def _members(raw: object, scope: CargoScope | None) -> ManifestSelection:
+    root, ids, package_list = _workspace(raw)
+    targets: dict[cargo_events.Target, bool] = {}
     selected: list[Path] = []
     found: set[str] = set()
     for raw_package in package_list:
@@ -380,6 +391,7 @@ def metadata_selection(
             if not candidate.is_absolute() or not candidate.is_file():
                 raise ValueError("missing Cargo package manifest")
             selected.append(candidate.resolve())
+            targets.update(cargo_events.targets(package))
     if (
         found != set(ids)
         or not selected
@@ -388,7 +400,7 @@ def metadata_selection(
     ):
         raise ValueError("missing or ambiguous Cargo package selection")
     workspace = (Path(root) / "Cargo.toml").resolve(strict=True)
-    return ManifestSelection(workspace, tuple(selected))
+    return ManifestSelection(workspace, tuple(selected), targets)
 
 
 def check_environment(env: Mapping[str, str]) -> None:
@@ -409,6 +421,40 @@ def check_environment(env: Mapping[str, str]) -> None:
             upper.startswith("CARGO_TARGET_") and upper.endswith("_RUSTFLAGS")
         ):
             raise ValueError(f"unreviewed inherited Rust lint override: {name}")
+
+
+def run_step(command: list[str], selection: ManifestSelection) -> None:
+    command = command.copy()
+    capture = "check" in command or "clippy" in command
+    if capture and "--message-format=json" not in command:
+        command.insert(
+            command.index("--") if "--" in command else len(command),
+            "--message-format=json",
+        )
+    print("Rust quality:", " ".join(command), flush=True)
+    result = process.run(
+        command,
+        check=False,
+        text=True,
+        stdout=subprocess.PIPE if capture else None,
+        env={
+            **os.environ,
+            "CLIPPY_CONF_DIR": str(Path(__file__).resolve().parent / "presets"),
+        },
+    )
+    if result.returncode:
+        if result.stdout:
+            print(result.stdout[-65536:], flush=True)
+        result.check_returncode()
+    if capture:
+        print(
+            cargo_events.verify(
+                result.stdout,
+                selection.targets,
+                all_features="--all-features" in command,
+            ),
+            flush=True,
+        )
 
 
 def run_quality(
@@ -464,15 +510,7 @@ def run_quality(
         ),
     ]
     for command in commands:
-        print("Rust quality:", " ".join(command), flush=True)
-        process.run(
-            command,
-            check=True,
-            env={
-                **os.environ,
-                "CLIPPY_CONF_DIR": str(Path(__file__).resolve().parent / "presets"),
-            },
-        )
+        run_step(command, selection)
     if controls:
         parent = Path(tempfile.gettempdir())
         run_controls(policy, mode=mode, parent=parent, toolchain=selected)

@@ -87,6 +87,9 @@ class RustQualityTests(unittest.TestCase):
             selection = rust_quality.ManifestSelection(manifest, (manifest,))
             with (
                 patch.object(rust_quality.process, "run") as run,
+                patch.object(
+                    rust_quality.cargo_events, "verify", return_value="verified"
+                ) as verify,
                 patch.object(rust_quality, "verify_toolchain"),
                 patch.object(
                     rust_quality, "metadata_selection", return_value=selection
@@ -94,6 +97,7 @@ class RustQualityTests(unittest.TestCase):
                 patch("build_policy.rust_quality_controls.run_controls") as controls,
             ):
                 rust_quality.run_quality(manifest, "adapter", controls=True)
+            self.assertEqual(verify.call_count, 3)
             self.assertEqual(run.call_count, 4)
             for call in run.call_args_list:
                 self.assertEqual(

@@ -8,7 +8,6 @@
     "build_policy/pe.py validate_msvc_executable cognitive 38 df6c84150f13f36f9138edf5ae13fb81aca1b2870e8c9f31851f9ccae8444536",
     "build_policy/policy.py validate_cpp_inputs cognitive 60 03dc52769661544d124fd6163f610081f3abbdb49c8a042b3586f701e268cc71",
     "build_policy/policy.py validate_rust_inputs cognitive 135 fc434bcad45f9f3432db7623755f709155a3888ded5710f20fe6d63e8cf51f16",
-    "build_policy/rust_quality.py metadata_selection cognitive 27 3b8df969e18b04ee88f92f4e76a5669dd28c1ef52281256368af0048c1f4cdf7",
     "ci_plan/change_scope.py parse_policy cognitive 28 7cc61883899cedef806d725e52cabe7d1bd653022b327a785b7addc8276261c2",
     "ci_plan/change_scope.py select cognitive 50 8e278cf0d989985ee88801e20152e8b7e3f712834541c67b275e88072ae15ee6",
     "ci_plan/guest_cache.py _groups cognitive 28 c3fd5de734b9f93964493d96c3e09a78dcc308492028769eb421afed749800ad",
