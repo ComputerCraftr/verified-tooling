@@ -1,25 +1,70 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Run native conformance suites without a tool-install dependency."""
+"""Require native supervision tests, optionally in the full Linux suite."""
 
+import argparse
 import os
 from pathlib import Path
+import sys
 import unittest
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--full", action="store_true")
     tests = Path(__file__).resolve().parent / "tests"
     modules = ["test_python_process", "test_process_observer"]
     if os.name == "posix":
-        modules.extend(["test_process_group", "test_group_lifetime", "test_host_lease"])
+        modules.extend(
+            [
+                "test_process_group",
+                "test_group_lifetime",
+                "test_host_lease",
+                "test_host_scheduler",
+            ]
+        )
     elif os.name == "nt":
         modules.append("test_windows_job")
     else:
         raise RuntimeError("No native process supervisor")
-    for module in modules:
-        suite = unittest.TestLoader().discover(str(tests), pattern=f"{module}.py")
-        result = unittest.TextTestRunner(verbosity=2).run(suite)
-        if not result.wasSuccessful() or result.testsRun == 0 or result.skipped:
-            raise SystemExit(f"{module} required native coverage missing or failed")
+    patterns = (
+        ["test*.py"] if parser.parse_args().full else [f"{name}.py" for name in modules]
+    )
+    suite = unittest.TestSuite(
+        unittest.TestLoader().discover(str(tests), pattern=pattern)
+        for pattern in patterns
+    )
+    if os.name == "posix":
+        suite.addTests(
+            unittest.TestLoader().discover(str(tests.parent / "clients/tests"))
+        )
+        modules.append("test_clients")
+    pending = list(suite)
+    discovered: set[str] = set()
+    while pending:
+        item = pending.pop()
+        if isinstance(item, unittest.TestSuite):
+            pending.extend(item)
+        elif item.id() in discovered:
+            raise SystemExit(f"Duplicate test {item.id()}")
+        else:
+            discovered.add(item.id())
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if not result.wasSuccessful() or result.testsRun != len(discovered):
+        raise SystemExit("Native conformance failed")
+    executed = discovered.difference(test.id() for test, _ in result.skipped)
+    for name in modules:
+        if not any(case.startswith(name + ".") for case in executed):
+            raise SystemExit(f"{name} did not execute")
+    platform_cases = {
+        "test_host_scheduler.SchedulerTests.test_macos_rejects_multiple_slots": "darwin",
+        "test_host_scheduler.SchedulerTests.test_native_linux_two_overlap_and_third_times_out": "linux",
+    }
+    for case, platform in platform_cases.items():
+        if sys.platform == platform and case not in executed:
+            raise SystemExit(f"{case} is required on {platform}")
+    for test, reason in result.skipped:
+        if test.id().split(".")[0] in modules and test.id() not in platform_cases:
+            raise SystemExit(f"Required test {test.id()} skipped: {reason}")
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ jobs:
         run: python -B commit_policy.py check "$BEFORE" "$GITHUB_SHA"
       - run: python -B -m pip install --no-compile -r requirements-quality.txt
       - run: python -B python_quality.py
-      - run: python -B -m unittest discover -s tests -v
+      - run: python -B process_checks.py --full
   process:
     strategy:
       fail-fast: false
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.12"
+          python-version: ${{ runner.os == 'macOS' && '3.14' || '3.12' }}
       - run: python -B process_checks.py
   freebsd:
     runs-on: ubuntu-latest
@@ -51,5 +51,5 @@ jobs:
           arch: x86_64
           copyback: "false"
           disable-cache: true
-          prepare: env ASSUME_ALWAYS_YES=yes pkg install -y python312
+          prepare: env ASSUME_ALWAYS_YES=yes pkg install -y python312 rust
           run: python3.12 -B process_checks.py
