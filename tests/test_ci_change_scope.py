@@ -177,7 +177,7 @@ class ChangeScopeTests(unittest.TestCase):
             excluded_gitlinks=frozenset({"verified_tooling"}),
         )
         with mock.patch(
-            "ci_plan.change_scope._changes", wraps=change_scope._changes
+            "ci_plan.change_scope._changes", wraps=getattr(change_scope, "_changes")
         ) as diff:
             selected = select_commit(self.root, base, candidate, **options)
             self.assertEqual(selected.selection.reason, "critical dependency affected")
