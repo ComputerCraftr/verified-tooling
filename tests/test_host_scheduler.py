@@ -1,0 +1,532 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Real-process scheduler controls with only private temporary locks."""
+
+from collections.abc import Callable
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from typing import Any, cast
+from unittest.mock import patch
+
+from host_lease import scheduler
+import python_process as process
+
+
+@unittest.skipUnless(
+    sys.platform in ("darwin", "linux") or sys.platform.startswith("freebsd"),
+    "POSIX scheduler",
+)
+class SchedulerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+
+    def payload(
+        self,
+        *,
+        parallel: int = 1,
+        resource: str = "target:/fixture/a",
+        wait: float = 2,
+        command: list[str] | None = None,
+    ) -> dict[str, object]:
+        return {
+            "schema": "verified-tooling-scheduler-request-v1",
+            "runtime_root": str(self.root),
+            "limits": {
+                "max_parallel": parallel,
+                "cpu_units": 8,
+                "memory_bytes": 1024**3,
+                "disk_bytes": 1024**3,
+                "min_free_memory_bytes": 0,
+                "min_free_disk_bytes": 0,
+                "max_load_milli": 0,
+            },
+            "request": {
+                "cpu_units": 1,
+                "memory_bytes": 1,
+                "disk_bytes": 1,
+                "resources": [resource],
+                "wait_seconds": wait,
+                "timeout_seconds": 10,
+            },
+            "command": command or [sys.executable, "-B", "-c", "pass"],
+        }
+
+    def command(self, name: str) -> list[str]:
+        ready, release, done = (
+            self.root / f"{name}-{n}" for n in ("ready", "release", "done")
+        )
+        code = "\n".join(
+            (
+                "from pathlib import Path",
+                "import sys,time",
+                "Path(sys.argv[1]).touch()",
+                "while not Path(sys.argv[2]).exists(): time.sleep(.01)",
+                "Path(sys.argv[3]).touch()",
+            )
+        )
+        return [sys.executable, "-B", "-c", code, str(ready), str(release), str(done)]
+
+    def wait_for(self, path: Path, timeout: float = 6) -> None:
+        deadline = time.monotonic() + timeout
+        while not path.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(path.exists(), f"timed out waiting for {path.name}")
+
+    def start(
+        self, payload: dict[str, object], *, simulated_parallel: bool = False
+    ) -> subprocess.Popen[str]:
+        if simulated_parallel:
+            code = "import host_lease.scheduler as s; s.sys.platform='linux'; s._available=lambda _: (8, 1<<40, 1<<40, 0.0); s.main()"
+            argv = process.python_argv("source", "-c", code)
+        else:
+            argv = process.python_argv("source", "-m", "host_lease.scheduler")
+        child = process.Popen(
+            argv,
+            stdin=process.PIPE,
+            stdout=process.PIPE,
+            stderr=process.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertIsNotNone(child.stdin)
+        assert child.stdin is not None
+        child.stdin.write(json.dumps(payload))
+        child.stdin.close()
+        return child
+
+    def finish(self, child: subprocess.Popen[str]) -> tuple[int, dict[str, Any]]:
+        code = child.wait(timeout=8)
+        assert child.stdout is not None and child.stderr is not None
+        output, error = child.stdout.read(), child.stderr.read()
+        child.stdout.close()
+        child.stderr.close()
+        self.assertTrue(output, error)
+        return code, cast(dict[str, Any], json.loads(output))
+
+    def state(self) -> dict[str, Any]:
+        paths = list(self.root.glob("host-*/state.json"))
+        self.assertEqual(len(paths), 1)
+        return cast(dict[str, Any], json.loads(paths[0].read_bytes()))
+
+    def test_one_slot_actual_contention_timeout(self) -> None:
+        first = self.start(self.payload(command=self.command("one")))
+        try:
+            self.wait_for(self.root / "one-ready")
+            second = self.start(self.payload(wait=0.2))
+            code, result = self.finish(second)
+            self.assertEqual(code, 1)
+            self.assertEqual(result["status"], "timeout")
+            self.assertEqual(len(self.state()["entries"]), 1)
+            (self.root / "one-release").touch()
+            code, result = self.finish(first)
+            self.assertEqual((code, result["status"]), (0, "passed"))
+            self.assertTrue((self.root / "one-done").exists())
+            self.assertEqual(self.state()["entries"], [])
+        finally:
+            (self.root / "one-release").touch()
+            if first.poll() is None:
+                first.terminate()
+                first.wait(timeout=5)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS one-slot policy")
+    def test_macos_rejects_multiple_slots(self) -> None:
+        with self.assertRaises(ValueError):
+            scheduler.run_request(self.payload(parallel=2))
+
+    @unittest.skipUnless(
+        sys.platform == "linux" and (os.cpu_count() or 0) >= 2,
+        "native Linux parallel capacity",
+    )
+    def test_native_linux_two_overlap_and_third_times_out(self) -> None:
+        first = self.start(
+            self.payload(
+                parallel=2,
+                resource="target:/fixture/a",
+                command=self.command("native-one"),
+            )
+        )
+        second = None
+        try:
+            self.wait_for(self.root / "native-one-ready")
+            second = self.start(
+                self.payload(
+                    parallel=2,
+                    resource="target:/fixture/b",
+                    command=self.command("native-two"),
+                )
+            )
+            self.wait_for(self.root / "native-two-ready")
+            self.assertFalse((self.root / "native-one-done").exists())
+            third = self.start(
+                self.payload(parallel=2, resource="target:/fixture/c", wait=0.3)
+            )
+            self.assertEqual(self.finish(third)[1]["status"], "timeout")
+            self.assertEqual(len(self.state()["entries"]), 2)
+            (self.root / "native-one-release").touch()
+            (self.root / "native-two-release").touch()
+            self.assertEqual(self.finish(first)[1]["status"], "passed")
+            self.assertEqual(self.finish(second)[1]["status"], "passed")
+        finally:
+            (self.root / "native-one-release").touch()
+            (self.root / "native-two-release").touch()
+            for child in (first, second):
+                if child is not None and child.poll() is None:
+                    child.terminate()
+                    child.wait(timeout=5)
+
+    def test_two_overlap_third_times_out_and_resource_conflict(self) -> None:
+        first = self.start(
+            self.payload(
+                parallel=2, resource="target:/fixture/a", command=self.command("one")
+            ),
+            simulated_parallel=True,
+        )
+        second = None
+        try:
+            self.wait_for(self.root / "one-ready")
+            conflict = self.start(
+                self.payload(parallel=2, resource="prune:/fixture/a/sub", wait=0.2),
+                simulated_parallel=True,
+            )
+            self.assertEqual(self.finish(conflict)[1]["status"], "timeout")
+            second = self.start(
+                self.payload(
+                    parallel=2,
+                    resource="target:/fixture/b",
+                    command=self.command("two"),
+                ),
+                simulated_parallel=True,
+            )
+            self.wait_for(self.root / "two-ready")
+            self.assertFalse((self.root / "one-done").exists())
+            third = self.start(
+                self.payload(parallel=2, resource="target:/fixture/c", wait=0.2),
+                simulated_parallel=True,
+            )
+            self.assertEqual(self.finish(third)[1]["status"], "timeout")
+            self.assertEqual(len(self.state()["entries"]), 2)
+            (self.root / "one-release").touch()
+            (self.root / "two-release").touch()
+            self.assertEqual(self.finish(first)[1]["status"], "passed")
+            self.assertEqual(self.finish(second)[1]["status"], "passed")
+            self.assertEqual(self.state()["entries"], [])
+        finally:
+            (self.root / "one-release").touch()
+            (self.root / "two-release").touch()
+            for child in (first, second):
+                if child is not None and child.poll() is None:
+                    child.terminate()
+                    child.wait(timeout=5)
+
+    def test_fifo_waiters_and_reservations(self) -> None:
+        first = self.start(
+            self.payload(
+                parallel=1, resource="target:/fixture/a", command=self.command("one")
+            ),
+            simulated_parallel=True,
+        )
+        second = third = None
+        try:
+            self.wait_for(self.root / "one-ready")
+            second = self.start(
+                self.payload(
+                    parallel=1,
+                    resource="target:/fixture/b",
+                    wait=5,
+                    command=self.command("two"),
+                ),
+                simulated_parallel=True,
+            )
+            deadline = time.monotonic() + 5
+            while len(self.state()["entries"]) < 2 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(len(self.state()["entries"]), 2)
+            third = self.start(
+                self.payload(
+                    parallel=1,
+                    resource="target:/fixture/c",
+                    wait=5,
+                    command=self.command("three"),
+                ),
+                simulated_parallel=True,
+            )
+            while len(self.state()["entries"]) < 3 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(len(self.state()["entries"]), 3)
+            (self.root / "one-release").touch()
+            self.wait_for(self.root / "two-ready")
+            self.assertFalse((self.root / "three-ready").exists())
+            (self.root / "two-release").touch()
+            self.wait_for(self.root / "three-ready")
+            (self.root / "three-release").touch()
+            for child in (first, second, third):
+                self.assertEqual(self.finish(child)[1]["status"], "passed")
+            self.assertEqual(self.state()["entries"], [])
+        finally:
+            for name in ("one", "two", "three"):
+                (self.root / f"{name}-release").touch()
+            for cleanup_child in (first, second, third):
+                if cleanup_child is not None and cleanup_child.poll() is None:
+                    cleanup_child.terminate()
+                    cleanup_child.wait(timeout=5)
+
+    def test_measured_free_is_not_double_charged(self) -> None:
+        fits = cast(
+            Callable[
+                [dict[str, object], list[dict[str, object]], dict[str, object], Path],
+                bool,
+            ],
+            getattr(scheduler, "_fits"),
+        )
+        limits: dict[str, object] = {
+            "max_parallel": 2,
+            "cpu_units": 8,
+            "memory_bytes": 100,
+            "disk_bytes": 100,
+            "min_free_memory_bytes": 5,
+            "min_free_disk_bytes": 5,
+            "max_load_milli": 0,
+        }
+        incoming: dict[str, object] = {
+            "claims": {"cpu_units": 1, "memory_bytes": 20, "disk_bytes": 20},
+            "resources": [],
+        }
+        active: list[dict[str, object]] = [
+            {
+                "claims": {"cpu_units": 1, "memory_bytes": 70, "disk_bytes": 70},
+                "resources": [],
+            }
+        ]
+        with patch("host_lease.scheduler._available", return_value=(8, 30, 30, 0.0)):
+            self.assertTrue(fits(incoming, active, limits, self.root))
+        with patch("host_lease.scheduler._available", return_value=(8, 24, 30, 0.0)):
+            self.assertFalse(fits(incoming, active, limits, self.root))
+
+    def test_replaced_admission_lock_and_changed_limits_fail_closed(self) -> None:
+        first = self.start(self.payload())
+        self.assertEqual(self.finish(first)[1]["status"], "passed")
+        state_path = next(self.root.glob("host-*/state.json"))
+        directory = state_path.parent
+        lock = directory / "admission.lock"
+        lock.rename(directory / "old-admission.lock")
+        second = self.start(self.payload())
+        code, result = self.finish(second)
+        self.assertEqual(code, 1)
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(json.loads(state_path.read_bytes())["entries"], [])
+
+    def test_different_capacity_policy_is_refused(self) -> None:
+        first = self.start(self.payload())
+        self.assertEqual(self.finish(first)[1]["status"], "passed")
+        changed = self.payload()
+        limits = cast(dict[str, object], changed["limits"])
+        limits["memory_bytes"] = 2048**3
+        second = self.start(changed)
+        code, result = self.finish(second)
+        self.assertEqual(code, 1)
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(self.state()["entries"], [])
+
+    def test_reused_pid_and_unknown_owner_are_fail_closed(self) -> None:
+        entry: dict[str, object] = {
+            "pid": os.getpid(),
+            "start": "definitely-not-this-start",
+        }
+        owner_state = cast(
+            Callable[[dict[str, object]], str], getattr(scheduler, "_owner_state")
+        )
+        self.assertEqual(owner_state(entry), "dead")
+        with patch("host_lease.scheduler._start", side_effect=OSError("unavailable")):
+            self.assertEqual(owner_state(entry), "unknown")
+        with patch("host_lease.scheduler.os.kill", side_effect=PermissionError):
+            self.assertEqual(owner_state(entry), "unknown")
+
+    def test_unknown_launch_window_stays_reserved_after_owner_death(self) -> None:
+        code = "import os; import host_lease.scheduler as s; s.groups.run_group=lambda *a,**k: os._exit(91); s.main()"
+        child = process.Popen(
+            process.python_argv("source", "-c", code),
+            stdin=process.PIPE,
+            stdout=process.PIPE,
+            stderr=process.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        assert child.stdin is not None
+        child.stdin.write(json.dumps(self.payload()))
+        child.stdin.close()
+        self.assertEqual(child.wait(timeout=5), 91)
+        for stream in (child.stdout, child.stderr):
+            if stream is not None:
+                stream.close()
+        entries = self.state()["entries"]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["phase"], "launching")
+        self.assertIsNone(entries[0]["group"])
+        next_child = self.start(self.payload(wait=0.2))
+        self.assertEqual(self.finish(next_child)[1]["status"], "timeout")
+        self.assertEqual(self.state()["entries"][0]["phase"], "launching")
+
+    def test_forged_completion_receipt_does_not_release_reservation(self) -> None:
+        first = self.start(self.payload())
+        self.assertEqual(self.finish(first)[1]["status"], "passed")
+        state_path = next(self.root.glob("host-*/state.json"))
+        state = cast(dict[str, Any], json.loads(state_path.read_bytes()))
+        scratch = state_path.parent / "run-forged"
+        scratch.mkdir(mode=0o700)
+        job, generation = "a" * 32, "b" * 32
+        entry: dict[str, object] = {
+            "job_id": job,
+            "generation": generation,
+            "pid": 99999999,
+            "start": "old",
+            "ticket": state["next_ticket"],
+            "phase": "completed",
+            "group": None,
+            "claims": {"cpu_units": 1, "memory_bytes": 0, "disk_bytes": 0},
+            "resources": [],
+            "scratch": str(scratch),
+        }
+        state["next_ticket"] += 1
+        state["entries"] = [entry]
+        state_path.write_text(json.dumps(state))
+        (scratch / "receipt.json").write_text(
+            json.dumps(
+                {
+                    "schema": "verified-tooling-scheduler-receipt-v1",
+                    "job_id": job,
+                    "generation": generation,
+                }
+            )
+        )
+        next_child = self.start(self.payload(wait=0.5))
+        code, result = self.finish(next_child)
+        self.assertEqual(code, 1)
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(len(self.state()["entries"]), 1)
+
+    def test_unsupported_platform_fails_before_scratch(self) -> None:
+        with patch("host_lease.scheduler.supported", return_value=False):
+            with self.assertRaises(scheduler.SchedulerError):
+                scheduler.run_request(self.payload())
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_cli_keeps_child_output_off_receipt_stdout(self) -> None:
+        code = (
+            "import sys; print('child-stdout'); print('child-stderr',file=sys.stderr)"
+        )
+        child = self.start(self.payload(command=[sys.executable, "-B", "-c", code]))
+        status = child.wait(timeout=5)
+        assert child.stdout is not None and child.stderr is not None
+        output, error = child.stdout.read(), child.stderr.read()
+        child.stdout.close()
+        child.stderr.close()
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads(output)["status"], "passed")
+        self.assertIn("child-stdout", error)
+        self.assertIn("child-stderr", error)
+
+    def test_dead_owner_with_live_group_is_held_then_recovered(self) -> None:
+        first = self.start(self.payload(command=self.command("orphan")))
+        try:
+            self.wait_for(self.root / "orphan-ready")
+            deadline = time.monotonic() + 5
+            while (
+                self.state()["entries"][0]["phase"] != "running"
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+            self.assertEqual(self.state()["entries"][0]["phase"], "running")
+            os.kill(first.pid, signal.SIGKILL)
+            self.assertNotEqual(first.wait(timeout=5), 0)
+            blocker = self.start(self.payload(wait=0.2))
+            self.assertEqual(self.finish(blocker)[1]["status"], "timeout")
+            self.assertEqual(len(self.state()["entries"]), 1)
+            (self.root / "orphan-release").touch()
+            self.wait_for(self.root / "orphan-done")
+            recovering = self.start(self.payload(wait=4))
+            code, receipt = self.finish(recovering)
+            self.assertEqual((code, receipt["status"]), (0, "passed"))
+            self.assertEqual(self.state()["entries"], [])
+            abandoned: list[dict[str, Any]] = []
+            for path in self.root.glob("host-*/run-*/receipt.json"):
+                value = cast(dict[str, Any], json.loads(path.read_bytes()))
+                if value["status"] == "abandoned":
+                    abandoned.append(value)
+            self.assertEqual(len(abandoned), 1)
+        finally:
+            (self.root / "orphan-release").touch()
+            if first.poll() is None:
+                first.terminate()
+                first.wait(timeout=5)
+            for stream in (first.stdout, first.stderr):
+                if stream is not None:
+                    stream.close()
+
+    def test_running_sigterm_waits_for_child_and_releases(self) -> None:
+        ready, done = (self.root / name for name in ("running-ready", "running-done"))
+        script = "\n".join(
+            (
+                "from pathlib import Path",
+                "import signal,sys,time",
+                "def stop(*_): time.sleep(.2); Path(sys.argv[2]).touch(); raise SystemExit(0)",
+                "signal.signal(signal.SIGTERM,stop)",
+                "Path(sys.argv[1]).touch()",
+                "while True: time.sleep(.02)",
+            )
+        )
+        child = self.start(
+            self.payload(
+                command=[sys.executable, "-B", "-c", script, str(ready), str(done)]
+            )
+        )
+        try:
+            self.wait_for(ready)
+            os.kill(child.pid, signal.SIGTERM)
+            code, result = self.finish(child)
+            self.assertEqual(
+                (code, result["status"]), (128 + signal.SIGTERM, "interrupted")
+            )
+            self.assertTrue(done.exists())
+            self.assertEqual(self.state()["entries"], [])
+            self.assertEqual(
+                json.loads((Path(result["scratch"]) / "receipt.json").read_bytes()),
+                result,
+            )
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=5)
+
+    def test_waiter_sigterm_rolls_back_and_publishes_receipt(self) -> None:
+        first = self.start(self.payload(command=self.command("one")))
+        second = None
+        try:
+            self.wait_for(self.root / "one-ready")
+            second = self.start(self.payload(wait=5))
+            deadline = time.monotonic() + 5
+            while len(self.state()["entries"]) != 2 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(len(self.state()["entries"]), 2)
+            os.kill(second.pid, signal.SIGTERM)
+            code, result = self.finish(second)
+            self.assertEqual(
+                (code, result["status"]), (128 + signal.SIGTERM, "interrupted")
+            )
+            self.assertTrue((Path(result["scratch"]) / "receipt.json").is_file())
+            self.assertEqual(len(self.state()["entries"]), 1)
+            (self.root / "one-release").touch()
+            self.assertEqual(self.finish(first)[1]["status"], "passed")
+        finally:
+            (self.root / "one-release").touch()
+            for child in (first, second):
+                if child is not None and child.poll() is None:
+                    child.terminate()
+                    child.wait(timeout=5)
