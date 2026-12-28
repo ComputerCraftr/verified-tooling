@@ -99,7 +99,7 @@ def violations(root: Path, before: str, after: str) -> list[str]:
     ids = [before, *introduced]
     messages = _messages(root, ids)
     _, previous = _commit(messages[0])
-    failures = []
+    failures: list[str] = []
     for parent, oid, commit in zip(ids[:-1], introduced, messages[1:], strict=True):
         parents, line = _commit(commit)
         if parents != [parent.encode("ascii")]:
@@ -114,7 +114,7 @@ def violations(root: Path, before: str, after: str) -> list[str]:
 
 def check_push(root: Path, updates: Iterable[bytes]) -> None:
     for line in updates:
-        local, new, remote, old = line.rstrip(b"\n").split(b" ")
+        _local, new, remote, old = line.rstrip(b"\n").split(b" ")
         if remote == b"refs/heads/main":
             errors = violations(root, old.decode("ascii"), new.decode("ascii"))
             if errors:

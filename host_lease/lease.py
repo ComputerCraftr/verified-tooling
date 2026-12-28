@@ -117,6 +117,13 @@ class Lease:
         self._owner_thread = threading.get_ident()
         self._unsafe = False
 
+    @property
+    def retirement_uncertain(self) -> bool:
+        return self._unsafe
+
+    def invalidate(self) -> None:
+        self._open = False
+
     def assert_current(self) -> None:
         if not self._open:
             raise LeaseChanged("lease is no longer held")
@@ -132,7 +139,7 @@ class Lease:
         ):
             raise LeaseChanged("caller-owned lock inode changed")
 
-    def _verify_receipt(self) -> None:
+    def verify_receipt(self) -> None:
         if self._receipt_path.is_symlink():
             raise LeaseChanged("owner receipt changed")
         try:
@@ -158,7 +165,7 @@ class Lease:
         An unprovable or non-quiescent group poisons the lease for this process.
         """
         if not command or any(
-            not isinstance(part, str) or not part for part in command
+            not isinstance(cast(object, part), str) or not part for part in command
         ):
             raise ValueError("command must contain nonempty strings")
         if timeout is not None:
@@ -170,11 +177,11 @@ class Lease:
         ):
             raise RuntimeError("child supervision requires the acquiring main thread")
         self.assert_current()
-        self._verify_receipt()
+        self.verify_receipt()
 
         def check() -> None:
             self.assert_current()
-            self._verify_receipt()
+            self.verify_receipt()
 
         try:
             return _groups.run_group(
@@ -243,18 +250,18 @@ def acquire(
         try:
             yield lease
         finally:
-            if lease._unsafe:
+            if lease.retirement_uncertain:
                 raise LeaseChanged(
                     "process-group cleanup is unverified; lease remains held"
                 )
             lease.assert_current()
-            lease._verify_receipt()
+            lease.verify_receipt()
             _write_receipt(receipt_path, {**record, "state": "released"})
     finally:
         if lease is not None:
-            lease._open = False
+            lease.invalidate()
         with _guard:
-            if lease is not None and lease._unsafe and fd >= 0:
+            if lease is not None and lease.retirement_uncertain and fd >= 0:
                 _poisoned_fds.append(fd)
             else:
                 if fd >= 0:

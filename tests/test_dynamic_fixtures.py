@@ -11,7 +11,7 @@ import python_process as process
 
 class DynamicFixtureTests(unittest.TestCase):
     def test_expected_cases_and_diagnostics(self) -> None:
-        names = []
+        names: list[str] = []
 
         def fake_run(
             command: list[str], **kwargs: object

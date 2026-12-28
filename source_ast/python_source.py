@@ -7,6 +7,7 @@ import ast
 from dataclasses import dataclass
 import io
 import sys
+from typing import cast
 import tokenize
 
 from .shared_provenance import Node, Provenance, build_provenance
@@ -59,7 +60,7 @@ def parse_source(name: str, source: bytes) -> tuple[ast.Module, Provenance]:
                 child_role = field
                 children.append(collect(value, (*path, child_role), child_role))
             elif isinstance(value, list):
-                for index, item in enumerate(value):
+                for index, item in enumerate(cast(list[object], value)):
                     if isinstance(item, ast.AST):
                         child_role = f"{field}[{index}]"
                         children.append(collect(item, (*path, child_role), child_role))

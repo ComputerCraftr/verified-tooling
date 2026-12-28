@@ -59,7 +59,9 @@ def run_group(
         raise RuntimeError("supervision requires the main thread")
     if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
         raise RuntimeError("supervision requires default SIGCHLD")
-    if not command or any(not isinstance(part, str) or not part for part in command):
+    if not command or any(
+        not isinstance(cast(object, part), str) or not part for part in command
+    ):
         raise ValueError("command must contain nonempty strings")
     for value in (timeout, cleanup_seconds):
         if value is not None and (

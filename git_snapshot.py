@@ -54,7 +54,7 @@ def read_objects(
         lines = sizes.read((length + 64) * len(oids) + 1).splitlines()
         if len(lines) != len(oids):
             raise ValueError("invalid object metadata count")
-        counts = []
+        counts: list[int] = []
         for oid, line in zip(oids, lines, strict=True):
             parts = line.split(b" ")
             if (
@@ -82,7 +82,7 @@ def read_objects(
                 timeout=60,
             )
             output.seek(0)
-            result = []
+            result: list[bytes] = []
             for oid, size in zip(oids, counts, strict=True):
                 header = output.readline(length + 80)
                 if header != f"{oid} {expected_type} {size}\n".encode():

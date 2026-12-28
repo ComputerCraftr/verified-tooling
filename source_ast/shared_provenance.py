@@ -68,6 +68,11 @@ class Provenance:
         ).encode("ascii")
 
 
+def _instance(value: object, expected: type[object]) -> bool:
+    """Adapter inputs can come from untyped external clients."""
+    return isinstance(value, expected)
+
+
 def build_provenance(
     source_path: str,
     source: bytes,
@@ -80,7 +85,7 @@ def build_provenance(
     syntax: Literal["tree"] = "tree",
 ) -> Provenance:
     """Validate adapter-supplied byte spans and canonicalize ordered evidence."""
-    if not isinstance(source_path, str) or not isinstance(source, bytes):
+    if not _instance(source_path, str) or not _instance(source, bytes):
         raise ValueError("source path and bytes have invalid types")
     path = PurePosixPath(source_path)
     if (
@@ -92,7 +97,7 @@ def build_provenance(
     ):
         raise ValueError("source path must be normalized and relative")
     if syntax != "tree" or any(
-        not isinstance(value, str) or not value
+        not _instance(value, str) or not value
         for value in (language, adapter, adapter_version)
     ):
         raise ValueError("missing adapter identity or unsupported syntax model")
@@ -106,19 +111,19 @@ def build_provenance(
             raise ValueError("invalid source byte span")
 
     if any(
-        not isinstance(t, Token)
-        or not isinstance(t.kind, str)
+        not _instance(t, Token)
+        or not _instance(t.kind, str)
         or type(t.start) is not int
         or type(t.end) is not int
         for t in tokens
     ):
         raise ValueError("invalid token types")
     if any(
-        not isinstance(n, Node)
-        or not isinstance(n.path, tuple)
-        or any(not isinstance(p, str) for p in n.path)
-        or not isinstance(n.kind, str)
-        or not isinstance(n.role, str)
+        not _instance(n, Node)
+        or not _instance(n.path, tuple)
+        or any(not _instance(p, str) for p in n.path)
+        or not _instance(n.kind, str)
+        or not _instance(n.role, str)
         or type(n.start) is not int
         or type(n.end) is not int
         for n in nodes

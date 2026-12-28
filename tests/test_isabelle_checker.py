@@ -148,7 +148,7 @@ class CheckerTests(unittest.TestCase):
             side_effect=[check.SnapshotChanged("race"), stable],
         ) as read:
             self.assertEqual(
-                check._read_source(self.repo, "Example.thy", "100644"), stable
+                check.read_source(self.repo, "Example.thy", "100644"), stable
             )
             self.assertEqual(read.call_count, 2)
         with patch(
@@ -156,7 +156,7 @@ class CheckerTests(unittest.TestCase):
             side_effect=check.SnapshotChanged("race"),
         ) as read:
             with self.assertRaises(check.SnapshotChanged):
-                check._read_source(self.repo, "Example.thy", "100644")
+                check.read_source(self.repo, "Example.thy", "100644")
             self.assertEqual(read.call_count, 2)
 
     def test_symlinked_ancestor_is_refused(self) -> None:
@@ -165,7 +165,7 @@ class CheckerTests(unittest.TestCase):
         (directory / "X.thy").write_text("x")
         (self.repo / "alias").symlink_to(directory, target_is_directory=True)
         with self.assertRaisesRegex(ValueError, "unsafe tracked source"):
-            check._read_source(self.repo, "alias/X.thy", "100644")
+            check.read_source(self.repo, "alias/X.thy", "100644")
 
     def test_sha256_repository_if_supported(self) -> None:
         repo = self.repo / "sha256repo"

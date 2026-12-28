@@ -42,15 +42,6 @@ def _source(name: str) -> bool:
     )
 
 
-def _names(raw: bytes) -> list[str]:
-    if not raw.endswith(b"\0"):
-        raise ValueError("unterminated Git inventory")
-    names = [os.fsdecode(part) for part in raw[:-1].split(b"\0")]
-    if not names or any(not name for name in names) or len(set(names)) != len(names):
-        raise ValueError("empty or duplicate Git inventory")
-    return names
-
-
 def _records(
     raw: bytes, *, tree: bool, allow_gitlink: bool = False, all_files: bool = False
 ) -> dict[str, tuple[str, str]]:
@@ -152,7 +143,7 @@ def _read_source_once(
             os.close(descriptor)
 
 
-def _read_source(root: Path, name: str, mode: str) -> tuple[bytes, tuple[int, ...]]:
+def read_source(root: Path, name: str, mode: str) -> tuple[bytes, tuple[int, ...]]:
     for attempt in range(2):
         try:
             return _read_source_once(root, name, mode)
@@ -241,7 +232,7 @@ def _check_dependency(
     tuple[bytes, tuple[int, ...]],
     dict[str, tuple[bytes, tuple[int, ...]]],
 ]:
-    module_snapshot = _read_source(root, ".gitmodules", mode)
+    module_snapshot = read_source(root, ".gitmodules", mode)
     if module_snapshot[0] != modules:
         raise ValueError(".gitmodules differs from staged version")
     config = directory / "gitmodules"
@@ -276,7 +267,7 @@ def _check_dependency(
     )
     snapshots: dict[str, tuple[bytes, tuple[int, ...]]] = {}
     for name, blob in zip(paths, blobs, strict=True):
-        snap = _read_source(child, name, index[name][0])
+        snap = read_source(child, name, index[name][0])
         if snap[0] != blob:
             raise ValueError("verified_tooling source differs from pinned blob")
         snapshots[name] = snap
@@ -298,14 +289,14 @@ def _check_dependency_stable(
     module_mode: str,
     snapshots: dict[str, tuple[bytes, tuple[int, ...]]],
 ) -> None:
-    if _read_source(root, ".gitmodules", module_mode) != module_snapshot:
+    if read_source(root, ".gitmodules", module_mode) != module_snapshot:
         raise ValueError(".gitmodules changed during comparison")
     index, paths = _dependency_state(root, report.revision)
     if paths != sorted(snapshots):
         raise ValueError("verified_tooling source inventory changed")
     for name in paths:
         if (
-            _read_source(root / "verified_tooling", name, index[name][0])
+            read_source(root / "verified_tooling", name, index[name][0])
             != snapshots[name]
         ):
             raise ValueError("verified_tooling source changed during comparison")
@@ -367,7 +358,7 @@ def check(repo: Path, base: str, isabelle: str) -> Report:
         snapshots: list[tuple[bytes, tuple[int, ...]]] = []
         total_bytes = 0
         for i, name in enumerate(paths):
-            new, identity = _read_source(root, name, index[name][0])
+            new, identity = read_source(root, name, index[name][0])
             total_bytes += len(new)
             if total_bytes > 256 * 1024 * 1024:
                 raise ValueError("Isabelle sources exceed total size limit")
@@ -397,7 +388,7 @@ def check(repo: Path, base: str, isabelle: str) -> Report:
         (directory / "jobs").write_text("\n".join(jobs) + "\n", encoding="ascii")
         _run_lexer(isabelle, root, directory)
         for name, snapshot in zip(paths, snapshots, strict=True):
-            if _read_source(root, name, index[name][0]) != snapshot:
+            if read_source(root, name, index[name][0]) != snapshot:
                 raise ValueError(f"source changed during comparison: {name}")
     if _inventory(root, allow_gitlink=True) != index:
         raise ValueError("tracked Isabelle inventory changed during comparison")
