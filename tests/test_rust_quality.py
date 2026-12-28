@@ -67,7 +67,7 @@ class RustQualityTests(unittest.TestCase):
             {"RUSTC_WRAPPER": "wrapper"},
         ):
             with self.assertRaises(ValueError):
-                getattr(rust_quality, "_check_environment")(env)
+                rust_quality.check_environment(env)
         self.assertEqual(
             error_codes(
                 '{"reason":"compiler-message","message":{"level":"error","code":{"code":"E0453"}}}\n'

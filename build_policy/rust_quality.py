@@ -371,7 +371,7 @@ def metadata_selection(
     return ManifestSelection(workspace, tuple(selected))
 
 
-def _check_environment(env: Mapping[str, str]) -> None:
+def check_environment(env: Mapping[str, str]) -> None:
     """Refuse inherited flags/wrappers that could cap or replace lint checks."""
     blocked = {
         "RUSTFLAGS",
@@ -400,7 +400,7 @@ def run_quality(
     manifest = manifest.resolve(strict=True)
     if not manifest.is_file() or manifest.name != "Cargo.toml":
         raise ValueError("manifest must name an existing Cargo.toml")
-    _check_environment(os.environ)
+    check_environment(os.environ)
     policy = load_policy(Path(__file__).with_name("rust_quality.toml").read_bytes())
     selected = toolchain or Toolchain("rustup", policy.toolchains["stable"])
     verify_toolchain(selected)
