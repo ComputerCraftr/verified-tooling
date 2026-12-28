@@ -101,3 +101,21 @@ def expand(value: object) -> object:
     for name in optional.intersection(job):
         result[name] = job[name]
     return result
+
+
+def mac_headroom(hardware: str, pressure: str) -> int:
+    """Estimate live headroom from Darwin's system-wide percentage.
+
+    Immediately free pages omit reclaimable file cache. Never add those pages
+    to this estimate. Capacity limits still bound aggregate reservations.
+    """
+    physical, level = (int(value) for value in hardware.splitlines())
+    label = "System-wide memory free percentage: "
+    (report,) = (line for line in pressure.splitlines() if line.startswith(label))
+    value = report.removeprefix(label)
+    if not value.endswith("%") or not value[:-1].isascii() or not value[:-1].isdigit():
+        raise ValueError("invalid Darwin pressure report")
+    percent = int(value[:-1])
+    if physical <= 0 or percent > 100 or level not in (1, 2, 4):
+        raise ValueError("invalid Darwin memory metrics")
+    return physical * percent // 100 if level == 1 else 0

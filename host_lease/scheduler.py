@@ -58,7 +58,7 @@ from uuid import uuid4
 from .runtime import RuntimePaths, create_run_scratch, resource_directory
 from .platforms import supported
 from .docker_lifecycle import ContainerIdentity, observe
-from .profile import expand
+from .profile import expand, mac_headroom
 from .resources import resources, stored_resources, resources_conflict
 from .requeue import (
     alive as requeue_alive,
@@ -226,15 +226,23 @@ def _available(root: Path) -> tuple[int, int, int, float]:
                 raise ValueError("missing or ambiguous MemAvailable")
             memory = int(matches[0]) * 1024
         elif sys.platform == "darwin":
-            page_size = os.sysconf("SC_PAGESIZE")
-            pages = int(
-                process.check_output(
-                    ["sysctl", "-n", "vm.page_free_count"], text=True, timeout=2
-                ).strip()
+            hardware = process.check_output(
+                [
+                    "/usr/sbin/sysctl",
+                    "-n",
+                    "hw.memsize",
+                    "kern.memorystatus_vm_pressure_level",
+                ],
+                text=True,
+                timeout=2,
             )
-            if pages < 0 or page_size <= 0:
-                raise ValueError("invalid memory page counters")
-            memory = pages * page_size
+            pressure = process.check_output(
+                ["/usr/bin/memory_pressure", "-Q"],
+                text=True,
+                timeout=2,
+                env={**os.environ, "LC_ALL": "C"},
+            )
+            memory = mac_headroom(hardware, pressure)
         elif sys.platform.startswith("freebsd"):
             page_size = int(
                 process.check_output(
@@ -541,7 +549,8 @@ def _fits(
     cpus, memory, disk, load = _available(directory)
     incoming = cast(dict[str, object], entry["claims"])
     if (
-        claimed["cpu_units"] > cpus
+        memory <= 0
+        or claimed["cpu_units"] > cpus
         or memory
         < _integer(incoming["memory_bytes"]) + _integer(limits["min_free_memory_bytes"])
         or disk

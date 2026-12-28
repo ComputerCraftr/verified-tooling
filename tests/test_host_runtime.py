@@ -22,3 +22,21 @@ class HostRuntimeTests(unittest.TestCase):
             self.assertEqual(scratch.resource_dir, directory)
             self.assertEqual(scratch.run_dir.parent, directory)
             self.assertEqual(scratch.run_dir.stat().st_mode & 0o777, 0o700)
+
+
+class HostPressure(unittest.TestCase):
+    def test_darwin_pressure_gates_without_counting_cache_twice(self) -> None:
+        from host_lease.profile import mac_headroom
+
+        label = "System-wide memory free percentage: "
+        self.assertEqual(mac_headroom("1024\n1", label + "50%"), 512)
+        for level in (2, 4):
+            self.assertEqual(mac_headroom(f"1024\n{level}", label + "50%"), 0)
+        for report in (
+            "",
+            label + "101%",
+            label + "2",
+            label + "50%\n" + label + "50%",
+        ):
+            with self.assertRaises(ValueError):
+                mac_headroom("1024\n1", report)
