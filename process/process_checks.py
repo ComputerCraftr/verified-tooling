@@ -22,6 +22,7 @@ def main() -> None:
                 "test_host_scheduler",
                 "test_executor",
                 "test_host_runtime",
+                "test_scratch_retirement",
                 "test_host_shard",
                 "test_host_requeue",
                 "test_legacy_bridge",
@@ -88,6 +89,7 @@ def _require_native(
         if not any(case.startswith(name + ".") for case in executed):
             raise SystemExit(f"::error::{name} did not execute on {sys.platform}")
     platform_cases = {
+        "test_scratch_retirement.ScratchRetirementTests.test_linux_isolated_entrypoint_retires_verified_tree": "linux",
         "test_group_lifetime.AdoptionTests.test_lone_supervisor_reaps_before_returning": "linux",
         "test_group_lifetime.AdoptionTests.test_detached_adoptee_blocks_cleanup_without_signalling_it": "linux",
         "test_group_lifetime.AdoptionTests.test_exited_new_session_child_is_reaped_before_next_group": "linux",

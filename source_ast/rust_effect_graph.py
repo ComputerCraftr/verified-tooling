@@ -99,7 +99,7 @@ def _shortest_parents(
 
 
 def _path(parents: dict[str, str | None], owner: str) -> tuple[str, ...]:
-    result = []
+    result: list[str] = []
     current: str | None = owner
     while current is not None:
         result.append(current)
