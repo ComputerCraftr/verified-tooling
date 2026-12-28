@@ -26,6 +26,14 @@ can leave a stale receipt, replaced by the next holder's new generation.
 
 The implementation requires `flock`, `ps` and a supported macOS, Linux or FreeBSD host. Unsupported platforms fail closed. It does not configure, create, or discover a machine-global lock and does not acquire a second lease.
 
+`host_lease.platforms` also exposes canonical host and target identities for
+consumers that need to compare platform labels. `current_host()` records the
+native OS, machine and release, leaving the ABI unknown; `target_identity()`
+describes only components present in the supplied target triple. Unknown
+components remain explicit. Normalizing a name does not prove that a facility
+is available or that a compiler used the target. The existing `supported()`
+predicate retains its separate POSIX scheduler-selection behavior.
+
 `create_run_scratch(private_root, resource)` supplies a stable host/UID/resource directory, an `owner.json` path within it, and a distinct `mkdtemp` directory for each run. The caller supplies an existing private root owned by its UID with mode 0700. The helper checks the root, resource directory and new run directory for ownership, mode and final-component symlinks, and checks directory identities before and after creation. The hostname is represented by its SHA-256 digest; stability depends on the host keeping its hostname. Run directories are retained for the caller to manage. These checks do not defend against an adversarial process running as the same UID and racing directory operations. They do not create or replace the separate existing host lock.
 
 ## Process supervision and native CI

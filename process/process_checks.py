@@ -12,7 +12,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--full", action="store_true")
     tests = Path(__file__).resolve().parents[1] / "tests"
-    modules = ["test_python_process", "test_process_observer"]
+    modules = ["test_python_process", "test_process_observer", "test_host_platforms"]
     if os.name == "posix":
         modules.extend(
             [
