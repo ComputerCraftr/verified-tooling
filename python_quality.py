@@ -1,0 +1,200 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""One tracked inventory and explicit strict tool configs for a Python project."""
+
+from __future__ import annotations
+
+import argparse
+import ast
+from collections.abc import Callable, Mapping
+import configparser
+import hashlib
+import importlib
+from importlib.metadata import version
+import json
+from pathlib import Path
+import tomllib
+from typing import Any
+
+process = importlib.import_module(
+    f"{__package__}.python_process" if __package__ else "python_process"
+)
+source = importlib.import_module(
+    f"{__package__}.source_ast.python_source"
+    if __package__
+    else "source_ast.python_source"
+)
+
+
+def tracked_python(root: Path) -> list[str]:
+    """One NUL-safe index read. A gitlink's sources have their own quality gate."""
+    raw: bytes = process.run(
+        ["git", "ls-files", "--stage", "-z", "--", "*.py", "*.pyi"],
+        cwd=root,
+        check=True,
+        stdout=process.PIPE,
+    ).stdout
+    records = raw.split(b"\0")
+    if records.pop() or not records:
+        raise ValueError("empty or unterminated Python inventory")
+    files: list[str] = []
+    for item in records:
+        header, name = item.split(b"\t", 1)
+        mode, _, stage = header.split()
+        path = name.decode("utf-8")
+        target = root / path
+        if (
+            mode not in (b"100644", b"100755")
+            or stage != b"0"
+            or not target.is_file()
+            or target.resolve() != root.resolve() / path
+        ):
+            raise ValueError(f"missing, linked or unmerged Python source: {path}")
+        files.append(path)
+    if len(set(files)) != len(files):
+        raise ValueError("duplicate Python source")
+    return files
+
+
+def parse_inventory(
+    root: Path, files: list[str], visit: Callable[[str, ast.Module], None] | None = None
+) -> str:
+    digest = hashlib.sha256()
+    for name in sorted(files):
+        tree, receipt = source.parse_source(name, (root / name).read_bytes())
+        digest.update(receipt.json_bytes())
+        if visit is not None:
+            visit(name, tree)
+    return digest.hexdigest()
+
+
+def _only(settings: Mapping[str, Any], allowed: set[str], tool: str) -> None:
+    extra = set(settings) - allowed
+    if extra:
+        raise ValueError(f"unreviewed {tool} overlay: {sorted(extra)}")
+
+
+def configs(root: Path) -> tuple[Path, Path, Path]:
+    project = root / "pyproject.toml"
+    tools: dict[str, dict[str, Any]] = (
+        tomllib.loads(project.read_text(encoding="utf-8")).get("tool", {})
+        if project.exists()
+        else {}
+    )
+    mypy = root / "mypy.ini"
+    if mypy.exists():
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read_string(mypy.read_text(encoding="utf-8"))
+        if parser.defaults() or not parser.getboolean("mypy", "strict", fallback=False):
+            raise ValueError("mypy strict required")
+        _only(
+            parser["mypy"],
+            {
+                "strict",
+                "python_version",
+                "platform",
+                "mypy_path",
+                "explicit_package_bases",
+            },
+            "mypy",
+        )
+        for name in parser.sections():
+            if name != "mypy" and (
+                not name.startswith("mypy-")
+                or dict(parser[name]) != {"follow_untyped_imports": "True"}
+            ):
+                raise ValueError(f"unreviewed mypy section {name}")
+    else:
+        mypy = project
+        settings = tools.get("mypy", {})
+        if settings.get("strict") is not True:
+            raise ValueError("mypy strict required")
+        _only(
+            settings,
+            {
+                "strict",
+                "files",
+                "exclude",
+                "python_version",
+                "platform",
+                "explicit_package_bases",
+                "mypy_path",
+            },
+            "mypy",
+        )
+
+    pyright = root / "pyrightconfig.json"
+    if pyright.exists():
+        settings = json.loads(pyright.read_text(encoding="utf-8"))
+    else:
+        pyright = project
+        settings = tools.get("pyright", {})
+    if settings.get("typeCheckingMode") != "strict":
+        raise ValueError("Pyright strict required")
+    _only(
+        settings,
+        {
+            "typeCheckingMode",
+            "include",
+            "exclude",
+            "extraPaths",
+            "venvPath",
+            "venv",
+            "pythonVersion",
+            "pythonPlatform",
+        },
+        "Pyright",
+    )
+
+    ruff = root / "ruff.toml"
+    if ruff.exists():
+        settings = tomllib.loads(ruff.read_text(encoding="utf-8"))
+    else:
+        ruff = project
+        settings = tools.get("ruff", {})
+    _only(
+        settings,
+        {"lint", "line-length", "target-version", "extend-exclude", "exclude", "src"},
+        "Ruff",
+    )
+    lint = settings.get("lint", {})
+    _only(lint, {"select", "extend-select", "preview"}, "Ruff lint")
+    required = {"E4", "E7", "E9", "F"}
+    if not required.issubset(lint.get("select", required)):
+        raise ValueError("Ruff baseline required")
+    return ruff, mypy, pyright
+
+
+def check(root: Path, files: list[str]) -> None:
+    if not files or len(files) != len(set(files)):
+        raise ValueError("empty or repeated Python source")
+    ruff, mypy, pyright = configs(root)
+    paths = [str((root / name).absolute()) for name in files]
+    for module, args in (
+        ("ruff", ["format", "--check", "--config", str(ruff.resolve())]),
+        ("ruff", ["check", "--config", str(ruff.resolve())]),
+        ("mypy", ["--config-file", str(mypy.resolve())]),
+        ("pyright", ["--project", str(pyright.resolve())]),
+    ):
+        print(
+            f"Checking {len(files)} sources with {module} {version(module)}", flush=True
+        )
+        process.run(
+            process.python_argv("source", "-m", module, *args, *paths),
+            cwd=root,
+            check=True,
+        )
+
+
+def run(
+    root: Path, visit: Callable[[str, ast.Module], None] | None = None
+) -> list[str]:
+    files = tracked_python(root)
+    print("Python AST inventory SHA-256", parse_inventory(root, files, visit))
+    check(root, files)
+    return files
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", nargs="?", type=Path, default=Path.cwd())
+    run(parser.parse_args().root.resolve())
