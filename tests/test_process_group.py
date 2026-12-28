@@ -16,6 +16,21 @@ import python_process as process
 
 @unittest.skipUnless(supported(sys.platform), "POSIX group required")
 class ProcessGroupTests(unittest.TestCase):
+    def test_exited_leader_is_waitable_twice_before_reap(self) -> None:
+        self.assertTrue(hasattr(os, "waitid") and hasattr(os, "WNOWAIT"))
+        import subprocess
+
+        with subprocess.Popen(
+            process.python_argv("source", "-c", "raise SystemExit(7)"),
+            start_new_session=True,
+        ) as child:
+            for _ in range(2):
+                info = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+                self.assertIsNotNone(info)
+                assert info is not None
+                self.assertEqual((info.si_pid, info.si_status), (child.pid, 7))
+            self.assertEqual(child.wait(), 7)
+
     def test_direct_exit_code_and_input_validation(self) -> None:
         self.assertEqual(
             process_group.run_group(

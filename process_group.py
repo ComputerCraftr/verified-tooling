@@ -13,6 +13,7 @@ import importlib
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import threading
 import time
 from typing import Any, Protocol, cast
@@ -38,6 +39,40 @@ class GroupInterrupted(InterruptedError):
     def __init__(self, signum: int) -> None:
         super().__init__(f"child interrupted by signal {signum}")
         self.signum = signum
+
+
+def _only_pinned_zombie(leader: int) -> bool:
+    """Linux killpg(0) sees even a lone WNOWAIT zombie.
+
+    This hint only shortens the grace interval. A successful post-reap ESRCH
+    probe remains mandatory. Missing or malformed procfs keeps the normal wait.
+    """
+    if sys.platform != "linux":
+        return False
+    pinned = False
+    try:
+        with os.scandir("/proc") as entries:
+            for entry in entries:
+                if not entry.name.isdecimal():
+                    continue
+                try:
+                    raw = (Path(entry.path) / "stat").read_bytes()
+                except ProcessLookupError:
+                    continue
+                except FileNotFoundError:
+                    continue
+                # comm is parenthesized and may contain spaces and ')' bytes.
+                _, sep, fields = raw.rpartition(b") ")
+                if not sep:
+                    return False
+                state, _, group, *_ = fields.split()
+                if int(group) == leader:
+                    if int(entry.name) != leader or state != b"Z":
+                        return False
+                    pinned = True
+    except (OSError, ValueError):
+        return False
+    return pinned
 
 
 def run_group(
@@ -151,7 +186,12 @@ def run_group(
             raise RuntimeError("group cleanup started before leader exit")
         signal_group(signum)
         deadline = time.monotonic() + cleanup_seconds
+        checked_peers = False
         while not exited() or probe(pinned=True):
+            if not checked_peers and exited():
+                checked_peers = True
+                if _only_pinned_zombie(child.pid):
+                    break
             if time.monotonic() >= deadline:
                 signal_group(signal.SIGKILL)
                 deadline = time.monotonic() + cleanup_seconds
