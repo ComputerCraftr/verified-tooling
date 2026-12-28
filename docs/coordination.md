@@ -1,0 +1,77 @@
+# Process coordination
+
+## Cooperative host lease
+
+`host_lease.acquire` provides one POSIX advisory lease over an **existing** caller-supplied regular lock file. It never creates, replaces or unlinks that lock. Supply a different writable owner-receipt path and a positive finite contention timeout:
+
+```python
+from pathlib import Path
+from verified_tooling.host_lease import acquire
+
+with acquire(Path("/path/to/existing.lock"), Path("/path/to/owner.json"), wait_seconds=30) as lease:
+    exit_code = lease.run(["example-command", "--check"], timeout=120)
+```
+
+All participating jobs must use the same lock inode and a receipt reserved for that lock. The acquisition refuses nested leases in the same process, symbolic-link locks, inode replacement and owner-receipt modification. It records the PID, `ps` start string, lock device and inode, independent generation and nonce, and held or released state in a separate atomically replaced JSON receipt. The start string has the precision of the platform's `ps` output and is not a cryptographic identity. The contention timeout bounds waiting for `flock`; publishing the receipt and supervising a child take additional time.
+
+`Lease.run` uses the common process handler to start a new POSIX session. The
+caller must run on the acquiring main thread, use default SIGCHLD handling and
+own child reaping exclusively. The supervisor pins the group leader with
+`waitid(WNOWAIT)` while signalling the group, including when the direct child
+exits first. After reaping it sends no further termination signals and requires
+a group probe to report ESRCH. If cleanup cannot be established, the supervisor
+holds the lock descriptor until its own exit. A new process group, a detached
+session and supervisor crashes are outside this guarantee. A killed supervisor
+can leave a stale receipt, replaced by the next holder's new generation.
+
+The implementation requires `flock`, `ps` and a supported macOS, Linux or FreeBSD host. Unsupported platforms fail closed. It does not configure, create, or discover a machine-global lock and does not acquire a second lease.
+
+`create_run_scratch(private_root, resource)` supplies a stable host/UID/resource directory, an `owner.json` path within it, and a distinct `mkdtemp` directory for each run. The caller supplies an existing private root owned by its UID with mode 0700. The helper checks the root, resource directory and new run directory for ownership, mode and final-component symlinks, and checks directory identities before and after creation. The hostname is represented by its SHA-256 digest; stability depends on the host keeping its hostname. Run directories are retained for the caller to manage. These checks do not defend against an adversarial process running as the same UID and racing directory operations. They do not create or replace the separate existing host lock.
+
+## Process supervision and native CI
+
+Call `process.process_group.run_group(argv, timeout=seconds)` on the main thread.
+It returns the direct exit status after retirement. Pass open nonnegative
+file descriptors as `stdout` or `stderr`, or inherit the streams by default.
+For large captures, use a caller-owned file, close it after return, then
+read the result. Pipe sentinels are rejected. Keep scratch and ownership
+on `GroupUnverified`, including when cleanup fails during exception handling.
+
+On POSIX, the supervisor requires exclusive reaping, the default SIGCHLD
+disposition and waitid with WNOWAIT. It signals only while the leader PID
+is pinned, then requires an absent process group after reaping. A descendant
+that changes its session or group is outside that guarantee. If a command
+can detach, require a separate trustworthy containment mechanism before
+deleting its workspace. A dead supervisor alone cannot certify retirement.
+
+On Windows the native backend uses creation-time Job membership and
+kill-on-close. It checks active Job members before returning. Hosts that
+refuse Job membership must fail before the command can execute.
+
+Run `python3 -B -m process.process_checks` to check native process behavior. Missing
+or skipped required suites fail. CI uses native macOS and Windows runners,
+a FreeBSD guest and the Linux full suite. The workflow defines the checks.
+Consult the run for the exact commit before claiming platform coverage.
+
+### Executor capacity
+
+The host profile sets the shared reservation ceiling. Each admission also checks
+the requesting process. Linux uses the online CPU count, process affinity and
+the tightest visible cgroup v2 CPU quota (rounded down to whole CPU units).
+Available memory is bounded by MemAvailable and the remaining memory.max
+headroom at every visible level. A missing controller at a delegated level
+adds no new limit. Unresolved membership, hybrid/v1 hierarchies or unavailable
+measurements refuse execution. Hidden ancestor limits still need a conservative
+host profile. Launch the scheduler inside the intended execution context.
+A Docker client cannot inspect future guest constraints from its own cgroup.
+
+An unsplit disk claim must fit independently on the runtime filesystem and
+each declared target, cache or prune volume. Nonexistent outputs use the closest
+existing ancestor. This assumes mount topology remains stable after admission.
+These are scheduling estimates, not enforced per-process quotas.
+
+On a single-slot Mac, when the host is idle, the oldest ticket whose memory
+claim fits current headroom after the reserve gets first consideration. Older
+tickets that do not fit retain their position. A younger job never displaces
+an active job. This exception is limited to host-wide Mac memory pressure.
+Per-executor Linux limits cannot establish what another queued worker can use.

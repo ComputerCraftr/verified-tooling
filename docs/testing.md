@@ -1,0 +1,32 @@
+# Testing
+
+From the tooling root, the Python suite is:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests
+```
+
+Some tests need platform-specific facilities or compilers. For native process
+conformance, run `python3 -B -m process.process_checks`.
+Use `--full` to include the repository's full Python inventory and native
+build-policy controls. The runner refuses missing required tests, skipped
+required platform tests and duplicate test identities. On POSIX it also runs
+the native client controls; those need working Rust and C++ compilers.
+
+The [CI workflow](../.github/workflows/ci.yml) runs the Linux full suite,
+native macOS and Windows process suites, and a FreeBSD guest process suite.
+A workflow definition describes intended coverage; consult the run for the
+specific revision and platform before claiming a result.
+
+Install the versions in [requirements-quality.txt](../requirements-quality.txt)
+with `python3 -B -m pip install --no-compile -r requirements-quality.txt`, then
+run `python3 -B -m quality.python_quality .` for tracked Python formatting,
+lint and strict typing. Consumers can include that requirements file and pin
+their own dependencies separately. See [development](development.md) for
+config and source-inventory details.
+
+The Rust syntax adapter's [guide](../source_ast/rust_syn/README.md) describes
+its locked Cargo tests. The [build-policy guide](../build_policy/README.md)
+provides optional small ELF, PE and C++ cross-object controls. Native Isabelle
+checks need the specified Isabelle installation and external host serialization;
+see [Isabelle source comparisons](isabelle.md).

@@ -1,0 +1,111 @@
+# Usage and command line
+
+## Choose a checkout
+
+From the tooling checkout root, invoke modules without a prefix:
+
+```sh
+python3 -B -m process.process_checks
+python3 -B -m quality.python_quality .
+```
+
+In a consumer with a pinned `verified_tooling` submodule, run from the consumer
+root and prefix module names:
+
+```sh
+git submodule update --init --recursive
+python3 -B -m verified_tooling.process.process_checks
+python3 -B -m verified_tooling.quality.python_quality .
+```
+
+The consumer controls the reviewed gitlink and its remote. For an offline
+checkout, populate the exact commit in the local Git object store first, then
+use `git submodule update --init --recursive --no-fetch`. A missing commit or
+uninitialized dependency is an error. Modules do not install their own tools.
+
+The examples below use standalone names. For a consumer, add the
+`verified_tooling.` module prefix. Set `PYTHONDONTWRITEBYTECODE=1` when the
+caller must also prevent bytecode from descendant Python processes.
+
+## Quality and structural checks
+
+```sh
+python3 -B -m process.process_checks --full
+python3 -B -m quality.python_quality . --structure
+python3 -B -m source_ast.python_structure --repo . --revision HEAD
+```
+
+`process.process_checks` defaults to required native process controls; `--full`
+adds the full Python and build-policy suites. Missing or skipped required
+coverage and duplicate test identities fail. See [testing](testing.md) for
+compiler and platform requirements.
+
+`quality.python_quality` defaults its positional root to the current directory.
+`--structure` adds the Python structural policy while reusing the parsed source
+inventory. Install the pinned quality requirements first. Missing tools,
+unreviewed configuration, parsing errors or failed checks return a nonzero
+status. The working-tree inventory is not a release-commit authentication.
+
+`source_ast.python_structure` defaults `--repo` to the current directory and
+`--revision` to `HEAD`. It reads committed Python files at that revision. Pass
+`--exclude-gitlink PATH` once per deliberately excluded gitlink; excluded paths
+are reported, not analyzed. Findings, unresolved inventory or missing sources
+cause refusal or a nonzero result. See [architecture](architecture.md).
+
+## Git commit policy
+
+```sh
+python3 -B -m git_support.commit_policy check OLD_COMMIT NEW_COMMIT
+python3 -B -m verified_tooling.git_support.commit_policy install
+```
+
+The `check` subcommand takes two commit IDs. `install` is for a consumer with
+the gitlink at `verified_tooling`; it installs opt-in hooks in the common Git
+directory and refuses conflicting or custom hook locations. The other entry
+points are `commit-msg FILE` and `pre-push REMOTE URL`, for hook integration.
+Invalid arguments produce a usage error rather than a `--help` page. See
+[development](development.md#commit-policy) before changing existing hooks.
+
+## Isabelle
+
+The native tools require Isabelle2026 and external serialization. From the
+tooling root:
+
+```sh
+python3 -B isabelle_format/check.py --repo /path/to/project --base COMMIT --isabelle /path/to/isabelle
+python3 -B isabelle_format/multi_check.py --repo /path/to/project --base COMMIT --isabelle /path/to/isabelle --session-dir proofs --session SESSION
+python3 -B isabelle_format/dynamic_fixtures.py --isabelle /path/to/isabelle
+```
+
+`--repo` and `--base` are required for the checkers. `--isabelle` defaults to
+`isabelle`; the multi-session checker requires at least one `--session-dir` and
+`--session` and accepts each repeatedly. From a consumer, prefix each script
+path with `verified_tooling/`. The checks fail on missing or untrusted inputs,
+unresolved sessions or changed snapshots. Their lexical and session-structure
+limits are described in [Isabelle source comparisons](isabelle.md).
+
+## Host scheduler
+
+The scheduler reads one JSON job from standard input and writes one JSON receipt
+to standard output. Child output goes to standard error. The exit status is
+zero only for `passed`; a failed, timed-out, duplicate, interrupted or unverified
+job is nonzero. Do not parse child output as a receipt.
+
+```sh
+python3 -B -m host_lease.scheduler < job.json > receipt.json
+```
+
+Use a private mode-0700 host profile directory and one mode-0600 profile shared
+by every participant. The [native client guide](../clients/README.md#shared-host-profile)
+contains the full profile and job JSON, resource-key syntax and examples for
+both native clients. `wait_seconds` bounds admission; `timeout_seconds` bounds
+the launched job. An admission timeout may return a same-boot `requeue` token;
+submit that token with the same shard and reservation before its expiry to keep
+the original ticket. The default requeue window is 60 seconds and the maximum
+is 300 seconds. A duplicate active or waiting shard is refused.
+
+The optional legacy-lock bridge is for a quiescent cutover: drain old raw flock
+callers and keep them stopped. All participants must share the same profile and
+lock identity. Unknown process retirement, an unverified Docker container or an
+unavailable engine retains the reservation rather than proving cleanup. See
+[coordination](coordination.md) and the [client guide](../clients/README.md).
