@@ -61,8 +61,7 @@ def selected_callable_provenance(
         raise ValueError("unknown source or callable scope")
     record = matches[0]
     if (
-        record.adapter_version not in ("4", "5")
-        or record.normalization != "alpha"
+        record.normalization != "alpha"
         or record.resolved_calls
         or record.unresolved_calls
         or any(":file:# ! [doc = " not in setting for setting in record.configuration)
@@ -93,7 +92,7 @@ def selected_callable_provenance(
 
 
 def callable_provenance(report_data: bytes, source: bytes) -> Provenance:
-    """Bind authenticated syn v4/v5 report callables to original source spans."""
+    """Bind authenticated syn v5 report callables to original source spans."""
     report = _parse(report_data, source)
     if not report.callables or any(
         (
@@ -106,9 +105,6 @@ def callable_provenance(report_data: bytes, source: bytes) -> Provenance:
         )
     ):
         raise ValueError("Rust report has missing or unresolved facts")
-    versions = {record.adapter_version for record in report.callables}
-    if versions not in ({"4"}, {"5"}):
-        raise ValueError("unsupported or mixed Rust adapter versions")
     records = sorted(
         report.callables,
         key=lambda record: (record.start_byte, record.end_byte, record.identity),
@@ -129,7 +125,7 @@ def callable_provenance(report_data: bytes, source: bytes) -> Provenance:
         source,
         language="rust",
         adapter="syn",
-        adapter_version=versions.pop(),
+        adapter_version=_syn.RUST_SYN_ADAPTER_VERSION,
         tokens=(),
         nodes=tuple(nodes),
     )

@@ -2,6 +2,7 @@
 """Schema and provenance controls independent of the Rust compiler."""
 
 import hashlib
+import copy
 import json
 import unittest
 from dataclasses import replace
@@ -9,7 +10,8 @@ from typing import cast
 
 from source_ast.rust_effect_graph import effect_graph
 from source_ast.rust_effects import RustEffectReport, parse_effect_report
-from source_ast.rust_syn_report import local_call_cycles
+from source_ast.rust_syn_report import local_call_cycles, parse_report
+from proof_import.rust_syn import callable_provenance, selected_callable_provenance
 
 
 class RustEffectReportTests(unittest.TestCase):
@@ -28,7 +30,7 @@ class RustEffectReportTests(unittest.TestCase):
                         "identity": self.identity,
                         "language": "rust",
                         "adapter": "syn",
-                        "adapter_version": "4",
+                        "adapter_version": "5",
                         "source_path": "src/a.rs",
                         "qualified_name": "f",
                         "start_byte": 0,
@@ -99,16 +101,80 @@ class RustEffectReportTests(unittest.TestCase):
             parse_effect_report(raw, self.source)
 
     def test_cycle_policy_accepts_uniform_v4_and_v5(self) -> None:
+        """Retain the historical test ID while enforcing the new v5-only policy."""
         report = self.parse().callables
         self.assertEqual(local_call_cycles(report).cycles, ())
-        upgraded = replace(report.callables[0], adapter_version="5")
+        old = replace(report.callables[0], adapter_version="4")
+        with self.assertRaisesRegex(ValueError, "unsupported or mixed"):
+            local_call_cycles(replace(report, callables=(old,)))
+        with self.assertRaisesRegex(ValueError, "unsupported or mixed"):
+            local_call_cycles(replace(report, callables=(report.callables[0], old)))
+        with self.assertRaisesRegex(ValueError, "unknown adapter"):
+            local_call_cycles(replace(report, callables=()))
+
+    def test_exact_source_v4_and_mixed_reports_refuse_every_boundary(self) -> None:
+        envelope = cast(dict[str, object], self.report["callable_report"])
+        records = cast(list[dict[str, object]], envelope["callables"])
+        records[0]["normalization"] = "alpha"
+        envelope["opaque_callables"] = 0
+        valid = json.dumps(envelope).encode()
+        self.assertEqual(parse_report(valid, self.source).producer_version, "5")
+        self.assertEqual(callable_provenance(valid, self.source).adapter_version, "5")
         self.assertEqual(
-            local_call_cycles(replace(report, callables=(upgraded,))).cycles, ()
+            selected_callable_provenance(valid, self.source, self.identity).identity,
+            self.identity,
         )
-        with self.assertRaisesRegex(ValueError, "uniform"):
-            local_call_cycles(
-                replace(report, callables=(report.callables[0], upgraded))
-            )
+        for mixed in (False, True):
+            bad = copy.deepcopy(envelope)
+            bad_records = cast(list[dict[str, object]], bad["callables"])
+            if mixed:
+                other = copy.deepcopy(bad_records[0])
+                other["identity"] = "src/a.rs::other@0"
+                bad_records.append(other)
+            bad_records[-1]["adapter_version"] = "4"
+            raw = json.dumps(bad).encode()
+            effect = {**self.report, "callable_report": bad}
+            for action in (
+                lambda: parse_report(raw, self.source),
+                lambda: parse_effect_report(json.dumps(effect).encode(), self.source),
+                lambda: callable_provenance(raw, self.source),
+                lambda: selected_callable_provenance(raw, self.source, self.identity),
+            ):
+                with (
+                    self.subTest(mixed=mixed),
+                    self.assertRaisesRegex(ValueError, "unsupported or mixed"),
+                ):
+                    action()
+
+    def test_empty_module_is_unversioned_and_semantic_consumers_refuse(self) -> None:
+        source = b"mod external;"
+        envelope = cast(
+            dict[str, object], copy.deepcopy(self.report["callable_report"])
+        )
+        envelope.update(
+            source_sha256=hashlib.sha256(source).hexdigest(),
+            source_bytes=len(source),
+            callables=[],
+            unsupported_items=1,
+            opaque_callables=0,
+        )
+        raw = json.dumps(envelope).encode()
+        report = parse_report(raw, source)
+        self.assertIsNone(report.producer_version)
+        self.assertEqual(report.unsupported_items, 1)
+        effect = parse_effect_report(
+            json.dumps(
+                {**self.report, "callable_report": envelope, "facts": [], "aliases": []}
+            ).encode(),
+            source,
+        )
+        self.assertIsNone(effect.callables.producer_version)
+        with self.assertRaisesRegex(ValueError, "unknown adapter"):
+            effect_graph(effect)
+        with self.assertRaisesRegex(ValueError, "missing or unresolved"):
+            callable_provenance(raw, source)
+        with self.assertRaises(ValueError):
+            selected_callable_provenance(raw, source, self.identity)
 
     def test_shortest_paths_cycles_and_unknowns(self) -> None:
         report = self.parse()

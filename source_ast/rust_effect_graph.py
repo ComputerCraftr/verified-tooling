@@ -109,7 +109,7 @@ def _path(parents: dict[str, str | None], owner: str) -> tuple[str, ...]:
 
 
 def effect_graph(report: RustEffectReport) -> EffectGraph:
-    """Build a closed v4/v5 producer graph and retain every unknown observation."""
+    """Build a closed v5 producer graph and retain every unknown observation."""
     # The existing validator rejects missing vertices and nonuniform producer versions.
     local_call_cycles(report.callables)
     edges = {r.identity: r.resolved_calls for r in report.callables.callables}

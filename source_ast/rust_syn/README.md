@@ -41,10 +41,12 @@ It emits one `typed-callables-v1` JSON object. Each callable has the fields of
 `source_ast.clone_policy.CallableRecord`; `source_ast.rust_syn_report.parse_report`
 validates the report against the exact source bytes and returns typed records. The report includes the SHA-256 and byte length of
 the exact source, byte spans, an unsupported-item count and unresolved-call
-count. Versions 4 and 5 resolve only unambiguous calls between unconditional free
+count. The shared readers require adapter version 5 on every callable. Empty
+callable lists carry no producer-version field: they remain readable as
+unversioned source reports but cannot authorize cycle, effect-graph or proof
+analysis. Version 5 resolves only unambiguous calls between unconditional free
 functions in the same inline module and file, with no conflicting binding or
-opaque syntax. Version 5 also resolves explicit generic arguments on those same
-free-function paths; it does not resolve the type arguments themselves. All
+opaque syntax, including explicit generic arguments on those same paths; it does not resolve the type arguments themselves. All
 other calls are reported as unresolved. The shared
 `local_call_cycles` function finds cycles in these closed internal edges and
 returns the separate uncertainty counts; absence of a cycle is not a proof of

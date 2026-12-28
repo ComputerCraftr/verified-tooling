@@ -163,6 +163,9 @@ class RustSynAdapterTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
         report = parse_report(result.stdout, b"mod external;")
         self.assertEqual(report.unsupported_items, 1)
+        self.assertIsNone(report.producer_version)
+        with self.assertRaisesRegex(ValueError, "unknown adapter"):
+            local_call_cycles(report)
 
     def test_effect_observations_bind_source_and_preserve_unknowns(self) -> None:
         source = (

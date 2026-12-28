@@ -15,6 +15,27 @@ from typing import Literal, cast
 from .clone_policy import CallableRecord, build_callable
 
 
+RUST_SYN_ADAPTER_VERSION = "5"
+
+
+def require_adapter_version(
+    records: tuple[CallableRecord, ...], *, allow_empty: bool = False
+) -> str | None:
+    """Reject stale or mixed producers; an allowed empty report is unversioned."""
+    if not records:
+        if allow_empty:
+            return None
+        raise ValueError("empty Rust report has unknown adapter version")
+    if any(
+        record.language != "rust"
+        or record.adapter != "syn"
+        or record.adapter_version != RUST_SYN_ADAPTER_VERSION
+        for record in records
+    ):
+        raise ValueError("unsupported or mixed Rust adapter versions")
+    return RUST_SYN_ADAPTER_VERSION
+
+
 @dataclass(frozen=True)
 class RustSynReport:
     source_path: str
@@ -27,6 +48,11 @@ class RustSynReport:
     unresolved_type_paths: int
     unresolved_attribute_contexts: int
     opaque_callables: int
+
+    @property
+    def producer_version(self) -> str | None:
+        """Empty report envelopes do not contain a producer version."""
+        return require_adapter_version(self.callables, allow_empty=True)
 
 
 def _object(value: object, fields: set[str]) -> dict[str, object]:
@@ -141,6 +167,7 @@ def parse_report(data: object, source: object) -> RustSynReport:
     if not isinstance(raw_records, list):
         raise ValueError("callables must be a list")
     records = tuple(_callable(value) for value in cast(list[object], raw_records))
+    require_adapter_version(records, allow_empty=True)
     identities: set[str] = set()
     for record in records:
         if (
@@ -190,7 +217,7 @@ class RustCallCycles:
 
 
 def local_call_cycles(report: RustSynReport) -> RustCallCycles:
-    """Apply the shared SCC to a closed v4 or v5 report; do not infer absent calls.
+    """Apply the shared SCC to a closed v5 report; do not infer absent calls.
 
     Only the pinned producer's resolved edges are considered. The adapter and
     report validation do not prove Rust name resolution or macro expansion.
@@ -198,11 +225,7 @@ def local_call_cycles(report: RustSynReport) -> RustCallCycles:
     """
     from .clone_policy import call_components
 
-    versions = {record.adapter_version for record in report.callables}
-    if versions not in ({"4"}, {"5"}):
-        raise ValueError(
-            "expected a nonempty uniform version 4 or 5 Rust callable report"
-        )
+    require_adapter_version(report.callables)
     own = {record.identity: record.resolved_calls for record in report.callables}
     if len(own) != len(report.callables) or any(
         target not in own for targets in own.values() for target in targets
