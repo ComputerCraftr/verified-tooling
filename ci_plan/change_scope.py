@@ -230,37 +230,34 @@ def _valid_oid(value: str) -> bool:
     return bool(re.fullmatch(r"[0-9a-f]{40}", value) and value.strip("0"))
 
 
-def _select_changes(
-    root: Path, candidate: str, policy: ScopePolicy, changes: list[tuple[str, str, str]]
-) -> Selection:
-    if not changes:
-        return _full(policy, "empty diff")
-    if any(_global(path) for path, _, _ in changes):
-        return _full(policy, "global input changed")
-    if policy.documentation and all(_docs(path) for path, _, _ in changes):
-        present = frozenset(path for path, _, mode in changes if mode != "000000")
-        if present:
-            source = inventory.snapshot_git(
-                root,
-                candidate,
-                targets=present,
-                excluded_gitlinks=frozenset({"verified_tooling"}),
-                max_object_bytes=1048576,
-                max_total_bytes=4194304,
-            )
-            for item in source.files:
-                item.data.decode("utf-8")
-                if b"\0" in item.data:
-                    raise ValueError("binary documentation")
-                actual = root / item.entry.path
-                if (
-                    actual.resolve(strict=True) != actual
-                    or actual.read_bytes() != item.data
-                ):
-                    raise ValueError("documentation checkout changed")
-        return Selection(
-            "docs", "supported UTF-8 documentation only", (), policy.platforms
+def _verify_documentation(
+    root: Path, candidate: str, changes: list[tuple[str, str, str]]
+) -> None:
+    present = frozenset(path for path, _, mode in changes if mode != "000000")
+    if present:
+        source = inventory.snapshot_git(
+            root,
+            candidate,
+            targets=present,
+            excluded_gitlinks=frozenset({"verified_tooling"}),
+            max_object_bytes=1048576,
+            max_total_bytes=4194304,
         )
+        for item in source.files:
+            item.data.decode("utf-8")
+            if b"\0" in item.data:
+                raise ValueError("binary documentation")
+            actual = root / item.entry.path
+            if (
+                actual.resolve(strict=True) != actual
+                or actual.read_bytes() != item.data
+            ):
+                raise ValueError("documentation checkout changed")
+
+
+def _select_owned(
+    policy: ScopePolicy, changes: list[tuple[str, str, str]]
+) -> Selection:
     affected: set[str] = set()
     for path, _, _ in changes:
         matches = {
@@ -286,6 +283,21 @@ def _select_changes(
         tuple(sorted(affected)),
         policy.platforms,
     )
+
+
+def _select_changes(
+    root: Path, candidate: str, policy: ScopePolicy, changes: list[tuple[str, str, str]]
+) -> Selection:
+    if not changes:
+        return _full(policy, "empty diff")
+    if any(_global(path) for path, _, _ in changes):
+        return _full(policy, "global input changed")
+    if policy.documentation and all(_docs(path) for path, _, _ in changes):
+        _verify_documentation(root, candidate, changes)
+        return Selection(
+            "docs", "supported UTF-8 documentation only", (), policy.platforms
+        )
+    return _select_owned(policy, changes)
 
 
 def select(root: Path, base: str, candidate: str, policy: ScopePolicy) -> Selection:
@@ -314,6 +326,81 @@ def _unique_json(pairs: list[tuple[str, object]]) -> dict[str, object]:
     if len(result) != len(pairs):
         raise ValueError("duplicate scope declaration field")
     return result
+
+
+def _declaration(
+    raw: bytes,
+) -> tuple[ScopePolicy, tuple[str, ...], tuple[str, ...], dict[str, tuple[str, ...]]]:
+    document: object = json.loads(raw, object_pairs_hook=_unique_json)
+    if not isinstance(document, dict):
+        raise ValueError("invalid scope declaration")
+    obj = cast(dict[str, object], document)
+    if set(obj) != {"scope", "full_on", "targets", "critical_domains"}:
+        raise ValueError("invalid scope declaration fields")
+    policy = parse_policy(obj["scope"])
+    full_on = obj["full_on"]
+    targets = obj["targets"]
+    if not isinstance(full_on, list) or not full_on or not isinstance(targets, dict):
+        raise ValueError("missing safety boundaries or targets")
+    boundaries = tuple(_path(x) for x in cast(list[object], full_on))
+    if len(boundaries) != len(set(boundaries)):
+        raise ValueError("duplicate full-work boundary")
+    target_map = cast(dict[str, object], targets)
+    domains = {domain for _, domain in policy.owners}
+    if set(target_map) != domains or not domains:
+        raise ValueError("target domains do not match owners")
+    critical_value = obj["critical_domains"]
+    if not isinstance(critical_value, list):
+        raise ValueError("invalid critical domains")
+    critical = tuple(_domain(x) for x in cast(list[object], critical_value))
+    if len(set(critical)) != len(critical) or not set(critical) <= domains:
+        raise ValueError("unknown or duplicate critical domain")
+    by_domain: dict[str, tuple[str, ...]] = {}
+    for domain, value in target_map.items():
+        if not isinstance(value, list):
+            raise ValueError("invalid target declaration")
+        names = tuple(_domain(x) for x in cast(list[object], value))
+        if not names or len(names) != len(set(names)) or len(names) > 128:
+            raise ValueError("missing or duplicate target")
+        by_domain[domain] = names
+    return policy, boundaries, critical, by_domain
+
+
+def _guarded_selection(
+    root: Path,
+    candidate: str,
+    policy: ScopePolicy,
+    changes: list[tuple[str, str, str]],
+    boundaries: tuple[str, ...],
+    path: str,
+    critical: tuple[str, ...],
+) -> Selection:
+    if any(
+        name == boundary or (boundary.endswith("/") and name.startswith(boundary))
+        for name, _, _ in changes
+        for boundary in (*boundaries, path)
+    ) or any(
+        any(
+            part.lower().split(".")[0] in {"abi", "safety", "security"}
+            for part in PurePosixPath(name).parts
+        )
+        for name, _, _ in changes
+    ):
+        selection = _full(policy, "safety or scope declaration changed")
+    else:
+        try:
+            selection = _select_changes(root, candidate, policy, changes)
+        except (
+            OSError,
+            ValueError,
+            UnicodeError,
+            TimeoutError,
+            process.SubprocessError,
+        ):
+            selection = _full(policy, "unavailable or invalid diff")
+        if set(selection.affected) & set(critical):
+            selection = _full(policy, "critical dependency affected")
+    return selection
 
 
 def select_commit(
@@ -349,69 +436,16 @@ def select_commit(
     raw = source.files[0].data
     if hashlib.sha256(raw).hexdigest() != policy_sha256:
         raise ValueError("scope declaration digest mismatch")
-    document: object = json.loads(raw, object_pairs_hook=_unique_json)
-    if not isinstance(document, dict):
-        raise ValueError("invalid scope declaration")
-    obj = cast(dict[str, object], document)
-    if set(obj) != {"scope", "full_on", "targets", "critical_domains"}:
-        raise ValueError("invalid scope declaration fields")
-    policy = parse_policy(obj["scope"])
-    full_on = obj["full_on"]
-    targets = obj["targets"]
-    if not isinstance(full_on, list) or not full_on or not isinstance(targets, dict):
-        raise ValueError("missing safety boundaries or targets")
-    boundaries = tuple(_path(x) for x in cast(list[object], full_on))
-    if len(boundaries) != len(set(boundaries)):
-        raise ValueError("duplicate full-work boundary")
-    target_map = cast(dict[str, object], targets)
-    domains = {domain for _, domain in policy.owners}
-    if set(target_map) != domains or not domains:
-        raise ValueError("target domains do not match owners")
-    critical_value = obj["critical_domains"]
-    if not isinstance(critical_value, list):
-        raise ValueError("invalid critical domains")
-    critical = tuple(_domain(x) for x in cast(list[object], critical_value))
-    if len(set(critical)) != len(critical) or not set(critical) <= domains:
-        raise ValueError("unknown or duplicate critical domain")
-    by_domain: dict[str, tuple[str, ...]] = {}
-    for domain, value in target_map.items():
-        if not isinstance(value, list):
-            raise ValueError("invalid target declaration")
-        names = tuple(_domain(x) for x in cast(list[object], value))
-        if not names or len(names) != len(set(names)) or len(names) > 128:
-            raise ValueError("missing or duplicate target")
-        by_domain[domain] = names
+    policy, boundaries, critical, by_domain = _declaration(raw)
     try:
         changes = _changes(root, base, candidate)
     except (OSError, ValueError, UnicodeError, TimeoutError, process.SubprocessError):
         return ScopedCommit(
             base, candidate, policy_sha256, _full(policy, "invalid diff"), ()
         )
-    if any(
-        name == boundary or (boundary.endswith("/") and name.startswith(boundary))
-        for name, _, _ in changes
-        for boundary in (*boundaries, path)
-    ) or any(
-        any(
-            part.lower().split(".")[0] in {"abi", "safety", "security"}
-            for part in PurePosixPath(name).parts
-        )
-        for name, _, _ in changes
-    ):
-        selection = _full(policy, "safety or scope declaration changed")
-    else:
-        try:
-            selection = _select_changes(root, candidate, policy, changes)
-        except (
-            OSError,
-            ValueError,
-            UnicodeError,
-            TimeoutError,
-            process.SubprocessError,
-        ):
-            selection = _full(policy, "unavailable or invalid diff")
-        if set(selection.affected) & set(critical):
-            selection = _full(policy, "critical dependency affected")
+    selection = _guarded_selection(
+        root, candidate, policy, changes, boundaries, path, critical
+    )
     if not set(selection.affected) <= by_domain.keys():
         raise ValueError("unknown affected domain")
     jobs = tuple(
