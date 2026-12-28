@@ -491,13 +491,15 @@
     "tests/test_rust_effects.py": {
       "cases": [
         "test_rust_effects.RustEffectReportTests.test_cycle_policy_accepts_uniform_v4_and_v5",
+        "test_rust_effects.RustEffectReportTests.test_empty_module_is_unversioned_and_semantic_consumers_refuse",
+        "test_rust_effects.RustEffectReportTests.test_exact_source_v4_and_mixed_reports_refuse_every_boundary",
         "test_rust_effects.RustEffectReportTests.test_missing_target_is_rejected",
         "test_rust_effects.RustEffectReportTests.test_observation_and_scope",
         "test_rust_effects.RustEffectReportTests.test_rejects_duplicate_fields",
         "test_rust_effects.RustEffectReportTests.test_rejects_forged_certainty_and_source",
         "test_rust_effects.RustEffectReportTests.test_shortest_paths_cycles_and_unknowns"
       ],
-      "sha256": "0a71b5d5b3157da97a7fcad8603338098e047d0158bb9fdc14d1e3c0bd00aed8"
+      "sha256": "c2355b9aecb9e4b4c8c3e7b52a7986bd25d07d8ad2f63d787204a1c075689c12"
     },
     "tests/test_rust_quality.py": {
       "cases": [
@@ -520,7 +522,7 @@
         "test_rust_syn_adapter.RustSynAdapterTests.test_real_local_cycles_and_uncertain_calls",
         "test_rust_syn_adapter.RustSynAdapterTests.test_real_syn_records_feed_shared_candidate_policy"
       ],
-      "sha256": "a2f218bbc88aff6048f4b56e30bf1a04ff1780eea8585e1634437c7f1c30b0aa"
+      "sha256": "5dd55c29e41d74052dc06c00ad52f57e5c3f9340077bc060762fdd15dddace0d"
     },
     "tests/test_rustdoc.py": {
       "cases": [
