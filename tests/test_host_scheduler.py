@@ -173,6 +173,30 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual((code, result["status"]), (1, "timeout"))
         self.assertEqual(self.state()["entries"], [])
 
+    def test_unsettled_retirement_blocks_launch_but_allows_existing_release(
+        self,
+    ) -> None:
+        running = self.start(self.payload(command=self.command("owner")))
+        self.wait_for(self.root / "owner-ready")
+        (directory,) = self.root.glob("host-*/state.json")
+        intent = directory.parent / "cache-retirement-active.json"
+        intent.touch()
+        (self.root / "owner-release").touch()
+        self.assertEqual(self.finish(running)[1]["status"], "passed")
+        for broken_link in (False, True):
+            if broken_link:
+                intent.unlink()
+                intent.symlink_to("missing")
+            code, result = self.finish(
+                self.start(self.payload(command=self.command("blocked")))
+            )
+            self.assertEqual((code, result["status"]), (1, "error"))
+            self.assertIn("unresolved cache retirement", result["error"])
+            self.assertFalse((self.root / "blocked-ready").exists())
+            self.assertEqual(self.state()["entries"], [])
+        intent.unlink()
+        self.assertEqual(self.finish(self.start(self.payload()))[1]["status"], "passed")
+
     def test_one_slot_actual_contention_timeout(self) -> None:
         first = self.start(self.payload(command=self.command("one")))
         try:

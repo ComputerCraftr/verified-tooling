@@ -11,8 +11,20 @@ import stat
 import time
 
 
+CACHE_INTENT = "cache-retirement-active.json"
+
+
 class SchedulerError(RuntimeError):
     """Admission or evidence could not be established safely."""
+
+
+def require_settled_cache(directory: Path) -> None:
+    """Check under the transaction lock before admission, never during release."""
+    try:
+        (directory / CACHE_INTENT).lstat()
+    except FileNotFoundError:
+        return
+    raise SchedulerError("unresolved cache retirement requires reconciliation")
 
 
 def _pin_admission_lock(directory: Path, identity: tuple[int, int]) -> None:

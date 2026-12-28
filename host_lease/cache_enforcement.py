@@ -26,7 +26,7 @@ from .cache_inventory import (
 )
 from .cache_policy import CacheEntry, CacheIdentity, Policy, plan_admission
 from .runtime import RuntimePaths
-from .scheduler_lock import transaction
+from .scheduler_lock import CACHE_INTENT, transaction
 from .scheduler_storage import atomic
 
 
@@ -167,7 +167,7 @@ def retire_attested_files(
         or len({item.paths.run_dir for item in artifacts}) != len(artifacts)
     ):
         raise ValueError("duplicate cache artifact or run")
-    active_path = resource / "cache-retirement-active.json"
+    active_path = resource / CACHE_INTENT
     intent_path = resource / f"cache-intent-{operation_id}.json"
     outcome_path = resource / f"cache-outcome-{operation_id}.json"
     with transaction(resource, time.monotonic() + 5) as lease:

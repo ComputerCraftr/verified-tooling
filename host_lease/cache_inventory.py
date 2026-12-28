@@ -22,7 +22,7 @@ from typing import cast
 
 from .runtime import RuntimePaths, private_directory_identity
 from .resources import resources, resources_conflict, stored_resources
-from .scheduler_lock import transaction
+from .scheduler_lock import require_settled_cache, transaction
 from .scheduler_state import entries as scheduler_entries
 from .scratch_retirement import completed_attestation
 
@@ -206,6 +206,7 @@ def inventory_owned_scratch(
         raise ValueError("invalid scratch inventory bounds")
     validate_resource(paths)
     with transaction(paths.resource_dir, time.monotonic() + 5) as lock_identity:
+        require_settled_cache(paths.resource_dir)
         return inventory_locked(
             paths, entry, lock_identity, max_nodes, max_depth, max_read_bytes
         )

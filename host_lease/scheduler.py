@@ -78,7 +78,7 @@ from .requeue import (
     valid as valid_requeue,
 )
 from .scheduler_lock import SchedulerError as SchedulerError
-from .scheduler_lock import transaction as _transaction
+from .scheduler_lock import require_settled_cache, transaction as _transaction
 from .scheduler_request import validate as _validate
 from .scheduler_values import (
     duration as _duration,
@@ -399,6 +399,7 @@ def _fits(
     directory: Path,
     earlier: tuple[dict[str, object], ...] = (),
 ) -> bool:
+    require_settled_cache(directory)
     if earlier and (sys.platform != "darwin" or active):
         return False
     if len(active) >= _integer(limits["max_parallel"], minimum=1):
