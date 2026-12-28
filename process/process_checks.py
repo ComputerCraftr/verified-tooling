@@ -88,6 +88,8 @@ def _require_native(
         if not any(case.startswith(name + ".") for case in executed):
             raise SystemExit(f"::error::{name} did not execute on {sys.platform}")
     platform_cases = {
+        "test_group_lifetime.AdoptionTests.test_lone_supervisor_reaps_before_returning": "linux",
+        "test_group_lifetime.AdoptionTests.test_detached_adoptee_blocks_cleanup_without_signalling_it": "linux",
         "test_host_scheduler.SchedulerTests.test_macos_idle_headroom_keeps_old_ticket": "darwin",
         "test_host_scheduler.SchedulerTests.test_native_linux_target_mount": "linux",
         "test_host_scheduler.SchedulerTests.test_native_linux_restricted_executor": "linux",
