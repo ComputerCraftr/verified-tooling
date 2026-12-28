@@ -272,3 +272,9 @@ An unsplit disk claim must fit independently on the runtime filesystem and
 each declared target, cache or prune volume. Nonexistent outputs use the closest
 existing ancestor. This assumes mount topology remains stable after admission.
 These are scheduling estimates, not enforced per-process quotas.
+
+On a single-slot Mac, when the host is idle, the oldest ticket whose memory
+claim fits current headroom after the reserve gets first consideration. Older
+tickets that do not fit retain their position. A younger job never displaces
+an active job. This exception is limited to host-wide Mac memory pressure.
+Per-executor Linux limits cannot establish what another queued worker can use.

@@ -187,6 +187,34 @@ class SchedulerTests(unittest.TestCase):
                 first.wait(timeout=5)
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS one-slot policy")
+    def test_macos_idle_headroom_keeps_old_ticket(self) -> None:
+        def request(memory: int) -> dict[str, object]:
+            payload = self.payload(wait=8)
+            cast(dict[str, object], payload["limits"])["memory_bytes"] = 1 << 60
+            cast(dict[str, object], payload["request"])["memory_bytes"] = memory
+            return payload
+
+        older = self.start(request(1 << 60))
+        try:
+            deadline = time.monotonic() + 4
+            while (
+                not list(self.root.glob("host-*/state.json"))
+                or not self.state()["entries"]
+            ):
+                if time.monotonic() >= deadline:
+                    self.fail("older job never entered the queue")
+                time.sleep(0.02)
+            first = self.state()["entries"][0]
+            self.assertEqual(first["scratch"], "")
+            code, result = self.finish(self.start(request(1)))
+            self.assertEqual((code, result["status"]), (0, "passed"))
+            self.assertEqual(self.state()["entries"], [first])
+        finally:
+            if older.poll() is None:
+                older.terminate()
+                older.wait(timeout=5)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS one-slot policy")
     def test_macos_rejects_multiple_slots(self) -> None:
         with self.assertRaises(ValueError):
             scheduler.run_request(self.payload(parallel=2))

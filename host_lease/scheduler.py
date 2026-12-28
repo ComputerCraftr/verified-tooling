@@ -464,7 +464,10 @@ def _fits(
     active: list[dict[str, object]],
     limits: dict[str, object],
     directory: Path,
+    earlier: tuple[dict[str, object], ...] = (),
 ) -> bool:
+    if earlier and (sys.platform != "darwin" or active):
+        return False
     if len(active) >= _integer(limits["max_parallel"], minimum=1):
         return False
     keys = cast(list[str], entry["resources"])
@@ -482,6 +485,14 @@ def _fits(
     if any(claimed[name] > _integer(limits[name]) for name in claimed):
         return False
     cpus, memory, disk, load = _available(directory)
+    # On an idle Mac the measured memory budget is host-wide. An oversized
+    # waiter keeps its ticket and priority as soon as it can fit again.
+    room = memory - _integer(limits["min_free_memory_bytes"])
+    if any(
+        _integer(cast(dict[str, object], older["claims"])["memory_bytes"]) <= room
+        for older in earlier
+    ):
+        return False
     disk = target_headroom(keys, disk)
     incoming = cast(dict[str, object], entry["claims"])
     if (
@@ -717,12 +728,12 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
                     for item in entries
                     if item["phase"] not in {"waiting", "requeue"}
                 ]
-                if (
-                    waiting
-                    and min(_integer(item["ticket"]) for item in waiting)
-                    == own["ticket"]
-                    and _fits(own, active, limits, directory)
-                ):
+                earlier = tuple(
+                    item
+                    for item in waiting
+                    if _integer(item["ticket"]) < _integer(own["ticket"])
+                )
+                if _fits(own, active, limits, directory, earlier):
                     own["phase"] = "reserved"
                     state["entries"] = entries
                     _atomic(directory / "state.json", state)
