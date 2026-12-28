@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -93,6 +94,29 @@ class WorkflowPreflightTests(unittest.TestCase):
                 (self.root / ".github/workflows/ci.yml").read_bytes()
             ).hexdigest(),
         )
+
+    def test_command_reports_caller_and_tooling_separately(self) -> None:
+        caller = self.git(self.root, "rev-parse", "HEAD")
+        command = process.python_argv(
+            "source",
+            "-m",
+            "git_support.workflow_preflight",
+            str(self.root),
+            "--caller-commit",
+            caller,
+            "--workflow",
+            ".github/workflows/ci.yml",
+            "--job",
+            "check",
+            "--plan",
+            "plan.toml",
+            "--plan-sha256",
+            self.plan,
+        )
+        receipt = json.loads(process.check_output(command, timeout=15))
+        self.assertEqual(receipt["caller_commit"], caller)
+        self.assertEqual(receipt["tooling_commit"], self.second)
+        self.assertNotEqual(caller, self.second)
 
     def test_valid_but_different_workflow_commit_is_refused(self) -> None:
         self.write_workflow(self.first)
