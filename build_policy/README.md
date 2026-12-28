@@ -24,3 +24,5 @@ Integration tests can reuse `build_policy.tests.real_fixtures.build_elf` and
 `build_pe` with an empty caller-owned directory and explicit compiler/linker
 paths. They return paths to the actual cross-linked controls; they do not claim
 that those controls establish a production binary's libc or CRT provenance.
+
+Rustdoc consumers may call `build_policy.rustdoc.run(manifest, toolchain=..., control_parent=...)` after their normal setup. It verifies the selected compiler, runs real good and broken intra-doc link controls, and checks nonempty generated HTML for authenticated workspace targets in a fresh private target directory. Pass `extra_flags=("-C", "target-feature=+crt-static")` only where the consumer requires it; other inherited Rustdoc flags and a configured cross target are refused. The fresh target favors a verifiable result over reuse of an existing documentation cache.
