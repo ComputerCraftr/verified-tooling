@@ -140,7 +140,19 @@ class WorkflowPreflightTests(unittest.TestCase):
     def test_hidden_worktree_plan_mutation_is_refused(self) -> None:
         self.git(self.root, "update-index", "--skip-worktree", "plan.toml")
         (self.root / "plan.toml").write_text("version = 2\n")
-        with self.assertRaisesRegex(ValueError, "checkout file differs"):
+        with self.assertRaisesRegex(ValueError, "checkout hides tracked changes"):
+            self.check()
+
+    def test_hidden_tooling_mutation_is_refused(self) -> None:
+        linked = self.root / "verified_tooling"
+        self.git(linked, "update-index", "--skip-worktree", "file")
+        (linked / "file").write_text("altered")
+        with self.assertRaisesRegex(ValueError, "checkout hides tracked changes"):
+            self.check()
+
+    def test_assume_unchanged_is_refused(self) -> None:
+        self.git(self.root, "update-index", "--assume-unchanged", "plan.toml")
+        with self.assertRaisesRegex(ValueError, "checkout hides tracked changes"):
             self.check()
 
     def test_duplicate_yaml_job_is_refused(self) -> None:

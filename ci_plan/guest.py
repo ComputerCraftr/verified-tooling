@@ -22,43 +22,9 @@ inventory = importlib.import_module(
 )
 
 
-def _environment() -> dict[str, str]:
-    env = {
-        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
-    }
-    env.update(
-        GIT_NO_REPLACE_OBJECTS="1",
-        GIT_CONFIG_NOSYSTEM="1",
-        GIT_CONFIG_GLOBAL=os.devnull,
-    )
-    return env
-
-
-def _git(root: Path, *args: str) -> bytes:
-    result: bytes = process.check_output(
-        ["git", "--no-replace-objects", *args], cwd=root, env=_environment(), timeout=30
-    )
-    return result
-
-
-def _clean(root: Path, revision: str) -> None:
-    if (
-        _git(root, "rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
-        != revision
-    ):
-        raise ValueError("checkout revision mismatch")
-    if _git(
-        root,
-        "status",
-        "--porcelain=v1",
-        "-z",
-        "--untracked-files=all",
-        "--ignore-submodules=none",
-    ):
-        raise ValueError("checkout has changes")
-    flags = _git(root, "ls-files", "-v", "-z")
-    if any(not item.startswith(b"H ") for item in flags.split(b"\0") if item):
-        raise ValueError("checkout has hidden index entries")
+checkout = importlib.import_module(
+    f"{_prefix}.git_support.checkout" if _prefix else "git_support.checkout"
+)
 
 
 def authenticate_checkout(root: Path, identity: Identity) -> None:
@@ -72,7 +38,7 @@ def authenticate_checkout(root: Path, identity: Identity) -> None:
     )
     if (
         source.revision != identity.revision
-        or _git(root, "rev-parse", "HEAD^{tree}").strip().decode("ascii")
+        or checkout.git_bytes(root, "rev-parse", "HEAD^{tree}").strip().decode("ascii")
         != identity.tree
     ):
         raise ValueError("checkout revision or tree mismatch")
@@ -81,18 +47,12 @@ def authenticate_checkout(root: Path, identity: Identity) -> None:
         != identity.links
     ):
         raise ValueError("checkout gitlinks mismatch")
-    _clean(root, identity.revision)
+    checkout.require_clean(root, identity.revision)
     for name, oid in identity.links:
         child = (root / name).resolve(strict=True)
-        if (
-            not child.is_relative_to(root)
-            or Path(
-                os.fsdecode(_git(child, "rev-parse", "--show-toplevel").strip())
-            ).resolve()
-            != child
-        ):
+        if not child.is_relative_to(root):
             raise ValueError("gitlink is not an independent checkout")
-        _clean(child, oid)
+        checkout.require_clean(child, oid)
 
 
 def source_identity(
@@ -107,13 +67,13 @@ def source_identity(
         raise ValueError("checkout differs from caller revision")
     identity = Identity(
         source.revision,
-        _git(root, "rev-parse", "HEAD^{tree}").strip().decode("ascii"),
+        checkout.git_bytes(root, "rev-parse", "HEAD^{tree}").strip().decode("ascii"),
         tuple((item.path, item.oid) for item in source.excluded_gitlinks),
         sys.platform,
         platform.release(),
         platform.machine(),
         "source-stage",
-        (("git", _git(root, "--version").decode().strip()),),
+        (("git", checkout.git_bytes(root, "--version").decode().strip()),),
         "source",
         (),
         "checkout",
@@ -156,7 +116,7 @@ def stage_checkout(source: Path, destination: Path, identity: Identity) -> None:
                 str(staged),
             ],
             check=True,
-            env=_environment(),
+            env=checkout.git_environment(),
             timeout=120,
         )
         process.run(
@@ -170,7 +130,7 @@ def stage_checkout(source: Path, destination: Path, identity: Identity) -> None:
                 identity.revision,
             ],
             check=True,
-            env=_environment(),
+            env=checkout.git_environment(),
             timeout=120,
         )
         for name, oid in identity.links:
@@ -190,20 +150,34 @@ def stage_checkout(source: Path, destination: Path, identity: Identity) -> None:
                     str(child),
                 ],
                 check=True,
-                env=_environment(),
+                env=checkout.git_environment(),
                 timeout=120,
             )
             process.run(
                 ["git", "-C", str(child), "checkout", "--quiet", "--detach", oid],
                 check=True,
-                env=_environment(),
+                env=checkout.git_environment(),
                 timeout=120,
             )
-        for checkout in (staged, *(staged / name for name, _ in identity.links)):
+        for staged_root in (staged, *(staged / name for name, _ in identity.links)):
             process.run(
-                ["git", "-C", str(checkout), "remote", "remove", "origin"],
+                ["git", "-C", str(staged_root), "remote", "remove", "origin"],
                 check=True,
-                env=_environment(),
+                env=checkout.git_environment(),
+                timeout=30,
+            )
+            process.run(
+                [
+                    "git",
+                    "-C",
+                    str(staged_root),
+                    "reflog",
+                    "expire",
+                    "--expire=all",
+                    "--all",
+                ],
+                check=True,
+                env=checkout.git_environment(),
                 timeout=30,
             )
         authenticate_checkout(staged, identity)

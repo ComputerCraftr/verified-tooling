@@ -25,22 +25,9 @@ process = importlib.import_module(
 )
 
 
-def _git(root: Path, *args: str) -> str:
-    text: str = process.check_output(
-        ["git", "--no-replace-objects", *args], cwd=root, text=True, timeout=30
-    )
-    return text.rstrip("\n")
-
-
-def _clean(root: Path, revision: str) -> None:
-    if _git(root, "rev-parse", "HEAD") != revision or _git(
-        root,
-        "status",
-        "--porcelain=v1",
-        "--untracked-files=normal",
-        "--ignore-submodules=none",
-    ):
-        raise ValueError(f"focused CI requires a clean checkout at {revision}")
+checkout = importlib.import_module(
+    f"{_prefix}.git_support.checkout" if _prefix else "git_support.checkout"
+)
 
 
 def _tools() -> tuple[tuple[str, str], ...]:
@@ -67,16 +54,12 @@ def _identity(root: Path, links: frozenset[str], release: bool) -> Identity:
     pins = tuple((item.path, item.oid) for item in source.excluded_gitlinks)
     if frozenset(name for name, _ in pins) != links:
         raise ValueError("expected pinned dependencies")
-    _clean(root, source.revision)
+    checkout.require_clean(root, source.revision)
     for name, oid in pins:
         dependency = (root / name).resolve(strict=True)
-        if (
-            not dependency.is_relative_to(root)
-            or Path(_git(dependency, "rev-parse", "--show-toplevel")).resolve()
-            != dependency
-        ):
+        if not dependency.is_relative_to(root):
             raise ValueError("dependency is not a checkout")
-        _clean(dependency, oid)
+        checkout.require_clean(dependency, oid)
     tools = _tools()
     host = next(
         (
@@ -88,7 +71,9 @@ def _identity(root: Path, links: frozenset[str], release: bool) -> Identity:
     )
     return Identity(
         source.revision,
-        _git(root, "rev-parse", source.revision + "^{tree}"),
+        checkout.git_bytes(root, "rev-parse", source.revision + "^{tree}")
+        .strip()
+        .decode("ascii"),
         pins,
         sys.platform,
         platform.release(),
@@ -138,7 +123,7 @@ def run_focused(
         return status
 
     outcomes = execute(steps, invoke)
-    _clean(root, identity.revision)
+    checkout.require_clean(root, identity.revision)
     if any(result.status != "passed" for result in outcomes):
         raise RuntimeError("focused test failed")
     return outcomes

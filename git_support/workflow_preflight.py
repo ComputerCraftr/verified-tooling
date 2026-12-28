@@ -21,11 +21,8 @@ from typing import Any, cast
 
 import yaml
 
-process = importlib.import_module(
-    ".".join(
-        filter(None, ((__package__ or "").rpartition(".")[0], "process.python_process"))
-    )
-)
+from .checkout import require_clean
+
 inventory: Any = importlib.import_module(
     ".".join(
         filter(
@@ -56,36 +53,6 @@ def _path(value: str) -> str:
     ):
         raise ValueError("expected a normalized relative path")
     return value
-
-
-def _git(root: Path, *args: str) -> bytes:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(
-        GIT_NO_REPLACE_OBJECTS="1",
-        GIT_CONFIG_NOSYSTEM="1",
-        GIT_CONFIG_GLOBAL=os.devnull,
-    )
-    return cast(
-        bytes, process.check_output(["git", *args], cwd=root, env=env, timeout=20)
-    )
-
-
-def _clean_at(root: Path, commit: str) -> None:
-    if (
-        Path(_git(root, "rev-parse", "--show-toplevel").decode().strip()).resolve()
-        != root.resolve()
-    ):
-        raise ValueError("checkout root mismatch")
-    if _git(root, "rev-parse", "--verify", "HEAD^{commit}").decode().strip() != commit:
-        raise ValueError("checkout commit mismatch")
-    if _git(
-        root,
-        "status",
-        "--porcelain=v1",
-        "--untracked-files=normal",
-        "--ignore-submodules=none",
-    ):
-        raise ValueError("dirty or untracked checkout")
 
 
 def _checkout_bytes(root: Path, path: str, data: bytes) -> None:
@@ -173,7 +140,7 @@ def verify(
     ):
         raise ValueError("invalid workflow or job")
     root = root.resolve(strict=True)
-    _clean_at(root, caller_commit)
+    require_clean(root, caller_commit)
     if any(
         key.startswith("GIT_")
         and key not in {"GIT_NO_REPLACE_OBJECTS", "GIT_TERMINAL_PROMPT", "GIT_PAGER"}
@@ -197,7 +164,7 @@ def verify(
     tooling = root / "verified_tooling"
     if tooling.is_symlink() or not tooling.is_dir():
         raise ValueError("missing or symlinked tooling checkout")
-    _clean_at(tooling, tooling_commit)
+    require_clean(tooling, tooling_commit)
     workflow, plan = files[workflow_path], files[plan_path]
     _checkout_bytes(root, workflow_path, workflow)
     _checkout_bytes(root, plan_path, plan)
@@ -215,8 +182,8 @@ def verify(
     ):
         raise ValueError("reusable workflow does not match tooling gitlink")
     # Recheck after reading the immutable objects; concurrent mutation fails closed.
-    _clean_at(tooling, tooling_commit)
-    _clean_at(root, caller_commit)
+    require_clean(tooling, tooling_commit)
+    require_clean(root, caller_commit)
     return Authority(
         caller_commit,
         tooling_commit,

@@ -67,6 +67,9 @@ class GuestAdapterTests(unittest.TestCase):
             )
             self.assertFalse((root / "staged/private-untracked").exists())
             self.assertNotIn(str(source), (root / "staged/.git/config").read_text())
+            for file in (root / "staged/.git/logs").rglob("*"):
+                if file.is_file():
+                    self.assertNotIn(str(source).encode(), file.read_bytes())
             steps = guest_steps(
                 identity,
                 ("stage",),
