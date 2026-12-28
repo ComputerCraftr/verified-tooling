@@ -3,15 +3,15 @@
 
 from collections.abc import Sequence
 import hashlib
+import importlib
 import os
 from pathlib import Path
 import re
 import tempfile
 
-if __package__:
-    from . import python_process as process
-else:
-    import python_process as process
+process = importlib.import_module(
+    f"{__package__}.python_process" if __package__ else "python_process"
+)
 
 
 def read_objects(
