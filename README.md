@@ -81,7 +81,15 @@ with acquire(Path("/path/to/existing.lock"), Path("/path/to/owner.json"), wait_s
 
 All participating jobs must use the same lock inode and a receipt reserved for that lock. The acquisition refuses nested leases in the same process, symbolic-link locks, inode replacement and owner-receipt modification. It records the PID, `ps` start string, lock device and inode, independent generation and nonce, and held or released state in a separate atomically replaced JSON receipt. The start string has the precision of the platform's `ps` output and is not a cryptographic identity. The contention timeout bounds waiting for `flock`; publishing the receipt and supervising a child take additional time.
 
-`Lease.run` uses the common `python_process` handler, supervises one direct child in a new POSIX session and keeps the lease until that child is reaped. It handles SIGINT, SIGTERM and child timeout by sending SIGTERM to the child's process group, then SIGKILL if the direct child does not exit within the cleanup interval. It must run on the thread that acquired the lease and that thread must be the main thread. It checks the lock and receipt during the run. Processes that detach, close inherited resources or survive after their direct parent exits are not guaranteed to be retired; callers needing whole-process-tree guarantees must provide a stronger supervisor. If the lock or receipt is changed, the operation fails closed. A killed owner may leave a stale held receipt, which the next lock holder replaces with its own generation.
+`Lease.run` uses the common process handler to start a new POSIX session. The
+caller must run on the acquiring main thread, use default SIGCHLD handling and
+own child reaping exclusively. The supervisor pins the group leader with
+`waitid(WNOWAIT)` while signalling the group, including when the direct child
+exits first. After reaping it sends no further termination signals and requires
+a group probe to report ESRCH. If cleanup cannot be established, the supervisor
+holds the lock descriptor until its own exit. A new process group, a detached
+session and supervisor crashes are outside this guarantee. A killed supervisor
+can leave a stale receipt, replaced by the next holder's new generation.
 
 The implementation requires `flock`, `ps` and a supported macOS, Linux or FreeBSD host. Unsupported platforms fail closed. It does not configure, create, or discover a machine-global lock and does not acquire a second lease.
 
@@ -114,5 +122,6 @@ by linked worktrees. Each worktree needs the initialized gitlink. Custom
 hook directories and conflicting hooks are refused. For an existing hook
 manager, invoke the same script with `commit-msg "$1"` or `pre-push "$@"`
 and forward the complete original pre-push input to each handler.
-The local push hook checks updates to refs/heads/main. Keep the range check
+The commit-msg hook checks syntax only, including initial commits and amendments.
+The local push hook checks actual parent edges on updates to refs/heads/main. Keep the range check
 mandatory in CI because local hooks can be skipped.

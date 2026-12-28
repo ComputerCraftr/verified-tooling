@@ -152,7 +152,7 @@ class CommitTests(unittest.TestCase):
         for subject, ok in [
             (b"bad", False),
             (b"oops: unknown", False),
-            (b"fix: newer\n\nbody", False),
+            (b"fix: newer\n\nbody", True),
             (b"perf(core)!: faster", True),
         ]:
             msg.write_bytes(subject)
@@ -168,3 +168,36 @@ class CommitTests(unittest.TestCase):
                 capture_output=True,
             )
             self.assertEqual(result.returncode == 0, ok, result.stderr)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX hook scripts")
+    def test_actual_initial_amend_and_duplicate_push(self) -> None:
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.org")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "push.gpgSign", "false")
+        tools = self.root / "verified_tooling"
+        tools.mkdir()
+        for name in ("commit_policy.py", "python_process.py", "git_snapshot.py"):
+            shutil.copyfile(Path(policy.__file__).with_name(name), tools / name)
+        policy.install(self.root)
+        self.git("commit", "--allow-empty", "-qm", "feat: first")
+        initial = self.git("rev-parse", "HEAD")
+        (self.root / "payload").write_text("updated")
+        self.git("add", "payload")
+        self.git("commit", "--amend", "--no-edit", "-q")
+        amended = self.git("rev-parse", "HEAD")
+        self.assertNotEqual(initial, amended)
+        remote = self.root.parent / "local.git"
+        self.git("clone", "-q", "--bare", ".", str(remote))
+        self.git(
+            "commit", "--allow-empty", "-qm", "feat: first", "-m", "different body"
+        )
+        result = process.run(
+            ["git", "push", str(remote), "HEAD:refs/heads/main"],
+            cwd=self.root,
+            capture_output=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"duplicates previous subject", result.stderr)
+        self.assertEqual(self.git("-C", str(remote), "rev-parse", "HEAD"), amended)

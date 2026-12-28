@@ -122,12 +122,10 @@ def check_push(root: Path, updates: Iterable[bytes]) -> None:
 
 
 def check_message(root: Path, message: bytes) -> None:
+    """Check syntax only. At commit-msg time HEAD may be absent or being amended."""
     line = message.partition(b"\n")[0]
     if not _valid(line):
         raise ValueError("expected a Conventional Commit subject")
-    head = _git(root, "rev-parse", "--verify", "HEAD").decode("ascii").strip()
-    if _commit(_messages(root, [head])[0])[1] == line:
-        raise ValueError("duplicates previous subject")
 
 
 def install(root: Path) -> None:
