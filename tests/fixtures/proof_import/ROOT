@@ -1,0 +1,4 @@
+session Verified_Import_Fixture = HOL +
+  theories
+    Native_Rust_Import
+    Native_Clang_Import
