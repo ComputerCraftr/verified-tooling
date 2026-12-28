@@ -66,7 +66,7 @@ class CheckerTests(unittest.TestCase):
                 for i in range(3)
             )
 
-        with patch.object(check.process, "run", side_effect=runner):
+        with patch("isabelle_format.check.process.run", side_effect=runner):
             report = check.check(self.repo, self.base, "isabelle-fixture")
         self.assertEqual(
             (report.revision, report.compared, report.added), (self.base, 2, ("ROOT",))
@@ -83,7 +83,7 @@ class CheckerTests(unittest.TestCase):
         def mutate(*_args: object, **_kwargs: object) -> None:
             (self.repo / "Example.thy").write_text("changed during run")
 
-        with patch.object(check.process, "run", side_effect=mutate):
+        with patch("isabelle_format.check.process.run", side_effect=mutate):
             with self.assertRaisesRegex(ValueError, "changed during comparison"):
                 check.check(self.repo, self.base, "isabelle-fixture")
 
@@ -94,7 +94,7 @@ class CheckerTests(unittest.TestCase):
             )
             self.git("add", "Added.thy")
 
-        with patch.object(check.process, "run", side_effect=change_inventory):
+        with patch("isabelle_format.check.process.run", side_effect=change_inventory):
             with self.assertRaisesRegex(
                 ValueError, "inventory changed during comparison"
             ):
