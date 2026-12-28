@@ -1,5 +1,13 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Cooperate on a caller-owned POSIX flock without replacing its inode."""
+"""Cooperate on an existing POSIX flock and supervise a pinned process group.
+
+The direct child must remain exclusively reaped by this module and SIGCHLD must
+use its default disposition. A waitid(WNOWAIT) zombie pins the leader PID while signals are sent to its
+process group. After reaping, an ESRCH group probe is required before release;
+no signal is sent after reaping. A group that cannot be checked or stopped
+poisons the lease: its descriptor remains held for this process's lifetime. Descendants that create another session or group are not covered, and
+a process crash can still release the kernel lock. No arbitrary PID is killed.
+"""
 
 from __future__ import annotations
 
@@ -36,11 +44,12 @@ process = cast(
 
 
 class LeaseChanged(RuntimeError):
-    """The caller-owned lock or owner receipt changed during the lease."""
+    """The lease identity changed or child cleanup could not be established."""
 
 
 _guard = threading.Lock()
 _active = False
+_poisoned_fds: list[int] = []
 
 
 def _positive(value: float, label: str) -> None:
@@ -86,6 +95,7 @@ class Lease:
         self._identity = (os.fstat(fd).st_dev, os.fstat(fd).st_ino)
         self._open = True
         self._owner_thread = threading.get_ident()
+        self._unsafe = False
 
     def assert_current(self) -> None:
         if not self._open:
@@ -121,7 +131,12 @@ class Lease:
         timeout: float | None = None,
         cleanup_seconds: float = 3.0,
     ) -> int:
-        """Run and reap one child, terminating its group on timeout or signal."""
+        """Reap the leader and require same-group disappearance before release.
+
+        Signals target only the group pinned by the unreaped leader. A group
+        still present after reaping is observed but never signalled again.
+        An unprovable or non-quiescent group poisons the lease for this process.
+        """
         if not command or any(
             not isinstance(part, str) or not part for part in command
         ):
@@ -148,23 +163,98 @@ class Lease:
         for sig in previous:
             signal.signal(sig, on_signal)
         child: subprocess.Popen[str] | None = None
+        if not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+            raise RuntimeError("process-group supervision requires waitid(WNOWAIT)")
+        if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+            raise RuntimeError("process-group supervision requires default SIGCHLD")
 
-        def stop_child() -> None:
+        def exited() -> bool:
             assert child is not None
-            if child.poll() is not None:
-                return
             try:
-                os.killpg(child.pid, signal.SIGTERM)
+                return (
+                    os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                    is not None
+                )
+            except (ChildProcessError, OSError) as error:
+                self._unsafe = True
+                raise RuntimeError(
+                    "child identity or exclusive reaping lost"
+                ) from error
+
+        def group_probe() -> bool:
+            assert child is not None
+            try:
+                os.killpg(child.pid, 0)
+                return True
             except ProcessLookupError:
-                pass
+                return False
+            except PermissionError:
+                # This includes an unreaped zombie on macOS. It does not prove
+                # the group is empty: an inaccessible live member may remain.
+                return True
+            except OSError as error:
+                self._unsafe = True
+                raise RuntimeError("cannot verify child process group") from error
+
+        def signal_group(signum: int) -> None:
+            assert child is not None
+            exited()  # The unreaped child pins this process-group identity.
             try:
-                child.wait(timeout=cleanup_seconds)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(child.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                child.wait()
+                os.killpg(child.pid, signum)
+            except PermissionError:
+                # No member can be signalled; the post-reap probe remains
+                # mandatory and will fail closed if an inaccessible member lives.
+                pass
+            except OSError as error:
+                self._unsafe = True
+                raise RuntimeError(
+                    "cannot signal pinned child process group"
+                ) from error
+
+        def signalable() -> bool:
+            assert child is not None
+            exited()
+            try:
+                os.killpg(child.pid, 0)
+                return True
+            except PermissionError:
+                return False
+            except ProcessLookupError:
+                return False
+            except OSError as error:
+                self._unsafe = True
+                raise RuntimeError("cannot probe pinned child process group") from error
+
+        def finish_group(*, stop: bool) -> None:
+            assert child is not None
+            if not stop and not exited():
+                raise RuntimeError("group cleanup started before leader exit")
+            signal_group(signal.SIGTERM)
+            deadline = time.monotonic() + cleanup_seconds
+            while not exited() or signalable():
+                if time.monotonic() >= deadline:
+                    signal_group(signal.SIGKILL)
+                    deadline = time.monotonic() + cleanup_seconds
+                    while not exited():
+                        if time.monotonic() >= deadline:
+                            self._unsafe = True
+                            raise RuntimeError("child process did not exit")
+                        time.sleep(0.05)
+                    break
+                time.sleep(0.05)
+            # The leader was not reaped before the last signal, so its PID and
+            # group could not be recycled while they were being signalled.
+            child.wait()
+            deadline = time.monotonic() + cleanup_seconds
+            while group_probe():
+                if time.monotonic() >= deadline:
+                    self._unsafe = True
+                    raise RuntimeError("child process group did not disappear")
+                time.sleep(0.05)
 
         try:
             child = process.Popen(
@@ -176,21 +266,29 @@ class Lease:
                 encoding="utf-8",
             )
             deadline = None if timeout is None else time.monotonic() + timeout
-            while True:
-                self.assert_current()
-                self._verify_receipt()
-                if pending:
-                    raise InterruptedError(f"child interrupted by signal {pending[0]}")
-                result = child.poll()
-                if result is not None:
-                    return result
-                if deadline is not None and time.monotonic() >= deadline:
-                    raise TimeoutError("leased child timed out")
-                time.sleep(0.05)
-        except BaseException:
-            if child is not None:
-                stop_child()
-            raise
+            try:
+                while True:
+                    self.assert_current()
+                    self._verify_receipt()
+                    if pending:
+                        raise InterruptedError(
+                            f"child interrupted by signal {pending[0]}"
+                        )
+                    if exited():
+                        finish_group(stop=False)
+                        if pending:
+                            raise InterruptedError(
+                                f"child interrupted by signal {pending[0]}"
+                            )
+                        assert child.returncode is not None
+                        return child.returncode
+                    if deadline is not None and time.monotonic() >= deadline:
+                        raise TimeoutError("leased child timed out")
+                    time.sleep(0.05)
+            except BaseException:
+                if not self._unsafe and child.returncode is None:
+                    finish_group(stop=True)
+                raise
         finally:
             for sig, handler in previous.items():
                 signal.signal(sig, handler)
@@ -249,13 +347,20 @@ def acquire(
         try:
             yield lease
         finally:
+            if lease._unsafe:
+                raise LeaseChanged(
+                    "process-group cleanup is unverified; lease remains held"
+                )
             lease.assert_current()
             lease._verify_receipt()
             _write_receipt(receipt_path, {**record, "state": "released"})
     finally:
         if lease is not None:
             lease._open = False
-        if fd >= 0:
-            os.close(fd)
         with _guard:
-            _active = False
+            if lease is not None and lease._unsafe and fd >= 0:
+                _poisoned_fds.append(fd)
+            else:
+                if fd >= 0:
+                    os.close(fd)
+                _active = False

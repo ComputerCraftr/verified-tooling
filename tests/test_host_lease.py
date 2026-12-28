@@ -281,6 +281,254 @@ class HostLeaseTests(unittest.TestCase):
                 child.terminate()
                 child.wait(timeout=5)
 
+    def test_same_group_descendant_holds_through_normal_timeout_and_signal(
+        self,
+    ) -> None:
+        grandchild = "\n".join(
+            (
+                "from pathlib import Path",
+                "import os,signal,sys,time",
+                "assert os.getpgrp() == os.getppid()",
+                "def stop(*_):",
+                " Path(sys.argv[2]).touch()",
+                " time.sleep(.7)",
+                " Path(sys.argv[3]).touch()",
+                " raise SystemExit(0)",
+                "signal.signal(signal.SIGTERM,stop)",
+                "Path(sys.argv[1]).touch()",
+                "while True: time.sleep(.02)",
+            )
+        )
+        leader = "\n".join(
+            (
+                "from pathlib import Path",
+                "import signal,subprocess,sys,time",
+                "subprocess.Popen([sys.executable,'-B','-c',sys.argv[1],*sys.argv[2:]], close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)",
+                "while not Path(sys.argv[2]).exists(): time.sleep(.01)",
+                "if sys.argv[5] == 'normal': raise SystemExit(0)",
+                "signal.signal(signal.SIGTERM,lambda *_: sys.exit(0))",
+                "while True: time.sleep(.02)",
+            )
+        )
+        supervisor = "\n".join(
+            (
+                "from pathlib import Path",
+                "from host_lease import acquire",
+                "import sys",
+                "try:",
+                " with acquire(Path(sys.argv[1]),Path(sys.argv[2]),wait_seconds=3) as lease:",
+                "  lease.run([sys.executable,'-B','-c',sys.argv[3],*sys.argv[4:]],timeout=1 if sys.argv[-1]=='timeout' else 5,cleanup_seconds=2)",
+                "except (TimeoutError,InterruptedError): pass",
+            )
+        )
+        for mode in ("normal", "timeout", "signal"):
+            with self.subTest(mode=mode):
+                ready, received, finished = (
+                    self.root / f"{mode}-{name}"
+                    for name in ("ready", "received", "finished")
+                )
+                worker = process.Popen(
+                    process.python_argv(
+                        "source",
+                        "-c",
+                        supervisor,
+                        str(self.lock),
+                        str(self.receipt),
+                        leader,
+                        grandchild,
+                        str(ready),
+                        str(received),
+                        str(finished),
+                        mode,
+                    ),
+                    text=True,
+                    encoding="utf-8",
+                )
+                try:
+                    self.wait_for(ready)
+                    if mode == "signal":
+                        # The leader installs its handler after observing ready.
+                        time.sleep(0.1)
+                        os.kill(worker.pid, signal.SIGTERM)
+                    self.wait_for(received)
+                    with self.assertRaises(TimeoutError):
+                        with acquire(self.lock, self.receipt, wait_seconds=0.15):
+                            pass
+                    self.assertFalse(finished.exists())
+                    self.assertEqual(
+                        json.loads(self.receipt.read_bytes())["state"], "held"
+                    )
+                    self.assertEqual(worker.wait(timeout=6), 0)
+                    self.assertTrue(finished.exists())
+                    self.assertEqual(
+                        json.loads(self.receipt.read_bytes())["state"], "released"
+                    )
+                finally:
+                    if worker.poll() is None:
+                        worker.terminate()
+                        worker.wait(timeout=5)
+
+    def test_escalation_signals_only_while_leader_is_unreaped(self) -> None:
+        ready = self.root / "ignore-term-ready"
+        descendant = "\n".join(
+            (
+                "from pathlib import Path",
+                "import signal,sys,time",
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)",
+                "Path(sys.argv[1]).touch()",
+                "while True: time.sleep(.02)",
+            )
+        )
+        leader = "\n".join(
+            (
+                "from pathlib import Path",
+                "import subprocess,sys,time",
+                "subprocess.Popen([sys.executable,'-B','-c',sys.argv[1],sys.argv[2]],close_fds=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)",
+                "while not Path(sys.argv[2]).exists(): time.sleep(.01)",
+            )
+        )
+        real_killpg = os.killpg
+        sent: list[int] = []
+
+        def guarded(group: int, signum: int) -> None:
+            if signum:
+                # This raises ChildProcessError if the group leader was reaped.
+                os.waitid(os.P_PID, group, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                sent.append(signum)
+            real_killpg(group, signum)
+
+        with acquire(self.lock, self.receipt, wait_seconds=2) as lease:
+            with patch("host_lease.lease.os.killpg", side_effect=guarded):
+                self.assertEqual(
+                    lease.run(
+                        [sys.executable, "-B", "-c", leader, descendant, str(ready)],
+                        cleanup_seconds=0.25,
+                    ),
+                    0,
+                )
+        self.assertIn(signal.SIGTERM, sent)
+        self.assertIn(signal.SIGKILL, sent)
+        self.assertEqual(json.loads(self.receipt.read_bytes())["state"], "released")
+
+    def test_unavailable_group_probe_poison_retains_lock(self) -> None:
+        ready, release = (
+            self.root / name for name in ("poison-ready", "poison-release")
+        )
+        worker_code = "\n".join(
+            (
+                "from pathlib import Path",
+                "from host_lease import acquire",
+                "from unittest.mock import patch",
+                "import host_lease.lease as h, sys, time",
+                "try:",
+                " with acquire(Path(sys.argv[1]), Path(sys.argv[2]), wait_seconds=2) as lease:",
+                "  try:",
+                "   with patch.object(h.os, 'killpg', side_effect=OSError('fixture')):",
+                "    lease.run([sys.executable, '-B', '-c', 'pass'], cleanup_seconds=1)",
+                "  except RuntimeError: pass",
+                "except RuntimeError:",
+                " Path(sys.argv[3]).touch()",
+                " while not Path(sys.argv[4]).exists(): time.sleep(.02)",
+            )
+        )
+        worker = process.Popen(
+            process.python_argv(
+                "source",
+                "-c",
+                worker_code,
+                str(self.lock),
+                str(self.receipt),
+                str(ready),
+                str(release),
+            ),
+            text=True,
+            encoding="utf-8",
+        )
+        try:
+            self.wait_for(ready)
+            self.assertEqual(json.loads(self.receipt.read_bytes())["state"], "held")
+            with self.assertRaises(TimeoutError):
+                with acquire(self.lock, self.receipt, wait_seconds=0.15):
+                    pass
+            release.touch()
+            self.assertEqual(worker.wait(timeout=5), 0)
+            with acquire(self.lock, self.receipt, wait_seconds=1):
+                pass
+        finally:
+            release.touch()
+            if worker.poll() is None:
+                worker.terminate()
+                worker.wait(timeout=5)
+
+    def test_post_reap_permission_denied_is_not_empty_group(self) -> None:
+        ready, release = (
+            self.root / name for name in ("denied-ready", "denied-release")
+        )
+        worker_code = "\n".join(
+            (
+                "from pathlib import Path",
+                "from host_lease import acquire",
+                "from unittest.mock import patch",
+                "import host_lease.lease as h, os, sys, time",
+                "real=os.killpg",
+                "def denied(group,sig):",
+                " if sig == 0: raise PermissionError('fixture')",
+                " return real(group,sig)",
+                "try:",
+                " with acquire(Path(sys.argv[1]),Path(sys.argv[2]),wait_seconds=2) as lease:",
+                "  with patch.object(h.os,'killpg',side_effect=denied):",
+                "   lease.run([sys.executable,'-B','-c','pass'],cleanup_seconds=.15)",
+                "except RuntimeError:",
+                " Path(sys.argv[3]).touch()",
+                " while not Path(sys.argv[4]).exists(): time.sleep(.02)",
+            )
+        )
+        worker = process.Popen(
+            process.python_argv(
+                "source",
+                "-c",
+                worker_code,
+                str(self.lock),
+                str(self.receipt),
+                str(ready),
+                str(release),
+            ),
+            text=True,
+            encoding="utf-8",
+        )
+        try:
+            self.wait_for(ready)
+            with self.assertRaises(TimeoutError):
+                with acquire(self.lock, self.receipt, wait_seconds=0.15):
+                    pass
+            self.assertEqual(json.loads(self.receipt.read_bytes())["state"], "held")
+            release.touch()
+            self.assertEqual(worker.wait(timeout=5), 0)
+        finally:
+            release.touch()
+            if worker.poll() is None:
+                worker.terminate()
+                worker.wait(timeout=5)
+
+    def test_nondefault_sigchld_refuses_before_launch(self) -> None:
+        marker = self.root / "not-started"
+        with acquire(self.lock, self.receipt, wait_seconds=2) as lease:
+            previous = signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+            try:
+                with self.assertRaisesRegex(RuntimeError, "default SIGCHLD"):
+                    lease.run(
+                        [
+                            sys.executable,
+                            "-B",
+                            "-c",
+                            "from pathlib import Path; import sys; Path(sys.argv[1]).touch()",
+                            str(marker),
+                        ]
+                    )
+            finally:
+                signal.signal(signal.SIGCHLD, previous)
+        self.assertFalse(marker.exists())
+
     def test_gitlink_package_import(self) -> None:
         repo = Path(__file__).resolve().parents[1]
         package = self.root / "verified_tooling"
