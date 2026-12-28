@@ -19,3 +19,8 @@ python3 -B -m build_policy.tests.repro_cpp --clangxx /path/to/clang++ --lld /pat
 ```
 
 All three repros also accept `--arch aarch64`; the C++ repro links a small actual static archive and checks an equivalent dynamic-dependency negative. The fixtures omit libc and use a generated inert CRT-named DLL for the negative import control. They verify parser behavior only. Native Windows MSVC, complete musl C++ dependencies, extension ABI boundaries, and shipped artifacts still require target-specific independent validation.
+
+Integration tests can reuse `build_policy.tests.real_fixtures.build_elf` and
+`build_pe` with an empty caller-owned directory and explicit compiler/linker
+paths. They return paths to the actual cross-linked controls; they do not claim
+that those controls establish a production binary's libc or CRT provenance.
