@@ -83,17 +83,9 @@ def _inventory(harness: Harness) -> set[str]:
     return libtest_inventory("\n".join(nonempty))
 
 
-def _results(
-    harness: Harness, listed: set[str], ignored: set[str], *, allow_empty: bool
-) -> int:
-    lines = _libtest_lines(harness)
-    if len(lines) < 2 or not (running := _RUNNING.fullmatch(lines[0])):
-        raise ValueError("missing libtest running count")
-    summary = _SUMMARY.fullmatch(lines[-1])
-    if summary is None:
-        raise ValueError("missing or malformed libtest summary")
+def _outcomes(lines: list[str], listed: set[str]) -> dict[str, str]:
     cases: dict[str, str] = {}
-    for line in lines[1:-1]:
+    for line in lines:
         progress = re.fullmatch(r"test (.+) has been running for over 60 seconds", line)
         if progress:
             if progress[1] not in listed:
@@ -108,6 +100,19 @@ def _results(
         if name not in listed or name in cases:
             raise ValueError("missing, duplicate or unexpected test name")
         cases[name] = "ignored" if status.startswith("ignored") else status
+    return cases
+
+
+def _results(
+    harness: Harness, listed: set[str], ignored: set[str], *, allow_empty: bool
+) -> int:
+    lines = _libtest_lines(harness)
+    if len(lines) < 2 or not (running := _RUNNING.fullmatch(lines[0])):
+        raise ValueError("missing libtest running count")
+    summary = _SUMMARY.fullmatch(lines[-1])
+    if summary is None:
+        raise ValueError("missing or malformed libtest summary")
+    cases = _outcomes(lines[1:-1], listed)
     passed = len(listed - ignored)
     if (
         int(running[1]) != len(listed)

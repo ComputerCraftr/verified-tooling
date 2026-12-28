@@ -15,7 +15,6 @@
     "ci_plan/reusable.py main cognitive 29 2be85710cc57077e9b7f78ef07eb9a738e9b750126105b9ff17fb986a0991cc7",
     "ci_plan/reusable.py parse_plan cognitive 32 d161b5591b67dcaa1b640e4197d78261113e00a9819aa3f7047b3a716f178fe1",
     "ci_plan/verdict.py parse_plan cognitive 40 ab5ffbd293ef4da1baeee03cec15e874a5ccbf7f8df0dc8c81cf188255b7f26f",
-    "ci_plan/workspace.py _results cognitive 36 4d31bb4dc8a4090b3ac14f4ffcc7e1abf0befcf890f6d8d496869791e3260f02",
     "git_support/workflow_preflight.py _workflow_uses cognitive 26 578e16dc8981d520937541c0b889d65a234e90ce6e0477a5fb8f22288037bf01",
     "host_lease/docker_lifecycle.py observe cognitive 27 1d7465ca41c8cad80a352e187f625bdae6a7efe8dd77f1ea540214d4495d3769",
     "host_lease/scheduler.py _entries cognitive 36 bce0ceeec266123ad3bfbe383df237ce235d8a86535a721d4105451f8f351447",
