@@ -35,7 +35,7 @@ class DynamicFixtureTests(unittest.TestCase):
             code, text = expected[name]
             return process.CompletedProcess(command, code, stdout=text)
 
-        with patch.object(dynamic_fixtures.process, "run", side_effect=fake_run):
+        with patch.object(process, "run", side_effect=fake_run):
             dynamic_fixtures.run("isabelle-fixture")
         self.assertEqual(
             names,
@@ -55,7 +55,7 @@ class DynamicFixtureTests(unittest.TestCase):
         ) -> process.CompletedProcess[str]:
             return process.CompletedProcess(command, 1, stdout="compiler error")
 
-        with patch.object(dynamic_fixtures.process, "run", side_effect=fail):
+        with patch.object(process, "run", side_effect=fail):
             with self.assertRaisesRegex(ValueError, "new: unexpected result"):
                 dynamic_fixtures.run("isabelle-fixture")
 
