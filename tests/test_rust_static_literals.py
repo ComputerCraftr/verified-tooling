@@ -41,6 +41,12 @@ class RustStaticLiteralTests(unittest.TestCase):
                 parse_report("tests/a.rs", self.source, altered)
         with self.assertRaises(ValueError):
             oversized(items, max_bytes=0, max_lines=1)
+        malformed = dict(self.report)
+        facts = self.report["literals"]
+        assert isinstance(facts, list) and isinstance(facts[0], dict)
+        malformed["literals"] = [{**facts[0], "content_bytes": 999}]
+        with self.assertRaises(ValueError):
+            parse_report("tests/a.rs", self.source, malformed)
 
     def test_fixture_contract(self) -> None:
         tracked = frozenset(
@@ -58,6 +64,8 @@ class RustStaticLiteralTests(unittest.TestCase):
                 ),
                 f"tests/fixtures/example.{suffix}.fixture",
             )
+        with self.assertRaises(ValueError):
+            fixture_path("tests\\bad.rs", "fixtures/example.py.fixture", tracked)
         for bad in (
             "../outside.c.fixture",
             "/tmp/a.c.fixture",

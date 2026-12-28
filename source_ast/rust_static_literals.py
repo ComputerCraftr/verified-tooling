@@ -77,8 +77,8 @@ def parse_report(path: str, source: bytes, report: object) -> tuple[RawLiteral, 
         if (
             kind not in prefixes
             or not 0 <= previous <= start < end <= len(source)
-            or size < 0
-            or lines < 0
+            or not 0 <= size <= end - start
+            or not (lines == 0 if size == 0 else 1 <= lines <= size + 1)
             or not source[start:end].startswith(prefixes[kind])
         ):
             raise ValueError("invalid literal span or kind")
@@ -112,6 +112,8 @@ def fixture_path(owner: str, requested: str, tracked: frozenset[str]) -> str:
         owner_path.is_absolute()
         or str(owner_path) != owner
         or ".." in owner_path.parts
+        or not owner.endswith(".rs")
+        or "\\" in owner
         or name.is_absolute()
         or str(name) != requested
         or len(name.parts) != 2
