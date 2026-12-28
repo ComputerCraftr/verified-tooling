@@ -8,3 +8,12 @@ The process module and its original controls were copied byte-for-byte from ASim
 | `tests/test_python_process.py` (origin `benchmarks/tests/test_python_process.py`) | `d972fa7204a03669f7034f365909ba8a376b90d6` | `82f8554227654a4891adcaa467a3b03a8f63d0c5efb656b9d073286ad4037cec` |
 
 The matching BSD license file has SHA-256 `822f95aad02210bf50c34d59c796907d79f1d048ed24abb62330e2a28a233f55`. `shared_provenance.py`, its controls, and the additional process-observer controls are new work in this repository. No GPL source or implementation was copied. Exact source pins do not establish semantic correctness or substitute for consumer validation.
+
+The Isabelle Pure/ML lexical checker originates in ASimpleLife commit `669725eeaf87a20fbfd585fd1c425ced5d08af68`:
+
+| File | Origin Git blob | Origin SHA-256 |
+| --- | --- | --- |
+| `isabelle_format/compare.ML` (origin `tools/isabelle_format/compare.ML`) | `41e0148527844eff9d924bf2854972ebb0344e87` | `9578b402d0a990b56c8a6698129904ca2d793f36c0d09f6e9da2bc88e93f71cb` |
+| `isabelle_format/check.py` (adapted from `tools/isabelle_format/check.py`) | `abb641c808a24fff2142fab62182240ae9b286f2` | `445582d0a59bfd8b55561521bd93797efb73055b0b4535dfa0a1a802777a870f` |
+
+The ML source is copied byte-for-byte. The Python driver is adapted for an explicit consumer checkout, explicit baseline, portable Isabelle path and tracked-inventory stability checks. The new driver tests mock Isabelle and do not certify the lexer. No AFP content is imported.

@@ -17,3 +17,18 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests
 The proposed consumption model is a Git submodule pinned to a reviewed commit. A recursive checkout can initialize it with `git submodule update --init --recursive`; for offline use, prepopulate the pinned commit in the local Git object store and use `git submodule update --init --recursive --no-fetch`. Consumers must separately choose a remote and pin, review the exact content and licenses, and run their own integration and proof gates. No submodule or remote is configured by this repository.
 
 The source and byte-digest pins for imported code are in [ORIGIN.md](ORIGIN.md). New interface code and tests in this repository are also BSD-3-Clause under [LICENSE](LICENSE).
+
+## Bounded Isabelle lexical control
+
+With Python 3.10 or newer, Git and Isabelle2026 installed, run:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -B isabelle_format/check.py \
+  --repo /path/to/consumer --base <commit> --isabelle /path/to/isabelle
+```
+
+The repository argument must be the Git checkout root. The driver pins the baseline to its full commit ID, inventories tracked `.thy`, `.ML`, `ROOT` and `ROOTS` files, rejects a missing baseline file, and checks that files and the tracked inventory did not change during the run. A newly tracked source is compared with itself for lexer round-trip and reported separately; it has no baseline equivalence claim. Untracked sources are outside the inventory.
+
+The native driver invokes Isabelle's `ML_process -l Pure`. The Pure outer lexer compares non-space token kinds, raw text and command spans; the ML lexer compares non-space lexical tokens and preserves comments. This is a **bounded lexical control**: Pure's keyword table is not a session's complete dynamically declared keyword table, and the control does not parse full theories, resolve imports, compare elaborated terms, establish program semantics, or prove equivalence. Consumer-specific syntax adapters and proof gates remain necessary. The portable tests exercise Git inventory and driver plumbing with a mocked native runner; they do not execute or validate Isabelle's lexers.
+
+The source donor targeted Isabelle2026. This control uses Pure only and does not require AFP. Projects that separately build AFP sessions must use an AFP release compatible with their installed Isabelle release and validate their own session dependencies; this tool neither selects nor checks an AFP version. Native execution and other Isabelle versions require independent validation.
