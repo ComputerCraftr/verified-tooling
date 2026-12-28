@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import hashlib
 import importlib
 import json
@@ -16,6 +16,7 @@ from typing import Any, cast
 from .focused import run_focused
 from .change_scope import ScopePolicy, parse_policy, select
 from .libtest import passing_libtest_summary
+from .verdict import JobSpec, parse_job_specs, selected_plan
 
 _prefix = (__package__ or "").rpartition(".")[0]
 process: Any = importlib.import_module(
@@ -39,6 +40,8 @@ class FocusedPlan:
     selectors: tuple[str, ...]
     scalar: bool
     scope: ScopePolicy | None
+    jobs: tuple[JobSpec, ...] | None = None
+    plan_sha256: str = ""
 
 
 def parse_plan(data: bytes) -> FocusedPlan:
@@ -55,7 +58,7 @@ def parse_plan(data: bytes) -> FocusedPlan:
         raise ValueError("invalid focused plan")
     plan = cast(dict[str, object], raw)
     fields = {"schema", "profile", "selectors", "environment"}
-    if not fields <= set(plan) <= fields | {"scope"}:
+    if not fields <= set(plan) <= fields | {"scope", "jobs"}:
         raise ValueError("unexpected focused plan fields")
     if plan["schema"] != "rust-focused-plan-v1" or plan["profile"] not in (
         "test",
@@ -82,15 +85,31 @@ def parse_plan(data: bytes) -> FocusedPlan:
     if environment not in ({}, {"ASIMPLELIFE_HASHLIFE_KERNEL": "scalar"}):
         raise ValueError("unsupported focused environment")
     scope = parse_policy(plan["scope"]) if "scope" in plan else None
+    jobs = parse_job_specs(plan["jobs"]) if "jobs" in plan else None
+    if scope is not None and jobs is not None:
+        platform_jobs = {job.name for job in jobs if job.kind == "platform"}
+        if platform_jobs != set(scope.platforms):
+            raise ValueError(
+                "scope platform obligations do not match job specifications"
+            )
+        if scope.documentation and not any(job.kind == "docs" for job in jobs):
+            raise ValueError("documentation selection requires a docs job")
     return FocusedPlan(
-        plan["profile"] == "release", tuple(names), bool(environment), scope
+        plan["profile"] == "release",
+        tuple(names),
+        bool(environment),
+        scope,
+        jobs,
+        hashlib.sha256(data).hexdigest(),
     )
 
 
-def authorize(root: Path, trusted: Path, env: dict[str, str]) -> FocusedPlan:
+def authorize(
+    root: Path, trusted: Path, env: dict[str, str], *, selection: bool = False
+) -> FocusedPlan:
     """Bind executing workflow, caller checkout, gitlink and tracked plan."""
-    repository = env.get("CALLER_REPOSITORY", "")
-    workflow_ref = env.get("CALLER_WORKFLOW_REF", "")
+    repository = env.get("CALLER_REPOSITORY", env.get("GITHUB_REPOSITORY", ""))
+    workflow_ref = env.get("CALLER_WORKFLOW_REF", env.get("GITHUB_WORKFLOW_REF", ""))
     prefix = repository + "/"
     name, separator, _ref = workflow_ref.partition("@")
     caller_job = env.get("CALLER_JOB", "")
@@ -107,13 +126,13 @@ def authorize(root: Path, trusted: Path, env: dict[str, str]) -> FocusedPlan:
         or len(caller_job) > 100
         or not caller_job.isascii()
         or any(not (c.isalnum() or c in "_-") for c in caller_job)
-        or context.get("workflow_repository") != WORKFLOW_REPOSITORY
-        or context.get("workflow_file_path") != WORKFLOW_FILE
+        or (not selection and context.get("workflow_repository") != WORKFLOW_REPOSITORY)
+        or (not selection and context.get("workflow_file_path") != WORKFLOW_FILE)
     ):
         raise ValueError("unexpected workflow identity")
-    caller = env.get("CALLER_SHA", "")
+    caller = env.get("CALLER_SHA", env.get("GITHUB_SHA", ""))
     workflow_sha = context.get("workflow_sha")
-    if not isinstance(workflow_sha, str):
+    if not selection and not isinstance(workflow_sha, str):
         raise ValueError("invalid reusable workflow SHA")
     authority = preflight.verify(
         root,
@@ -124,9 +143,16 @@ def authorize(root: Path, trusted: Path, env: dict[str, str]) -> FocusedPlan:
         plan_sha256=None,
         expected_workflow="rust-focused.yml",
     )
-    if authority.tooling_commit != workflow_sha:
-        raise ValueError("executing workflow differs from caller tooling gitlink")
-    preflight.require_clean(trusted.resolve(strict=True), workflow_sha)
+    if selection:
+        if trusted.resolve(strict=True) != (root / "verified_tooling").resolve(
+            strict=True
+        ):
+            raise ValueError("selection must use caller's verified tooling checkout")
+        preflight.require_clean(trusted.resolve(strict=True), authority.tooling_commit)
+    else:
+        if authority.tooling_commit != workflow_sha:
+            raise ValueError("executing workflow differs from caller tooling gitlink")
+        preflight.require_clean(trusted.resolve(strict=True), workflow_sha)
     plan = (root / PLAN_PATH).read_bytes()
     if hashlib.sha256(plan).hexdigest() != authority.plan_sha256:
         raise ValueError("focused plan changed after authentication")
@@ -158,22 +184,42 @@ def verify_toolchain() -> None:
 
 
 def main() -> None:
-    if sys.argv[1:] not in (["verify"], ["run"]):
-        raise ValueError("usage: python -m ci_plan.reusable verify|run")
+    if sys.argv[1:] not in (["select"], ["verify"], ["run"]):
+        raise ValueError("usage: python -m ci_plan.reusable select|verify|run")
     root = Path.cwd().resolve(strict=True)
     trusted = Path(__file__).resolve().parents[1]
-    plan = authorize(root, trusted, dict(os.environ))
+    choosing = sys.argv[1] == "select"
+    plan = authorize(root, trusted, dict(os.environ), selection=choosing)
+    caller_sha = os.environ.get("CALLER_SHA", os.environ.get("GITHUB_SHA", ""))
     selected = (
         select(
             root,
             os.environ.get("BASE_SHA", ""),
-            os.environ.get("CALLER_SHA", ""),
+            caller_sha,
             plan.scope,
         )
         if plan.scope is not None
         else None
     )
-    docs = selected is not None and selected.mode == "docs"
+    # A docs-only omission requires an explicit closed job specification.
+    docs = selected is not None and selected.mode == "docs" and plan.jobs is not None
+    if choosing:
+        if plan.jobs is None:
+            raise ValueError("selection requires authenticated job specifications")
+        mode = selected.mode if selected is not None else "full"
+        receipt = selected_plan(
+            revision=caller_sha, plan_sha256=plan.plan_sha256, mode=mode, jobs=plan.jobs
+        )
+        payload = json.dumps(
+            {"schema": "ci-selected-plan-v1", **asdict(receipt)},
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        if "GITHUB_OUTPUT" in os.environ:
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                output.write(f"plan={payload}\nplan_sha256={plan.plan_sha256}\n")
+        print(payload, flush=True)
+        return
     if selected is not None:
         print(
             f"Change scope: {selected.mode}; {selected.reason}; domains={selected.affected}; platform obligations={selected.platforms}",

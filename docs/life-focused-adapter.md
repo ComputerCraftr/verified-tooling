@@ -45,3 +45,37 @@ For such changes this job checks the changed regular-file Git blobs as bounded
 UTF-8 without NUL bytes and does not launch Rust. That is a text check, not a
 link, rendering or semantic documentation check. Missing bases, plan changes,
 unknown paths, symlinks and any invalid or unavailable diff use the full plan.
+
+## Selection and required verdict
+
+The caller may run `python3 -P -B -m verified_tooling.ci_plan.reusable select`
+from the checked-out caller, with the caller root as its only `PYTHONPATH` entry,
+`CALLER_JOB` naming the reusable job, and `BASE_SHA` set from the GitHub event.
+`GITHUB_SHA`, `GITHUB_REPOSITORY` and `GITHUB_WORKFLOW_REF` identify the caller.
+This local selection does not require `job.workflow_*`; it checks the caller's
+literal reusable ref against the checked-out tooling gitlink and its committed
+plan. The plan must enumerate every relevant job in `jobs` as `{name, kind}`;
+there must be a `selection` job, at least one native or platform job, a docs
+job when docs selection is enabled, and platform job names matching the scope's
+platform obligations. `select` writes `plan` and `plan_sha256` to
+`GITHUB_OUTPUT` as well as printing the selected plan. Unavailable bases or
+unknown changes select full work.
+
+The stable required verdict belongs in the caller as an `always()` job whose
+`needs` lists the selection job and every job in that authenticated plan. Run
+`python3 -P -B -m verified_tooling.ci_plan.verdict` with `CALLER_SHA` from
+`github.sha`, `CI_SELECTED_PLAN_JSON` and `CI_PLAN_SHA256` from the successful
+selection job outputs, and `CI_NEEDS_JSON` from the actual `toJSON(needs)`
+context. The evaluator rejects a missing, cancelled, skipped or failed selected
+job and requires an explanation for every intentional omission. The caller
+must bind those exact contexts and maintain the complete job roster: a JSON
+string alone does not prove its own provenance or establish that an omitted
+job was declared.
+
+Do not use one workflow-wide cancelling concurrency group for both cheap and
+qualification jobs. Give supersedable cheap work a distinct job-level group;
+keep selected platform jobs and the stable verdict outside that group. A
+single qualification lane must not cancel an earlier selected run: if using
+GitHub's `queue: max`, account for its finite 100-pending limit and validate
+support in the deployed runner and workflow checker. A skipped, cancelled or
+missing selected job remains a failing verdict rather than an implicit pass.

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -158,6 +159,15 @@ class WorkflowPreflightTests(unittest.TestCase):
             ),
         }
         reusable.authorize(self.root, self.tool, env)
+        local_env = {
+            "GITHUB_REPOSITORY": "ComputerCraftr/ASimpleLife",
+            "GITHUB_WORKFLOW_REF": "ComputerCraftr/ASimpleLife/.github/workflows/ci.yml@refs/heads/main",
+            "GITHUB_SHA": env["CALLER_SHA"],
+            "CALLER_JOB": "scalar-fallback",
+        }
+        reusable.authorize(self.root, linked, local_env, selection=True)
+        with self.assertRaisesRegex(ValueError, "caller's verified tooling"):
+            reusable.authorize(self.root, self.tool, local_env, selection=True)
         with self.assertRaisesRegex(ValueError, "executing workflow differs"):
             reusable.authorize(
                 self.root,
@@ -183,6 +193,63 @@ class WorkflowPreflightTests(unittest.TestCase):
                 self.tool,
                 {**env, "CALLER_SHA": self.git(self.root, "rev-parse", "HEAD")},
             )
+
+    def test_selection_cli_uses_caller_gitlink_without_job_context(self) -> None:
+        donor = Path(__file__).resolve().parents[1]
+        for name in ("ci_plan", "process", "git_support", "source_ast"):
+            shutil.copytree(
+                donor / name,
+                self.tool / name,
+                ignore=shutil.ignore_patterns("__pycache__", "target"),
+            )
+        self.commit(self.tool)
+        tooling_sha = self.git(self.tool, "rev-parse", "HEAD")
+        linked = self.root / "verified_tooling"
+        self.git(linked, "fetch", "-q", str(self.tool), tooling_sha)
+        self.git(linked, "checkout", "-q", tooling_sha)
+        (self.root / ".github/ci").mkdir()
+        (self.root / reusable.PLAN_PATH).write_text(
+            json.dumps(
+                {
+                    "schema": "rust-focused-plan-v1",
+                    "profile": "release",
+                    "selectors": ["example::"],
+                    "environment": {},
+                    "jobs": [
+                        {"name": "selection", "kind": "selection"},
+                        {"name": "freebsd", "kind": "platform"},
+                    ],
+                }
+            )
+        )
+        workflow = self.root / ".github/workflows/ci.yml"
+        workflow.write_text(
+            "name: test\non: [push]\njobs:\n  scalar-fallback:\n    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@"
+            + tooling_sha
+            + "\n"
+        )
+        self.commit(self.root)
+        env = dict(
+            os.environ,
+            GITHUB_REPOSITORY="ComputerCraftr/ASimpleLife",
+            GITHUB_WORKFLOW_REF="ComputerCraftr/ASimpleLife/.github/workflows/ci.yml@refs/heads/main",
+            GITHUB_SHA=self.git(self.root, "rev-parse", "HEAD"),
+            CALLER_JOB="scalar-fallback",
+            PYTHONPATH=str(self.root),
+        )
+        command = process.python_argv(
+            "source", "-P", "-m", "verified_tooling.ci_plan.reusable", "select"
+        )
+        result = process.run(
+            command, cwd=self.root, env=env, capture_output=True, timeout=20
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        receipt = json.loads(result.stdout)
+        self.assertEqual(receipt["mode"], "full")
+        self.assertEqual(
+            {entry["name"] for entry in receipt["jobs"] if entry["selected"]},
+            {"selection", "freebsd"},
+        )
 
     def test_dirty_checkout_and_plan_mutation_are_refused(self) -> None:
         (self.root / "plan.toml").write_text("version = 2\n")

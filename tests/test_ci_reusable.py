@@ -16,6 +16,7 @@ from unittest import mock
 
 from ci_plan import reusable
 from ci_plan.change_scope import ScopePolicy, Selection
+from ci_plan.verdict import JobSpec, parse_plan as parse_selected_plan
 
 
 class ReusableFocusedTests(unittest.TestCase):
@@ -119,7 +120,12 @@ class ReusableFocusedTests(unittest.TestCase):
 
     def test_explicit_docs_route_skips_only_this_rust_plan(self) -> None:
         policy = ScopePolicy(True, (), (), ("linux", "freebsd"))
-        plan = reusable.FocusedPlan(True, ("a::",), False, policy)
+        jobs = (
+            JobSpec("selection", "selection"),
+            JobSpec("docs", "docs"),
+            JobSpec("freebsd", "platform"),
+        )
+        plan = reusable.FocusedPlan(True, ("a::",), False, policy, jobs)
         selection = Selection("docs", "validated docs", (), policy.platforms)
         with tempfile.TemporaryDirectory() as directory:
             output = str(Path(directory) / "output")
@@ -141,6 +147,42 @@ class ReusableFocusedTests(unittest.TestCase):
             ):
                 reusable.main()
             run.assert_not_called()
+
+    def test_selection_outputs_closed_authenticated_job_plan(self) -> None:
+        jobs = (
+            JobSpec("selection", "selection"),
+            JobSpec("docs", "docs"),
+            JobSpec("scalar-fallback", "native"),
+            JobSpec("freebsd", "platform"),
+        )
+        policy = ScopePolicy(True, (), (), ("freebsd",))
+        plan = reusable.FocusedPlan(True, ("a::",), True, policy, jobs, "2" * 64)
+        selection = Selection("docs", "validated docs", (), policy.platforms)
+        with tempfile.TemporaryDirectory() as directory:
+            output = str(Path(directory) / "output")
+            env = {"GITHUB_OUTPUT": output, "GITHUB_SHA": "1" * 40}
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(sys, "argv", ["reusable", "select"]),
+                mock.patch.object(reusable, "authorize", return_value=plan) as auth,
+                mock.patch.object(reusable, "select", return_value=selection),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                reusable.main()
+            self.assertTrue(auth.call_args.kwargs["selection"])
+            values = dict(
+                line.split("=", 1) for line in Path(output).read_text().splitlines()
+            )
+            selected = parse_selected_plan(
+                values["plan"], revision="1" * 40, plan_sha256=values["plan_sha256"]
+            )
+            self.assertEqual(
+                {job.name for job in selected.jobs if job.selected},
+                {"selection", "docs"},
+            )
+            self.assertTrue(
+                all(job.omission for job in selected.jobs if not job.selected)
+            )
 
 
 class ReusableWorkflowShapeTests(unittest.TestCase):
