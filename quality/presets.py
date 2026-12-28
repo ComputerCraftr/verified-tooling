@@ -35,7 +35,7 @@ def _pending(manifest: bytes) -> dict[str, str]:
     section = tomllib.loads(manifest.decode()).get("pending_native")
     if section is None:
         return {}
-    if not isinstance(section, dict) or set(section) != {
+    if not isinstance(section, dict) or set(cast(dict[str, object], section)) != {
         "owner",
         "reason",
         "expires",
@@ -53,14 +53,15 @@ def _pending(manifest: bytes) -> dict[str, str]:
     files = meta["files"]
     if not isinstance(files, dict) or not files:
         raise ValueError("empty native migration")
-    pending = cast(dict[str, str], files)
-    for name, digest in pending.items():
+    pending: dict[str, str] = {}
+    for name, digest in cast(dict[str, object], files).items():
         if (
             name not in {".clang-format", ".clang-tidy", ".clangd"}
             or not isinstance(digest, str)
             or not re.fullmatch("[a-f0-9]{64}", digest)
         ):
             raise ValueError("invalid pending native preset")
+        pending[name] = digest
     return pending
 
 
