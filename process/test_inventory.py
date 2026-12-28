@@ -115,6 +115,7 @@ def authenticate(
     reference: str | None = None,
     *,
     reference_prefixes: tuple[str, ...] = (),
+    complete: bool = False,
     snapshot: Any | None = None,
 ) -> set[str]:
     """Authenticate selected files and committed inventory against the Git tree."""
@@ -129,6 +130,8 @@ def authenticate(
         raise ValueError("malformed committed test inventory")
     actual = inventory({name: data[name] for name in paths})
     expected = cast(dict[str, FileInventory], stored["files"])
+    if complete and set(expected) != paths:
+        raise ValueError("committed inventory paths do not match HEAD")
     if any(expected.get(name) != actual["files"][name] for name in paths):
         raise ValueError("test inventory does not match selected source")
     if reference is not None:

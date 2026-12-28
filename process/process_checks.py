@@ -32,12 +32,32 @@ def _emit_inventory(root: Path) -> None:
     print(json.dumps(test_inventory.inventory(files), sort_keys=True, indent=2))
 
 
+def verify_inventory(root: Path) -> int:
+    """Authenticate the complete committed inventory without running tests."""
+    snapshot = test_inventory.git_inventory.snapshot_git(
+        root, "HEAD", suffixes=(".py",), targets=frozenset({test_inventory.INVENTORY})
+    )
+    paths = {
+        item.entry.path
+        for item in snapshot.files
+        if _selected(item.entry.path, [], True, clients=True)
+    }
+    return len(
+        test_inventory.authenticate(root, paths, snapshot=snapshot, complete=True)
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--emit-inventory",
         action="store_true",
         help="print the complete committed source inventory without running tests",
+    )
+    parser.add_argument(
+        "--verify-inventory",
+        action="store_true",
+        help="verify complete committed HEAD inventory without running tests",
     )
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--reference", help="reviewed Git revision for removal checks")
@@ -70,6 +90,13 @@ def main() -> None:
     args = parser.parse_args()
     full = args.full
     root = tests.parent.resolve(strict=True)
+    if args.emit_inventory and args.verify_inventory:
+        raise ValueError("choose inventory generation or verification")
+    if args.verify_inventory:
+        if args.ci or full or args.reference is not None:
+            raise ValueError("inventory verification cannot attest a test run")
+        print(f"Verified {verify_inventory(root)} committed test cases", flush=True)
+        return
     if args.emit_inventory:
         if args.ci or full or args.reference is not None:
             raise ValueError("inventory generation cannot attest a test run")

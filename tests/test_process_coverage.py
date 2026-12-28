@@ -68,6 +68,70 @@ class ProcessCoverageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "removed reference test cases"):
                 test_inventory.authenticate(root, {"tests/test_a.py"}, base)
 
+    def test_verify_head_detects_same_name_body_changes_and_staged_source(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            process.run(["git", "init", "-q", str(root)], check=True)
+            (root / "process").mkdir()
+            (root / "tests").mkdir()
+            for name in ("process_checks.py", "test_inventory.py", "ci_coverage.py"):
+                (root / "process" / name).write_text("# fixture\n")
+            path = root / "tests/test_a.py"
+            original = b"import unittest\nclass C(unittest.TestCase):\n def test_keep(self): self.assertEqual(1, 1)\n"
+            changed = original.replace(b"(1, 1)", b"(1, 2)")
+            path.write_bytes(original)
+            inventory = root / test_inventory.INVENTORY
+            inventory.write_text(
+                json.dumps(test_inventory.inventory({"tests/test_a.py": original}))
+            )
+
+            def commit() -> None:
+                process.run(["git", "add", "."], cwd=root, check=True)
+                process.run(
+                    [
+                        "git",
+                        "-c",
+                        "user.name=Fixture",
+                        "-c",
+                        "user.email=fixture@example.invalid",
+                        "commit",
+                        "-qm",
+                        "fixture",
+                    ],
+                    cwd=root,
+                    check=True,
+                )
+
+            commit()
+            self.assertEqual(process_checks.verify_inventory(root), 1)
+            path.write_bytes(changed)
+            process.run(["git", "add", str(path)], cwd=root, check=True)
+            with self.assertRaisesRegex(ValueError, "changed or linked"):
+                process_checks.verify_inventory(root)
+            commit()
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                process_checks.verify_inventory(root)
+            inventory.write_text(
+                json.dumps(test_inventory.inventory({"tests/test_a.py": changed}))
+            )
+            commit()
+            self.assertEqual(process_checks.verify_inventory(root), 1)
+            inventory.write_text(
+                json.dumps(
+                    test_inventory.inventory(
+                        {
+                            "tests/test_a.py": changed,
+                            "tests/test_extra.py": original.replace(
+                                b"test_keep", b"test_other"
+                            ),
+                        }
+                    )
+                )
+            )
+            commit()
+            with self.assertRaisesRegex(ValueError, "paths do not match"):
+                process_checks.verify_inventory(root)
+
     def test_critical_skipped_case_is_refused(self) -> None:
         from unittest.mock import Mock
 

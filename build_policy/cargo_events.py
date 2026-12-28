@@ -127,3 +127,33 @@ def verify(output: str, expected: dict[Target, bool], *, all_features: bool) -> 
         )
     digest = hashlib.sha256(repr(sorted(seen)).encode()).hexdigest()
     return f"Verified {len(seen)} Cargo targets, inventory sha256={digest}"
+
+
+def selected_executable(
+    output: str, expected: dict[Target, bool], selected: Target
+) -> Path:
+    """Select exactly one non-fresh executable from a verified Cargo stream."""
+    if selected not in expected or selected.kind != ("bin",):
+        raise ValueError("selected target is not in binary plan")
+    verify(output, expected, all_features=False)
+    matches: list[Path] = []
+    for line in output.splitlines():
+        event = _obj(json.loads(line, object_pairs_hook=_unique))
+        if (
+            event.get("reason") != "compiler-artifact"
+            or event.get("package_id") != selected.package
+        ):
+            continue
+        if _identity(selected.package, _obj(event.get("target"))) != selected:
+            continue
+        if event.get("fresh") is not False:
+            raise ValueError("fresh Cargo artifact lacks this build observation")
+        executable = event.get("executable")
+        if not isinstance(executable, str) or executable not in _items(
+            event.get("filenames")
+        ):
+            raise ValueError("selected executable absent from artifact")
+        matches.append(Path(executable))
+    if len(matches) != 1:
+        raise ValueError("missing or duplicate selected executable")
+    return matches[0]

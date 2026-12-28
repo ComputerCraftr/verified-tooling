@@ -47,3 +47,12 @@ Generation runs no tests. To exercise the full suite against a reviewed ancestor
 use `python3 -B -m process.process_checks --full --reference <base-commit>`.
 CI selects the push predecessor or pull request base with `--ci`. Removing a case
 still fails against that reference even after regeneration.
+
+To check the exact committed HEAD inventory without running the suite, run
+`python3 -B -m process.process_checks --verify-inventory`. It checks every
+selected test file and its full content hash, and refuses a dirty working copy
+of the checked sources. It does not check the index or an uncommitted inventory:
+commit source and the reviewed regenerated inventory first. For an opt-in
+local pre-push hook, run this command before forwarding the original hook input
+to your other pre-push handlers. It is a donor development check; consumers do
+not need to run it on their own repositories.

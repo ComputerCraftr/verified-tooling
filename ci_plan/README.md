@@ -10,3 +10,16 @@ and exit status are checked; the filtered-out count is parsed but cannot be
 re-derived from a filtered listing. The wrapper rejects unsupported output modes
 and does not establish test adequacy. It handles `cargo miri test` with the same
 protocol, but that platform-specific path requires a real Miri validation.
+
+`ci_plan.acceptance.validate` checks a full authenticated plan, exact target
+receipts, local `origin/main` ancestry and explicitly requested old-path
+removals. Its caller must independently authenticate hosted CI results and
+refresh `origin/main`; bytes supplied by an untrusted caller are not proof of
+CI origin. A scoped or documentation-only plan does not close this gate.
+
+`ci_plan.claim.acquire` and `release` provide a separate POSIX private-directory
+CAS claim, not a second resource scheduler. The caller supplies a fresh random
+generation for each acquisition. A live or unidentifiable owner remains held
+after expiry; replacement requires expiry and confirmed same-host, same-boot
+owner death. Claims do not attest descendant-process retirement or protect
+against hostile processes under the same account.

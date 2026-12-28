@@ -36,6 +36,25 @@
       ],
       "sha256": "064417c9840dd31648683589d7d4a8cfd84c08e4c122c53ef16dbf76ce63370a"
     },
+    "tests/test_acceptance.py": {
+      "cases": [
+        "test_acceptance.AcceptanceTests.test_ci_run_and_plan_must_match_all_target_receipts",
+        "test_acceptance.AcceptanceTests.test_missing_duplicate_and_unrelated_receipts_fail",
+        "test_acceptance.AcceptanceTests.test_origin_main_and_deleted_paths_are_real_git_facts",
+        "test_acceptance.AcceptanceTests.test_source_tree_pin_and_target_identity_are_checked",
+        "test_acceptance.AcceptanceTests.test_unmerged_candidate_is_not_ancestry",
+        "test_acceptance.AcceptanceTests.test_valid_receipts_source_ancestry_and_removal"
+      ],
+      "sha256": "676fc0a8b855a402e20949c762a317ddccf17d0833063e7f824c4a30a705126f"
+    },
+    "tests/test_acceptance_claim.py": {
+      "cases": [
+        "test_acceptance_claim.ClaimTests.test_live_expired_owner_holds_then_dead_owner_is_recovered",
+        "test_acceptance_claim.ClaimTests.test_remote_expired_owner_and_malformed_ledger_are_held",
+        "test_acceptance_claim.ClaimTests.test_simultaneous_claimants_have_one_winner"
+      ],
+      "sha256": "8c29fb14eaa29f4f9f90d59fd3654c4b140e00b5e92e7953732e000cd968efae"
+    },
     "tests/test_build_policy_discovery.py": {
       "cases": [
         "test_build_policy_discovery.BuildPolicyDiscoveryTests.test_policy_controls_are_discovered_once"
@@ -83,6 +102,24 @@
         "test_cargo_events.ArtifactChecks.test_green_terminal_alone_does_not_cover_targets"
       ],
       "sha256": "ae762cc7811007459d2ed9cf968cabc6fe6b30b249b5d4a91efc7a440facdcb5"
+    },
+    "tests/test_cargo_producer.py": {
+      "cases": [
+        "test_cargo_producer.ProducerTests.test_controlled_observation_and_refusals"
+      ],
+      "sha256": "a18611983e9d1255024640982aa2ce61864772facfde950d0d7c294e9a2bc699"
+    },
+    "tests/test_cargo_producer_controller.py": {
+      "cases": [
+        "test_cargo_producer_controller.PrivateBuildTests.test_nonempty_scratch_and_unsafe_environment_are_refused"
+      ],
+      "sha256": "7fc57378d15c0e26d82082e09d86e0c8d2a0e7e3e4b45c2e9d4593014e937e0c"
+    },
+    "tests/test_cargo_producer_real.py": {
+      "cases": [
+        "test_cargo_producer_real.RealCargoProducerTests.test_real_offline_build_and_emission"
+      ],
+      "sha256": "0dca509c4c3a71095b94a88e1c43c5b4f5a06d9560e5b871cefa2245ec45b7a5"
     },
     "tests/test_ci_change_scope.py": {
       "cases": [
@@ -422,9 +459,10 @@
         "test_process_coverage.ProcessCoverageTests.test_critical_skipped_case_is_refused",
         "test_process_coverage.ProcessCoverageTests.test_detached_reference_detects_removed_case_after_inventory_update",
         "test_process_coverage.ProcessCoverageTests.test_source_cases_detect_removal_and_substitution",
-        "test_process_coverage.ProcessCoverageTests.test_start_outcomes_detect_skip_duplicate_and_substitution"
+        "test_process_coverage.ProcessCoverageTests.test_start_outcomes_detect_skip_duplicate_and_substitution",
+        "test_process_coverage.ProcessCoverageTests.test_verify_head_detects_same_name_body_changes_and_staged_source"
       ],
-      "sha256": "c02031a474eb95405c4837b43fc0123b23e74b03567fa98ef70513761cc0d003"
+      "sha256": "d756963931660907372fdad4c40a42aace294365882ba8a1ad7a0acf76c6244f"
     },
     "tests/test_process_group.py": {
       "cases": [
