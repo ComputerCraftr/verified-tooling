@@ -38,6 +38,16 @@ def main() -> None:
             unittest.TestLoader().discover(str(tests.parent / "clients/tests"))
         )
         modules.append("test_clients")
+    discovered = _test_ids(suite)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if not result.wasSuccessful() or result.testsRun != len(discovered):
+        for failure, _ in (*result.failures, *result.errors):
+            print(f"::error::Native conformance failed in {failure.id()}", flush=True)
+        raise SystemExit("Native conformance failed")
+    _require_native(modules, discovered, result)
+
+
+def _test_ids(suite: unittest.TestSuite) -> set[str]:
     pending = list(suite)
     discovered: set[str] = set()
     while pending:
@@ -48,11 +58,12 @@ def main() -> None:
             raise SystemExit(f"Duplicate test {item.id()}")
         else:
             discovered.add(item.id())
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    if not result.wasSuccessful() or result.testsRun != len(discovered):
-        for failure, _ in (*result.failures, *result.errors):
-            print(f"::error::Native conformance failed in {failure.id()}", flush=True)
-        raise SystemExit("Native conformance failed")
+    return discovered
+
+
+def _require_native(
+    modules: list[str], discovered: set[str], result: unittest.TestResult
+) -> None:
     executed = discovered.difference(test.id() for test, _ in result.skipped)
     for name in modules:
         if not any(case.startswith(name + ".") for case in executed):

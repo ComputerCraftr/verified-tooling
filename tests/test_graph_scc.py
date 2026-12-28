@@ -22,15 +22,7 @@ class StrongComponentsTests(unittest.TestCase):
                 n: [m for j, m in enumerate(nodes) if bits & (1 << (4 * i + j))]
                 for i, n in enumerate(nodes)
             }
-            reach = {n: {n, *graph[n]} for n in nodes}
-            for k in nodes:
-                for i in nodes:
-                    if k in reach[i]:
-                        reach[i].update(reach[k])
-            expected = {
-                frozenset(j for j in nodes if j in reach[i] and i in reach[j])
-                for i in nodes
-            }
+            expected = _by_reachability(graph)
             self.assertEqual(
                 {frozenset(group) for group in strongly_connected_components(graph)},
                 expected,
@@ -46,6 +38,18 @@ class StrongComponentsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             strongly_connected_components({"": []})
         self.assertEqual(strongly_connected_components({}), ())
+
+
+def _by_reachability(graph: dict[str, list[str]]) -> set[frozenset[str]]:
+    nodes = tuple(graph)
+    reach = {n: {n, *graph[n]} for n in nodes}
+    for k in nodes:
+        for i in nodes:
+            if k in reach[i]:
+                reach[i].update(reach[k])
+    return {
+        frozenset(j for j in nodes if j in reach[i] and i in reach[j]) for i in nodes
+    }
 
 
 if __name__ == "__main__":

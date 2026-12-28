@@ -223,25 +223,30 @@ class NativeSchedulerClients(unittest.TestCase):
             time.sleep(0.02)
         self.assertTrue(path.is_file(), f"scheduler failed to enter: {proc.poll()}")
 
+    @staticmethod
+    def _queue_phases(path: Path) -> set[object]:
+        try:
+            state: object = json.loads(path.read_bytes())
+        except (OSError, ValueError):
+            return set()
+        if not isinstance(state, dict):
+            return set()
+        entries = cast(dict[str, object], state).get("entries")
+        if not isinstance(entries, list):
+            return set()
+        return {
+            cast(dict[str, object], item).get("phase")
+            for item in cast(list[object], entries)
+            if isinstance(item, dict)
+        }
+
     def _wait_queued(self, root: Path, proc: subprocess.Popen[bytes]) -> None:
         deadline = time.monotonic() + 12
-        observed = False
         while proc.poll() is None and time.monotonic() < deadline:
-            for path in root.rglob("state.json"):
-                try:
-                    state: object = json.loads(path.read_bytes())
-                    if isinstance(state, dict):
-                        entries = cast(dict[str, object], state).get("entries")
-                        if isinstance(entries, list):
-                            phases = [
-                                cast(dict[str, object], item).get("phase")
-                                for item in cast(list[object], entries)
-                                if isinstance(item, dict)
-                            ]
-                            observed = "running" in phases and "waiting" in phases
-                except (OSError, ValueError):
-                    continue
-            if observed:
+            if any(
+                {"running", "waiting"} <= self._queue_phases(path)
+                for path in root.rglob("state.json")
+            ):
                 return
             time.sleep(0.02)
         self.fail(f"second client never queued behind first: {proc.poll()}")
