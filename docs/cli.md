@@ -6,7 +6,7 @@ From the tooling checkout root, invoke modules without a prefix:
 
 ```sh
 python3 -B -m process.process_checks
-python3 -B -m quality.python_quality .
+python3 -B -m quality --baseline quality/baseline.json
 ```
 
 In a consumer with a pinned `verified_tooling` submodule, run from the consumer
@@ -15,7 +15,7 @@ root and prefix module names:
 ```sh
 git submodule update --init --recursive
 python3 -B -m verified_tooling.process.process_checks
-python3 -B -m verified_tooling.quality.python_quality .
+python3 -B -m verified_tooling.quality --gitlink verified_tooling
 ```
 
 The consumer controls the reviewed gitlink and its remote. For an offline
@@ -31,7 +31,7 @@ caller must also prevent bytecode from descendant Python processes.
 
 ```sh
 python3 -B -m process.process_checks --full
-python3 -B -m quality.python_quality . --structure
+python3 -B -m quality --baseline quality/baseline.json
 python3 -B -m source_ast.python_structure --repo . --revision HEAD
 ```
 
@@ -40,11 +40,18 @@ adds the full Python and build-policy suites. Missing or skipped required
 coverage and duplicate test identities fail. See [testing](testing.md) for
 compiler and platform requirements.
 
-`quality.python_quality` defaults its positional root to the current directory.
-`--structure` adds the Python structural policy while reusing the parsed source
-inventory. Install the pinned quality requirements first. Missing tools,
-unreviewed configuration, parsing errors or failed checks return a nonzero
-status. The working-tree inventory is not a release-commit authentication.
+The `vt-quality` command runs through `python3 -B -m quality`. Run it at
+the checkout root with the pinned requirements installed. It verifies selected
+bytes against HEAD before and after checking, enforces physical file limits,
+checks Python structure, clones and resolved cycles, and requires Ruff, mypy
+and Pyright coverage. The JSON receipt identifies the selected inventory and
+counts unresolved calls. Native language semantic checks run separately.
+
+Declare each excluded submodule with `--gitlink PATH`. The donor's
+`--baseline quality/baseline.json` names the review owner and expiry for
+existing complexity and length findings. Each entry binds the path, function,
+metric, observed value and function bytes. Remove entries as code is repaired.
+Stale, changed and expired entries fail. Consumers start without exceptions.
 
 `source_ast.python_structure` defaults `--repo` to the current directory and
 `--revision` to `HEAD`. It reads committed Python files at that revision. Pass

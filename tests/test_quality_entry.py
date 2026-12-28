@@ -25,7 +25,7 @@ class CoverageTests(unittest.TestCase):
             entry.parse_selection((), set(), None)
         with self.assertRaises(ValueError):
             entry.baseline_entries(
-                b'{"expires":"2001-01-01","reason":"test","entries":["a"]}'
+                b'{"owner":"test","expires":"2001-01-01","reason":"test","entries":["a"]}'
             )
 
     def test_stale_checkout_refused_even_when_paths_match(self) -> None:

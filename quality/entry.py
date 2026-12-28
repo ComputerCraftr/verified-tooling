@@ -57,7 +57,9 @@ def baseline_entries(raw: bytes) -> set[str]:
         raise ValueError("malformed quality baseline")
     data = cast(dict[str, object], parsed)
     if (
-        set(data) != {"expires", "reason", "entries"}
+        set(data) != {"owner", "expires", "reason", "entries"}
+        or not isinstance(data["owner"], str)
+        or not data["owner"].strip()
         or not isinstance(data["reason"], str)
         or not data["reason"].strip()
     ):
@@ -162,6 +164,13 @@ def run(
     )
     names, counts = parse_selection(snapshot.files, expected, visit)
     quality.check(root, names, verify_output=True)
+    current = quality.process.check_output(
+        ["git", "--no-replace-objects", "rev-parse", "--verify", "HEAD"],
+        cwd=root,
+        text=True,
+    ).strip()
+    if current != snapshot.revision:
+        raise ValueError("Git revision changed during quality checks")
     verify_checkout(root, snapshot.files)
     ids = [(f.entry.path, f.entry.mode, f.sha256) for f in snapshot.files]
     print(
@@ -170,6 +179,7 @@ def run(
                 schema="vt-quality-v1",
                 revision=snapshot.revision,
                 tools=pins,
+                excluded_gitlinks={e.path: e.oid for e in snapshot.excluded_gitlinks},
                 selected=len(ids),
                 inventory_sha256=hashlib.sha256(json.dumps(ids).encode()).hexdigest(),
                 **counts,

@@ -1,4 +1,5 @@
 {
+  "owner": "ComputerCraftr/verified-tooling maintainers",
   "reason": "Pre-existing functions at 5e3cbe8 awaiting responsibility splits. Each entry binds exact function bytes, path and observed metric.",
   "expires": "2027-02-01",
   "entries": [
