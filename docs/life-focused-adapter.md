@@ -4,7 +4,7 @@ The reusable Rust-focused workflow can replace Life's existing Linux
 `scalar-fallback` job. Other platform, quality and release jobs remain
 independent and keep their current obligations.
 
-At the Life candidate commit, track `.github/ci/rust-focused.json` with schema
+At the Life candidate commit, track `.github/plans/rust-focused.json` with schema
 `rust-focused-plan-v1`, profile `release`, and the existing scalar job's four
 selectors: `hashlife::kernels::`, `hashlife::node::packed_leaf::tests::`,
 `eight_distinct_admitted_tiles_use_one_real_h1_wave`, and

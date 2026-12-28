@@ -133,7 +133,7 @@ class WorkflowPreflightTests(unittest.TestCase):
         linked = self.root / "verified_tooling"
         self.git(linked, "fetch", "-q", str(self.tool), tooling_sha)
         self.git(linked, "checkout", "-q", tooling_sha)
-        (self.root / ".github/ci").mkdir()
+        (self.root / reusable.PLAN_PATH).parent.mkdir()
         (self.root / reusable.PLAN_PATH).write_text(
             '{"schema":"rust-focused-plan-v1","profile":"release",'
             '"selectors":["hashlife::kernels::"],"environment":{}}\n'
@@ -207,7 +207,7 @@ class WorkflowPreflightTests(unittest.TestCase):
         linked = self.root / "verified_tooling"
         self.git(linked, "fetch", "-q", str(self.tool), tooling_sha)
         self.git(linked, "checkout", "-q", tooling_sha)
-        (self.root / ".github/ci").mkdir()
+        (self.root / reusable.PLAN_PATH).parent.mkdir()
         (self.root / reusable.PLAN_PATH).write_text(
             json.dumps(
                 {

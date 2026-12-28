@@ -29,7 +29,7 @@ preflight: Any = importlib.import_module(
 
 WORKFLOW_REPOSITORY = "ComputerCraftr/verified-tooling"
 WORKFLOW_FILE = ".github/workflows/rust-focused.yml"
-PLAN_PATH = ".github/ci/rust-focused.json"
+PLAN_PATH = ".github/plans/rust-focused.json"
 
 
 @dataclass(frozen=True)
