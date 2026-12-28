@@ -17,7 +17,7 @@ class DockerSchedulerTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             parent = Path(directory)
-            scratch = parent / "run"
+            scratch = parent / "run-docker-recovery"
             scratch.mkdir()
             entry: dict[str, object] = {
                 "job_id": "a" * 32,
