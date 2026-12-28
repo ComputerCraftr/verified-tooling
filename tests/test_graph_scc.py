@@ -15,6 +15,27 @@ class StrongComponentsTests(unittest.TestCase):
             {frozenset({"self"}), frozenset({"a", "b"}), frozenset({"tail"})},
         )
 
+    def test_against_independent_reachability(self) -> None:
+        nodes = ("a", "b", "c", "d")
+        for bits in range(0, 1 << 16, 97):
+            graph = {
+                n: [m for j, m in enumerate(nodes) if bits & (1 << (4 * i + j))]
+                for i, n in enumerate(nodes)
+            }
+            reach = {n: {n, *graph[n]} for n in nodes}
+            for k in nodes:
+                for i in nodes:
+                    if k in reach[i]:
+                        reach[i].update(reach[k])
+            expected = {
+                frozenset(j for j in nodes if j in reach[i] and i in reach[j])
+                for i in nodes
+            }
+            self.assertEqual(
+                {frozenset(group) for group in strongly_connected_components(graph)},
+                expected,
+            )
+
     def test_long_chain_never_uses_recursion(self) -> None:
         graph = {str(i): [str(i + 1)] if i < 19999 else [] for i in range(20000)}
         self.assertEqual(len(strongly_connected_components(graph)), 20000)

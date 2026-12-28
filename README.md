@@ -183,3 +183,11 @@ Run `python3 -B process_checks.py` to check native process behavior. Missing
 or skipped required suites fail. CI uses native macOS and Windows runners,
 a FreeBSD guest and the Linux full suite. The workflow defines the checks.
 Consult the run for the exact commit before claiming platform coverage.
+
+## Python static call graph and components
+
+`graph_scc.strongly_connected_components` computes strongly connected components in O(V + E) time without recursion; vertices and targets must be nonempty strings declared by the caller. Component ordering follows input iteration order.
+
+`source_ast.python_call_graph.analyze_sources` parses UTF-8 bytes once per source using the shared provenance adapter and records SHA-256 source hashes. `analyze_trees` accepts already-parsed `ast.Module` values without modifying them, but does not authenticate those inputs. `analyze_git` pins one Git commit, reads its tracked Python blobs in one batch, and reports the commit and hashes. Gitlinks are refused unless every excluded path is explicitly supplied in `excluded_gitlinks`; excluded path/OID pairs are reported, and no claim is made about those dependencies. Paths which cannot form a Python import name receive distinct path-based identities.
+
+The graph gives every function, lambda, class body, and module body a path, qualified name and source position. It resolves unambiguous lexical functions, simple aliases and local imports, and some class-qualified methods. Ambiguous, external, shadowed, parameter-based and dynamic calls are reported separately. It is not a complete runtime call graph: Python rebinding, decorators, class mutation, inheritance, import hooks, reflection, dynamic dispatch, control flow and execution order can change calls. In particular, no absent edge or acyclic result proves a runtime property. `CallGraph.adjacency()` contains resolved edges only; consumers must inspect unresolved calls and excluded gitlinks before interpreting components.
