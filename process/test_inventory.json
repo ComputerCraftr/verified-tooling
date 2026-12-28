@@ -131,13 +131,15 @@
     },
     "tests/test_ci_change_scope.py": {
       "cases": [
+        "test_ci_change_scope.ChangeScopeTests.test_authenticated_commit_closure_and_exact_results",
+        "test_ci_change_scope.ChangeScopeTests.test_critical_closure_invalid_commits_and_bad_edges_fail_closed",
         "test_ci_change_scope.ChangeScopeTests.test_explicit_documentation_route_and_dirty_content",
         "test_ci_change_scope.ChangeScopeTests.test_policy_rejects_unclosed_and_ambiguous_ownership",
         "test_ci_change_scope.ChangeScopeTests.test_reverse_reachability_keeps_platforms",
         "test_ci_change_scope.ChangeScopeTests.test_symlink_documentation_is_full",
         "test_ci_change_scope.ChangeScopeTests.test_unknown_global_missing_and_nonancestor_are_full"
       ],
-      "sha256": "5544d4b3d43f7ab36cb4debaebd88349bcfe37f33347a9a84a729d731e5e500a"
+      "sha256": "1ef54d403227565dc4e8708756c2633c6ebef8607d6e4fc70c034ab9b3a0935e"
     },
     "tests/test_ci_coverage.py": {
       "cases": [
