@@ -27,7 +27,14 @@ class CachePackageTests(unittest.TestCase):
                     checkout / name,
                     ignore=shutil.ignore_patterns("__pycache__"),
                 )
-            code = "from verified_tooling.ci_plan import guest_cache_retirement as g; from verified_tooling.host_lease import cache_enforcement as e; assert g._enforcement is e; from verified_tooling.quality import teardown_guard"
+            code = """
+from verified_tooling.ci_plan import guest_cache_retirement as g
+from verified_tooling.host_lease import cache_enforcement as e
+from verified_tooling.quality import entry
+from verified_tooling.source_ast import teardown_guard
+assert g._enforcement is e
+assert entry._adapter("teardown_guard") is teardown_guard
+"""
             process.run(
                 process.python_argv("source", "-c", code),
                 cwd=temp,

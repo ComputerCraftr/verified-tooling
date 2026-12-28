@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from source_ast.python_clones import Inventory
-    from source_ast.clone_policy import CallableRecord
+    from .python_clones import Inventory
+    from .clone_policy import CallableRecord
 
 
 @dataclass(frozen=True)

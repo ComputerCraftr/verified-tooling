@@ -12,9 +12,22 @@ import importlib
 from importlib.metadata import version
 import json
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
-from . import pyright_runtime, python_quality as quality, teardown_guard
+from . import pyright_runtime, python_quality as quality
+
+
+class TeardownException(Protocol):
+    """Read-only reviewed exception supplied across the adapter boundary."""
+
+    @property
+    def identity(self) -> str: ...
+
+    @property
+    def source_sha256(self) -> str: ...
+
+    @property
+    def reason(self) -> str: ...
 
 
 def _adapter(name: str) -> Any:
@@ -115,7 +128,7 @@ def parse_selection(
     files: tuple[Any, ...],
     expected: set[str],
     visit: Callable[[str, ast.Module], None] | None,
-    teardown_exceptions: tuple[teardown_guard.ExceptionEntry, ...] = (),
+    teardown_exceptions: tuple[TeardownException, ...] = (),
 ) -> tuple[list[str], dict[str, object]]:
     parsed: dict[str, tuple[bytes, ast.Module]] = {}
     observed: set[str] = set()
@@ -141,7 +154,9 @@ def parse_selection(
     clones = _adapter("python_clones")
     inventory = clones.analyze_parsed(parsed)
     clones.enforce(inventory)
-    teardown_duplicates = teardown_guard.duplicates(inventory, teardown_exceptions)
+    teardown_duplicates = _adapter("teardown_guard").duplicates(
+        inventory, teardown_exceptions
+    )
     if teardown_duplicates:
         raise ValueError(f"duplicate local teardown runners: {teardown_duplicates}")
     return list(parsed), dict(
@@ -162,7 +177,7 @@ def run(
     visit: Callable[[str, ast.Module], None] | None = None,
     rust_manifest: str | None = None,
     rust_mode: str = "production",
-    teardown_exceptions: tuple[teardown_guard.ExceptionEntry, ...] = (),
+    teardown_exceptions: tuple[TeardownException, ...] = (),
 ) -> list[str]:
     root = root.resolve(strict=True)
     pins = {name: version(name) for name in _PINS}

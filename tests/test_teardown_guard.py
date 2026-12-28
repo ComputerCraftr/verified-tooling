@@ -3,7 +3,7 @@
 
 import hashlib
 import unittest
-from quality.teardown_guard import ExceptionEntry, duplicates
+from source_ast.teardown_guard import ExceptionEntry, duplicates
 from quality.entry import parse_selection
 from source_ast.git_inventory import GitEntry, GitFile
 from source_ast.python_clones import analyze
