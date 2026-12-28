@@ -22,6 +22,14 @@ class NativePresetsTests(unittest.TestCase):
             command = run.call_args.args[0]
             self.assertIn("--style=file:", command[1])
             self.assertEqual(command[2], "--assume-filename=test.c")
+            clang_format.format_source(
+                "src/demo.c.in", b"", clang_format=Path(__file__)
+            )
+            self.assertEqual(run.call_args.args[0][2], "--assume-filename=demo.c")
+            clang_format.format_source(
+                "include/demo.h.in", b"", clang_format=Path(__file__)
+            )
+            self.assertEqual(run.call_args.args[0][2], "--assume-filename=demo.h")
         for path in ("../evil.c", "/tmp/evil.cpp", "file.py"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 clang_format.format_source(path, b"", clang_format=Path(__file__))
