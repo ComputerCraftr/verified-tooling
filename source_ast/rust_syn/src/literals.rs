@@ -94,8 +94,63 @@ impl Collector<'_> {
 }
 
 impl<'ast> Visit<'ast> for Collector<'_> {
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        if let syn::Item::Verbatim(tokens) = item {
+            self.tokens(tokens.clone());
+        } else {
+            visit::visit_item(self, item);
+        }
+    }
+    fn visit_expr(&mut self, item: &'ast syn::Expr) {
+        if let syn::Expr::Verbatim(tokens) = item {
+            self.tokens(tokens.clone());
+        } else {
+            visit::visit_expr(self, item);
+        }
+    }
+    fn visit_pat(&mut self, item: &'ast syn::Pat) {
+        if let syn::Pat::Verbatim(tokens) = item {
+            self.tokens(tokens.clone());
+        } else {
+            visit::visit_pat(self, item);
+        }
+    }
+    fn visit_type(&mut self, item: &'ast syn::Type) {
+        if let syn::Type::Verbatim(tokens) = item {
+            self.tokens(tokens.clone());
+        } else {
+            visit::visit_type(self, item);
+        }
+    }
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        if let syn::ImplItem::Verbatim(tokens) = item {
+            self.tokens(tokens.clone());
+        } else {
+            visit::visit_impl_item(self, item);
+        }
+    }
+    fn visit_trait_item(&mut self, item: &'ast syn::TraitItem) {
+        if let syn::TraitItem::Verbatim(tokens) = item {
+            self.tokens(tokens.clone());
+        } else {
+            visit::visit_trait_item(self, item);
+        }
+    }
+    fn visit_foreign_item(&mut self, item: &'ast syn::ForeignItem) {
+        if let syn::ForeignItem::Verbatim(tokens) = item {
+            self.tokens(tokens.clone());
+        } else {
+            visit::visit_foreign_item(self, item);
+        }
+    }
+    fn visit_type_param_bound(&mut self, item: &'ast syn::TypeParamBound) {
+        if let syn::TypeParamBound::Verbatim(tokens) = item {
+            self.tokens(tokens.clone());
+        } else {
+            visit::visit_type_param_bound(self, item);
+        }
+    }
     fn visit_lit(&mut self, lit: &'ast Lit) {
-        use syn::spanned::Spanned;
         if let Err(error) = self.literal(lit, lit.span(), false) {
             self.error = Some(error);
         }
