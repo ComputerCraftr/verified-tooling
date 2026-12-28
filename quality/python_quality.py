@@ -194,7 +194,7 @@ def configs(root: Path) -> tuple[Path, Path, Path]:
     return ruff, mypy, pyright
 
 
-def _verify_output(action: str, output: str, paths: list[str]) -> None:
+def verify_output_summary(action: str, output: str, paths: list[str]) -> None:
     count = len(paths)
     unit = "file" if count == 1 else "files"
     if action == "inventory":
@@ -253,7 +253,7 @@ def check(root: Path, files: list[str], *, verify_output: bool = False) -> None:
                 print(exc.stdout, flush=True)
             raise
         if verify_output:
-            _verify_output(action, result.stdout, paths)
+            verify_output_summary(action, result.stdout, paths)
 
     check_pyright(root, pyright, files)
 

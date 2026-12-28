@@ -18,13 +18,15 @@ class CoverageTests(unittest.TestCase):
             ("inventory", "a.py\nc.py\n"),
         ):
             with self.subTest(action=action), self.assertRaises(ValueError):
-                python_quality._verify_output(action, output, ["a.py", "b.py"])
+                python_quality.verify_output_summary(action, output, ["a.py", "b.py"])
 
     def test_no_empty_plan_or_expired_exceptions(self) -> None:
         with self.assertRaises(ValueError):
-            entry._parse((), set(), None)
+            entry.parse_selection((), set(), None)
         with self.assertRaises(ValueError):
-            entry._expected(b'{"expires":"2001-01-01","reason":"test","entries":["a"]}')
+            entry.baseline_entries(
+                b'{"expires":"2001-01-01","reason":"test","entries":["a"]}'
+            )
 
     def test_stale_checkout_refused_even_when_paths_match(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -32,4 +34,4 @@ class CoverageTests(unittest.TestCase):
             f = GitFile(GitEntry("a.py", "100644", "a" * 40), "b" * 64, b"x=1")
             (root / "a.py").write_bytes(b"x=2")
             with self.assertRaisesRegex(ValueError, "stale"):
-                entry._verify(root, (f,))
+                entry.verify_checkout(root, (f,))

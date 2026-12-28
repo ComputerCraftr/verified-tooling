@@ -12,7 +12,7 @@ import importlib
 from importlib.metadata import version
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import pyright_runtime, python_quality as quality
 
@@ -40,7 +40,7 @@ _SUFFIXES = (
 _PINS = {"ruff": "0.17.8", "mypy": "2.5.0", "pyright": pyright_runtime.PYRIGHT}
 
 
-def _verify(root: Path, files: tuple[Any, ...]) -> None:
+def verify_checkout(root: Path, files: tuple[Any, ...]) -> None:
     for f in files:
         path = root / f.entry.path
         if (
@@ -51,23 +51,30 @@ def _verify(root: Path, files: tuple[Any, ...]) -> None:
             raise ValueError(f"stale or linked quality input: {path}")
 
 
-def _expected(raw: bytes) -> set[str]:
-    data = json.loads(raw)
+def baseline_entries(raw: bytes) -> set[str]:
+    parsed: object = json.loads(raw)
+    if not isinstance(parsed, dict):
+        raise ValueError("malformed quality baseline")
+    data = cast(dict[str, object], parsed)
     if (
-        not isinstance(data, dict)
-        or set(data) != {"expires", "reason", "entries"}
-        or not data["reason"]
+        set(data) != {"expires", "reason", "entries"}
+        or not isinstance(data["reason"], str)
+        or not data["reason"].strip()
     ):
         raise ValueError("malformed quality baseline")
-    if date.fromisoformat(data["expires"]) <= date.today():
-        raise ValueError("expired quality baseline")
-    rows = data["entries"]
     if (
-        not isinstance(rows, list)
-        or not rows
-        or not all(isinstance(x, str) for x in rows)
-        or sorted(set(rows)) != rows
+        not isinstance(data["expires"], str)
+        or date.fromisoformat(data["expires"]) <= date.today()
     ):
+        raise ValueError("expired quality baseline")
+    if not isinstance(data["entries"], list):
+        raise ValueError("missing quality exceptions")
+    rows: list[str] = []
+    for row in cast(list[object], data["entries"]):
+        if not isinstance(row, str):
+            raise ValueError("invalid quality exception")
+        rows.append(row)
+    if not rows or sorted(set(rows)) != rows:
         raise ValueError("invalid quality exceptions")
     return set(rows)
 
@@ -88,7 +95,7 @@ def _exceptions(path: str, data: bytes, tree: ast.Module, receipt: Any) -> set[s
     return result
 
 
-def _parse(
+def parse_selection(
     files: tuple[Any, ...],
     expected: set[str],
     visit: Callable[[str, ast.Module], None] | None,
@@ -149,11 +156,13 @@ def run(
         suffixes=_SUFFIXES,
         excluded_gitlinks=links,
     )
-    _verify(root, snapshot.files)
-    expected = _expected((root / baseline).read_bytes()) if baseline else set()
-    names, counts = _parse(snapshot.files, expected, visit)
+    verify_checkout(root, snapshot.files)
+    expected: set[str] = (
+        baseline_entries((root / baseline).read_bytes()) if baseline else set()
+    )
+    names, counts = parse_selection(snapshot.files, expected, visit)
     quality.check(root, names, verify_output=True)
-    _verify(root, snapshot.files)
+    verify_checkout(root, snapshot.files)
     ids = [(f.entry.path, f.entry.mode, f.sha256) for f in snapshot.files]
     print(
         json.dumps(
