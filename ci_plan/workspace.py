@@ -61,8 +61,23 @@ def _sections(output: str) -> tuple[Harness, ...]:
     return tuple(result)
 
 
+def _libtest_lines(harness: Harness) -> list[str]:
+    """Rustdoc may append one timing line after merged edition 2024 doctests."""
+    lines = [line for line in harness.lines if line]
+    if (
+        harness.name.startswith("Doc-tests ")
+        and lines
+        and re.fullmatch(
+            r"all doctests ran in [0-9]+(?:[.][0-9]+)?s; merged doctests compilation took [0-9]+(?:[.][0-9]+)?s",
+            lines[-1],
+        )
+    ):
+        lines.pop()
+    return lines
+
+
 def _inventory(harness: Harness) -> set[str]:
-    nonempty = [line for line in harness.lines if line]
+    nonempty = _libtest_lines(harness)
     if not nonempty or not re.fullmatch(r"[0-9]+ tests?, 0 benchmarks?", nonempty[-1]):
         raise ValueError("missing listing totals or unsupported benchmarks")
     return libtest_inventory("\n".join(nonempty))
@@ -71,7 +86,7 @@ def _inventory(harness: Harness) -> set[str]:
 def _results(
     harness: Harness, listed: set[str], ignored: set[str], *, allow_empty: bool
 ) -> int:
-    lines = [line for line in harness.lines if line]
+    lines = _libtest_lines(harness)
     if len(lines) < 2 or not (running := _RUNNING.fullmatch(lines[0])):
         raise ValueError("missing libtest running count")
     summary = _SUMMARY.fullmatch(lines[-1])

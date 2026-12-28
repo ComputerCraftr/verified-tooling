@@ -22,7 +22,7 @@ class WorkspaceTests(unittest.TestCase):
             for name in ("a", "b"):
                 (root / name / "src").mkdir(parents=True)
                 (root / name / "Cargo.toml").write_text(
-                    f'[package]\nname="{name}"\nversion="0.1.0"\nedition="2021"\n'
+                    f'[package]\nname="{name}"\nversion="0.1.0"\nedition="2024"\n'
                 )
             a = root / "a/src/lib.rs"
             a.write_text(
@@ -54,6 +54,40 @@ class WorkspaceTests(unittest.TestCase):
                 a.write_text("")
                 with self.assertRaisesRegex(ValueError, "no passing test"):
                     run_workspace(command, timeout=60)
+
+    def test_rustdoc_merged_footer_is_terminal_and_doc_only(self) -> None:
+        header = "   Doc-tests a_simple_life\n"
+        footer = "all doctests ran in 4.37s; merged doctests compilation took 4.37s\n"
+        listing = header + "a: test\n1 test, 0 benchmarks\n"
+        ignored = header + "0 tests, 0 benchmarks\n"
+        run = (
+            header
+            + "running 1 test\ntest a ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n"
+        )
+        self.assertEqual(
+            validate_workspace(listing + footer, ignored + footer, run + footer, 0), 1
+        )
+        for bad in (
+            footer + footer,
+            footer + "extra",
+            footer.replace("4.37", "invalid"),
+        ):
+            with self.assertRaises(ValueError):
+                validate_workspace(listing + bad, ignored, run, 0)
+            with self.assertRaises(ValueError):
+                validate_workspace(listing, ignored, run + bad, 0)
+        with self.assertRaises(ValueError):
+            validate_workspace(header + footer, ignored, run, 0)
+        with self.assertRaises(ValueError):
+            validate_workspace(listing, ignored, header + footer, 0)
+        unit = "Running unittests src/lib.rs (/tmp/lib-test)\n"
+        with self.assertRaises(ValueError):
+            validate_workspace(
+                listing.replace(header, unit) + footer,
+                ignored.replace(header, unit),
+                run.replace(header, unit),
+                0,
+            )
 
     def test_matching_names_status_counts_and_boundaries(self) -> None:
         header = "     Running unittests src/lib.rs (/tmp/lib-test)\n"
