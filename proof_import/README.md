@@ -1,6 +1,6 @@
 # Source-linked import staging
 
-`rust_syn.callable_provenance` validates an existing syn v4/v5 report against
+`rust_syn.callable_provenance` validates a nonempty syn v5 report against
 exact source bytes, refuses unresolved/opaque reports, and creates whole-callable
 nodes. The caller must authenticate the syn executable and its provenance. C++
 consumers use the `Provenance` emitted by the existing restricted Clang adapter;
