@@ -280,6 +280,16 @@ def _phase(name: str, command: list[str], timeout: int) -> tuple[str, int]:
         print(f"Cargo {name} elapsed {time.monotonic() - started:.3f}s", flush=True)
 
 
+def _failure_summary(phase: str, code: int, output: str) -> str:
+    """Keep the phase and first test identifier even if the log tail rolls over."""
+    summary = f"Cargo test {phase} failed: {code}"
+    for line in output.splitlines():
+        match = re.fullmatch(r"test ([A-Za-z0-9_:]{1,240}) \.\.\. FAILED", line)
+        if match:
+            return f"{summary} (test {match[1]})"
+    return summary
+
+
 def _compile_workspace(cargo: list[str], timeout: int) -> None:
     if (
         cargo[:2] != ["cargo", "test"]
@@ -292,7 +302,7 @@ def _compile_workspace(cargo: list[str], timeout: int) -> None:
     log, status = _phase("test compilation", [*cargo, "--no-run"], timeout)
     if status:
         _diagnostic(log)
-        raise ValueError(f"Cargo test compilation failed: {status}")
+        raise ValueError(_failure_summary("compilation", status, log))
 
 
 def run_workspace(
@@ -319,7 +329,7 @@ def run_workspace(
         codes.append(code)
         if code != 0:
             _diagnostic(text)
-            raise ValueError(f"Cargo test command failed: {code}")
+            raise ValueError(_failure_summary(name, code, text))
     incidental = "--workspace" in cargo and not any(
         arg in ("--lib", "--bins", "--bin", "--tests", "--test")
         or arg.startswith(("--bin=", "--test="))

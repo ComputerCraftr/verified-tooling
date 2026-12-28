@@ -87,6 +87,27 @@ class WorkspaceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run_workspace(unsupported, compile_timeout=1800)
 
+    def test_failure_retains_phase_and_case_before_log_tail(self) -> None:
+        command = ["cargo", "test", "--workspace"]
+        for position, phase in enumerate(("listing", "ignored listing", "execution")):
+            with self.subTest(phase=phase), redirect_stdout(io.StringIO()):
+                output = "test gc::pressure ... FAILED\r\n" + "x" * 70000
+                phases = [("", 0)] * position + [(output, 101)]
+                with patch("ci_plan.workspace._capture", side_effect=phases):
+                    with self.assertRaisesRegex(
+                        ValueError, f"{phase} failed: 101 .*gc::pressure"
+                    ):
+                        run_workspace(command)
+        with (
+            patch(
+                "ci_plan.workspace._capture",
+                return_value=("test ::error%0A ... FAILED", 1),
+            ),
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaisesRegex(ValueError, "^Cargo test listing failed: 1$"):
+                run_workspace(command)
+
     def test_grouped_miri_requires_each_filter_to_pass(self) -> None:
         header = "     Running unittests src/lib.rs (/tmp/lib-test)\n"
         listing = (
