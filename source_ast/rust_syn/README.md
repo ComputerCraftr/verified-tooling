@@ -10,16 +10,30 @@ verified-tooling-rust-clone src/example.rs component-name < src/example.rs
 For multiple files, `verified-tooling-rust-clone --batch-jsonl` reads one JSON
 object per newline-terminated line. Each object must contain exactly `path`,
 `scope`, `source` and `mode`; the first three are strings and `mode` is either
-`callables` or `effects`. Paths must be distinct, even across scopes. A batch
+`callables`, `effects`, or `raw-literals`. Paths must be distinct, even across scopes. A batch
 contains 1–128 records, at most 32 MiB of encoded input, at most 16 MiB per
 encoded line excluding its newline and at most 8 MiB of decoded UTF-8 source per record. The batch
 emits one JSON object with schema `rust-syn-batch-v1` and a `records` array in
-input order; each entry has `path`, `scope`, `mode` and the identical `report`
-object produced by the corresponding single-file mode. Output is limited to
+input order; each entry has `path`, `scope`, `mode` and a mode-specific `report`
+object; `callables` and `effects` match their corresponding single-file mode. Output is limited to
 64 MiB. Empty, malformed, truncated, oversized or duplicate requests fail with
 nonzero status and no stdout; analysis of any invalid source fails the whole
 batch. Limits include the final newline in input and output. No partial results
 are written before validation and analysis complete.
+
+The batch-only `raw-literals` mode emits a `rust-raw-literals-v1` report,
+bound to the exact path, byte length and SHA-256. It records byte spans and
+decoded sizes for raw Rust, byte and C strings, including literals inside
+nested macro, attribute and verbatim token streams. The source must parse with
+syn; comments and ordinary quoted strings are not raw literals.
+
+`source_ast.rust_static_literals` validates report identity and supplies
+explicit size thresholds and an adjacent `fixtures/*.c.fixture`, `.rs.fixture`
+or `.thy.fixture` path contract against a caller-authenticated Git inventory.
+The caller must authenticate the adapter executable and report, select the
+program/theory scope and thresholds, and establish semantic correctness of any
+extraction. Literal size alone does not identify a program or theorem, and a
+valid path does not prove fixture contents or unchanged generated output.
 
 The optional `--effects` prefix emits `rust-effects-v1`, embedding the callable
 report and source-bound effect observations. `source_ast.rust_effects` validates

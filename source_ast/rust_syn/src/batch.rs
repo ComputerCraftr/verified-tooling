@@ -95,6 +95,7 @@ fn render(data: &[u8], limit: usize) -> Result<Vec<u8>, String> {
             output.write_all(b",").map_err(|error| error.to_string())?;
         }
         if matches!(request.mode, Mode::RawLiterals) {
+            crate::validate_identity(&request.path, &request.scope)?;
             let report = crate::literals::analyze(&request.source, &request.path)?;
             serde_json::to_writer(
                 &mut output,
@@ -173,6 +174,24 @@ mod tests {
         let one: serde_json::Value =
             serde_json::from_slice(&render(single, 1_000_000)?).map_err(|e| e.to_string())?;
         assert_eq!(one["records"][0]["report"], first);
+        Ok(())
+    }
+
+    #[test]
+    fn raw_literal_mode_requires_normalized_path_and_valid_source() -> Result<(), String> {
+        let good = br##"{"path":"src/a.rs","scope":"test","source":"const A: &str = r#\"text\"#;","mode":"raw-literals"}
+"##;
+        let value: serde_json::Value =
+            serde_json::from_slice(&render(good, 1_000_000)?).map_err(|e| e.to_string())?;
+        assert_eq!(
+            value["records"][0]["report"]["literals"]
+                .as_array()
+                .ok_or("missing literals")?
+                .len(),
+            1
+        );
+        let bad = b"{\"path\":\"../a.rs\",\"scope\":\"test\",\"source\":\"fn a(){}\",\"mode\":\"raw-literals\"}\n";
+        assert!(render(bad, 1_000_000).is_err());
         Ok(())
     }
 

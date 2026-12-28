@@ -359,7 +359,7 @@ impl Collector<'_> {
     }
 }
 
-fn analyze(source: &str, path: &str, scope: &str) -> Result<Report, String> {
+fn validate_identity(path: &str, scope: &str) -> Result<(), String> {
     if path.is_empty()
         || path.starts_with('/')
         || path.contains('\\')
@@ -370,6 +370,11 @@ fn analyze(source: &str, path: &str, scope: &str) -> Result<Report, String> {
     {
         return Err("path must be normalized and relative; scope must be nonempty".into());
     }
+    Ok(())
+}
+
+fn analyze(source: &str, path: &str, scope: &str) -> Result<Report, String> {
+    validate_identity(path, scope)?;
     let syntax = syn::parse_file(source).map_err(|error| format!("Rust parse failed: {error}"))?;
     let mut collector = Collector {
         source,
