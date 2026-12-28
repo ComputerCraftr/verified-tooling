@@ -10,12 +10,11 @@ import json
 import os
 from pathlib import Path
 import sys
-import tempfile
 from typing import Any, cast
 
 from .focused import run_focused
 from .change_scope import ScopePolicy, parse_policy, select
-from .libtest import passing_libtest_summary
+from .workspace import run_workspace
 from .verdict import JobSpec, parse_job_specs, selected_plan
 
 _prefix = (__package__ or "").rpartition(".")[0]
@@ -31,7 +30,6 @@ preflight: Any = importlib.import_module(
 WORKFLOW_REPOSITORY = "ComputerCraftr/verified-tooling"
 WORKFLOW_FILE = ".github/workflows/rust-focused.yml"
 PLAN_PATH = ".github/ci/rust-focused.json"
-OUTPUT_LIMIT = 8 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -160,20 +158,9 @@ def authorize(
 
 
 def run_checked(command: list[str]) -> object:
-    # Reject excessive output after the child exits and require one positive
-    # libtest result in addition to the child process exit code.
-    with tempfile.TemporaryFile() as output:
-        result = process.run(command, stdout=output, timeout=900)
-        output.seek(0)
-        data: bytes = output.read(OUTPUT_LIMIT + 1)
-    if len(data) > OUTPUT_LIMIT:
-        raise ValueError("focused test output exceeds limit")
-    text = data.decode("utf-8")
-    print(text, end="", flush=True)
-    summaries = [line for line in text.splitlines() if line.startswith("test result:")]
-    if len(summaries) != 1 or not passing_libtest_summary(summaries[0]):
-        raise ValueError("missing, repeated or failing libtest result")
-    return result
+    """Validate selected harnesses before reporting success to the planner."""
+    run_workspace(command, timeout=900)
+    return process.CompletedProcess(command, 0)
 
 
 def verify_toolchain() -> None:

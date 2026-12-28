@@ -8,7 +8,6 @@ import io
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -37,44 +36,17 @@ class ReusableFocusedTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 reusable.parse_plan(bad)
 
-    def run_with_output(self, output: bytes, code: int = 0) -> object:
-        def run(
-            command: list[str], *, stdout: object, timeout: int
-        ) -> subprocess.CompletedProcess[bytes]:
-            self.assertEqual(command, ["cargo", "test"])
-            self.assertEqual(timeout, 900)
-            self.assertTrue(hasattr(stdout, "write"))
-            getattr(stdout, "write")(output)
-            return subprocess.CompletedProcess(command, code)
-
-        with (
-            mock.patch.object(reusable.process, "run", side_effect=run),
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            return reusable.run_checked(["cargo", "test"])
-
-    def test_requires_one_positive_libtest_summary(self) -> None:
-        good = b"test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n"
-        self.assertEqual(getattr(self.run_with_output(good), "returncode"), 0)
-        for output in (
-            b"",
-            good + good,
-            good.replace(b"1 passed", b"0 passed"),
-            b"test result: malformed\n",
-        ):
-            with self.subTest(output=output), self.assertRaises(ValueError):
-                self.run_with_output(output)
-
-    def test_real_process_output_is_checked(self) -> None:
-        line = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
-        command = reusable.process.python_argv("source", "-c", f"print({line!r})")
-        with contextlib.redirect_stdout(io.StringIO()):
+    def test_reusable_run_delegates_to_workspace_verifier(self) -> None:
+        command = ["cargo", "test", "--locked", "--lib", "chosen", "--", "--nocapture"]
+        with mock.patch("ci_plan.reusable.run_workspace", return_value=1) as run:
             result = reusable.run_checked(command)
+        run.assert_called_once_with(command, timeout=900)
         self.assertEqual(getattr(result, "returncode"), 0)
-
-    def test_nonzero_child_status_is_retained(self) -> None:
-        good = b"test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n"
-        self.assertEqual(getattr(self.run_with_output(good, 3), "returncode"), 3)
+        with mock.patch(
+            "ci_plan.reusable.run_workspace", side_effect=ValueError("failed")
+        ):
+            with self.assertRaisesRegex(ValueError, "failed"):
+                reusable.run_checked(command)
 
     def test_pinned_tool_versions_are_required(self) -> None:
         with mock.patch.object(

@@ -64,6 +64,17 @@ class WorkspaceTests(unittest.TestCase):
             + "\nrunning 2 tests\ntest a ... ok\ntest b ... ignored\n\ntest result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
         )
         self.assertEqual(validate_workspace(listing, ignored, run, 0), 1)
+        progress = run.replace(
+            "test a ... ok",
+            "test a has been running for over 60 seconds\ntest a ... ok",
+        )
+        self.assertEqual(validate_workspace(listing, ignored, progress, 0), 1)
+        self.assertEqual(
+            validate_workspace(
+                listing, ignored, run.replace("0 filtered out", "17 filtered out"), 0
+            ),
+            1,
+        )
         for bad in (
             run.replace("test a ... ok", "test wrong ... ok"),
             run.replace("test a ... ok", "test a ... ok\ntest a ... ok"),
