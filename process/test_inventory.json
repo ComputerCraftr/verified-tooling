@@ -785,9 +785,10 @@
       "cases": [
         "test_work_queue.Dispatch.test_fifo_after_timeout_and_exact_once_ready",
         "test_work_queue.Dispatch.test_live_generation_cannot_be_displaced_by_recovery_hint",
+        "test_work_queue.Dispatch.test_process_recovery_fences_every_old_transition",
         "test_work_queue.Dispatch.test_stale_coverage_and_changed_caps_do_not_qualify"
       ],
-      "sha256": "db9dd4936bab3e61df4f7edcbde927a74a0642156ef1b2ebb261bc7ea851d713"
+      "sha256": "b6344b928e7dc235701b5aaba7eda36c6b4473a8f8dc943d89fa94aef9451c8c"
     },
     "tests/test_workflow_preflight.py": {
       "cases": [
