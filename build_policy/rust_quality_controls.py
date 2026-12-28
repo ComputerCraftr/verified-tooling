@@ -112,11 +112,14 @@ def run_controls(
             'version = 4\n\n[[package]]\nname = "quality-control"\nversion = "0.0.0"\n',
             encoding="utf-8",
         )
-        if mode == "adapter":
-            (root / "clippy.toml").write_text(
-                "cognitive-complexity-threshold = 0\n", encoding="utf-8"
-            )
         for name, source, expected in controls:
+            config = root / "clippy.toml"
+            if name == "cognitive":
+                config.write_text(
+                    "cognitive-complexity-threshold = 0\n", encoding="utf-8"
+                )
+            else:
+                config.unlink(missing_ok=True)
             (root / "src" / "lib.rs").write_text(source, encoding="utf-8")
             env = {
                 **os.environ,
