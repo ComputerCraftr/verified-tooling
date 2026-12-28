@@ -8,7 +8,9 @@
 from pathlib import Path
 from verified_tooling.host_lease import acquire
 
-with acquire(Path("/path/to/existing.lock"), Path("/path/to/owner.json"), wait_seconds=30) as lease:
+with acquire(
+    Path("/path/to/existing.lock"), Path("/path/to/owner.json"), wait_seconds=30
+) as lease:
     exit_code = lease.run(["example-command", "--check"], timeout=120)
 ```
 
