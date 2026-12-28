@@ -84,8 +84,15 @@ def validate_msvc_executable(path: Path, target: Literal["x86_64", "aarch64"]) -
             ended = True
             break
         name_at = locate(desc[3], 1)
-        end = data.find(b"\0", name_at, min(name_at + 256, len(data)))
-        if end < 0:
+        section_ends = [
+            raw + length
+            for start, length, raw in ranges
+            if start <= desc[3] < start + length
+        ]
+        if len(section_ends) != 1:
+            raise ArtifactError("ambiguous PE import name")
+        end = data.find(b"\0", name_at, min(name_at + 256, section_ends[0]))
+        if end <= name_at:
             raise ArtifactError("invalid PE import name")
         try:
             name = data[name_at:end].decode("ascii").lower()
