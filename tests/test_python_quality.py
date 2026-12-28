@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import python_process as process
 import python_quality as quality
@@ -41,6 +42,22 @@ class QualityTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     quality.configs(self.root)
                 path.write_bytes(old)
+
+    def test_same_paths_for_each_tool_and_stop_on_failure(self) -> None:
+        files = ["nested/a.py", "nested/b b.py"]
+        with patch.object(quality.process, "run") as launch:
+            quality.check(self.root, files)
+            self.assertEqual(launch.call_count, 4)
+            for call in launch.call_args_list:
+                self.assertEqual(
+                    call.args[0][-2:], [str(self.root / name) for name in files]
+                )
+                self.assertTrue(call.kwargs["check"])
+            launch.reset_mock()
+            launch.side_effect = process.CalledProcessError(1, "ruff")
+            with self.assertRaises(process.CalledProcessError):
+                quality.check(self.root, files)
+            self.assertEqual(launch.call_count, 1)
 
     def test_real_quality_cli(self) -> None:
         for text, diagnostic in (
