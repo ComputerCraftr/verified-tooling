@@ -21,6 +21,7 @@ from pathlib import Path
 import stat
 import subprocess
 import sys
+from .platforms import supported
 import tempfile
 import threading
 import time
@@ -203,7 +204,7 @@ def acquire(
 ) -> Iterator[Lease]:
     """Acquire the existing lock for a bounded time and publish ownership."""
     global _active
-    if os.name != "posix" or sys.platform not in ("darwin", "linux", "freebsd"):
+    if os.name != "posix" or not supported(sys.platform):
         raise RuntimeError("host lease requires a supported POSIX platform")
     _positive(wait_seconds, "wait_seconds")
     lock_path = Path(os.path.abspath(lock_path))

@@ -9,6 +9,7 @@ import re
 import socket
 import stat
 import sys
+from .platforms import supported
 import tempfile
 
 
@@ -46,7 +47,7 @@ def create_run_scratch(runtime_root: Path, resource: str) -> RuntimePaths:
     The supplied runtime root must already exist, be owned by this user and have
     mode 0700. Run directories are retained for their caller to manage.
     """
-    if os.name != "posix" or sys.platform not in ("darwin", "linux", "freebsd"):
+    if os.name != "posix" or not supported(sys.platform):
         raise RuntimeError("private runtime requires a supported POSIX platform")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", resource):
         raise ValueError("invalid resource name")

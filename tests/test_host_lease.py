@@ -7,6 +7,7 @@ from pathlib import Path
 import signal
 import shutil
 import sys
+from host_lease.platforms import supported
 import tempfile
 import time
 import threading
@@ -17,7 +18,7 @@ from host_lease import LeaseChanged, acquire, create_run_scratch
 import python_process as process
 
 
-@unittest.skipUnless(sys.platform in ("darwin", "linux", "freebsd"), "POSIX lease")
+@unittest.skipUnless(supported(sys.platform), "POSIX lease")
 class HostLeaseTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()

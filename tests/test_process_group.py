@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import signal
 import sys
+from host_lease.platforms import supported
 import tempfile
 import time
 import unittest
@@ -13,9 +14,7 @@ import process_group
 import python_process as process
 
 
-@unittest.skipUnless(
-    sys.platform in ("darwin", "linux", "freebsd"), "POSIX group required"
-)
+@unittest.skipUnless(supported(sys.platform), "POSIX group required")
 class ProcessGroupTests(unittest.TestCase):
     def test_direct_exit_code_and_input_validation(self) -> None:
         self.assertEqual(
