@@ -48,7 +48,7 @@ The adapter does not emit lexical tokens, does not preserve comments as AST node
 
 ## Python static call graph and components
 
-`algorithms.graph_scc.strongly_connected_components` computes strongly connected components in O(V + E) time without recursion; vertices and targets must be nonempty strings declared by the caller. Component ordering follows input iteration order.
+`algorithms.graph_scc.strongly_connected_components` computes strongly connected components in O(V + E) time without recursion; vertices are hashable keys and every edge target must be declared by the caller. Component ordering follows input iteration order.
 
 `source_ast.python_call_graph.analyze_sources` parses UTF-8 bytes once per source using the shared provenance adapter and records SHA-256 source hashes. `analyze_trees` accepts already-parsed `ast.Module` values without modifying them, but does not authenticate those inputs. `analyze_git` pins one Git commit, reads its tracked Python blobs in one batch, and reports the commit and hashes. Gitlinks are refused unless every excluded path is explicitly supplied in `excluded_gitlinks`; excluded path/OID pairs are reported, and no claim is made about those dependencies. Paths which cannot form a Python import name receive distinct path-based identities.
 
