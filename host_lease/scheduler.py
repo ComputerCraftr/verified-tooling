@@ -36,7 +36,9 @@ reserved in the ledger. An inode change is held for explicit investigation.
 
 Optional `docker` contains exactly `context` and `engine_id`, and the command
 must begin `docker --context CONTEXT run`. The scheduler owns the CID file and
-unique run label. An unverified or lost CID holds the reservation and scratch;
+unique run label. After timeout or interruption it requests an engine-side stop
+only after client retirement and rechecks the bound CID before release.
+An unverified or lost CID holds the reservation and scratch;
 recovery requires a previously observed matching container on the same engine,
 then an independent terminal or absent result after the client group is gone.
 The caller must control all clients able to restart an observed stopped
@@ -62,7 +64,7 @@ from uuid import uuid4
 
 from .runtime import RuntimePaths, create_run_scratch, resource_directory
 from .platforms import supported
-from .docker_lifecycle import ContainerIdentity, observe
+from .docker_lifecycle import ContainerIdentity, observe, stop_owned
 from .profile import expand
 from .capacity import available as _available
 from .executor import target_headroom
@@ -771,8 +773,11 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
         bridge_failed = False
         last_docker_observation: str | None = None
 
+        active_container: ContainerIdentity | None = None
+
         def check_docker() -> bool:
-            nonlocal last_docker_observation
+            nonlocal last_docker_observation, active_container
+            active_container = None
             if docker_config is None:
                 return True
             last_docker_observation = "invalid-cidfile"
@@ -802,6 +807,8 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
                 if observed in {"active", "terminal"}:
                     if stored["cid"] is None:
                         update("running", docker_cid=cid)
+                    if observed == "active":
+                        active_container = identity
                     return observed == "terminal"
                 return observed == "absent" and stored["cid"] == cid
             except (OSError, ValueError, UnicodeError):
@@ -862,7 +869,12 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
             update("completed", receipt=result)
             update("completed", remove=True)
             return result
-        if docker_config is not None and not check_docker():
+        retired = check_docker()
+        if status in {"timeout", "interrupted"} and active_container is not None:
+            stop_owned(active_container)
+            # Re-authenticate even when stop lost its reply or the run exited concurrently.
+            retired = check_docker()
+        if not retired:
             result = _receipt(entry, "unverified", None)
             result["client_status"] = status
             result["docker"] = entry["docker"]

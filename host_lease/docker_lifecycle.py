@@ -5,7 +5,7 @@ Observations alone do not release a scheduler reservation. Callers must persist
 identity before allowing a start and must independently supervise the client.
 A stopped container can be restarted by another Docker client; terminal status
 is usable only while the caller controls all clients allowed to restart it.
-This module never starts, stops, removes, or prunes a container.
+Timeout cleanup may stop only the authenticated, bound run. It never removes containers.
 """
 
 from __future__ import annotations
@@ -110,3 +110,31 @@ def observe(
         return result
     except (OSError, ValueError, subprocess.SubprocessError):
         return "unknown"
+
+
+def stop_owned(identity: ContainerIdentity) -> bool:
+    """Request a bounded stop after client retirement. The caller must recheck exit."""
+    if (
+        identity.label_key != "verified-tooling.scheduler"
+        or observe(identity) != "active"
+    ):
+        return False
+    try:
+        output = process.check_output(
+            [
+                "docker",
+                "--context",
+                identity.context,
+                "container",
+                "stop",
+                "--timeout",
+                "2",
+                identity.container_id,
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+        return output.strip() == identity.container_id
+    except (OSError, subprocess.SubprocessError):
+        return False

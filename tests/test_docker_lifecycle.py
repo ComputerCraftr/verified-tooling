@@ -6,7 +6,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from host_lease.docker_lifecycle import ContainerIdentity, observe
+from host_lease.docker_lifecycle import ContainerIdentity, observe, stop_owned
 
 
 class DockerLifecycleTests(unittest.TestCase):
@@ -64,3 +64,36 @@ class DockerLifecycleTests(unittest.TestCase):
                 side_effect=["engine-1\n", "a" * 64 + "\n", data, "engine-1\n"],
             ):
                 self.assertEqual(observe(self.identity), "active")
+
+    def test_only_bound_scheduler_run_can_be_stopped(self) -> None:
+        bound = ContainerIdentity(
+            "colima", "engine-1", "a" * 64, "verified-tooling.scheduler", "job-1"
+        )
+        with (
+            patch(
+                "host_lease.docker_lifecycle.observe",
+                side_effect=["unknown", "terminal", "absent", "active"],
+            ),
+            patch(
+                "host_lease.docker_lifecycle.process.check_output",
+                return_value="a" * 64,
+            ) as launch,
+        ):
+            self.assertFalse(stop_owned(self.identity))
+            for _ in range(3):
+                self.assertFalse(stop_owned(bound))
+            launch.assert_not_called()
+            self.assertTrue(stop_owned(bound))
+            self.assertEqual(
+                launch.call_args.args[0],
+                [
+                    "docker",
+                    "--context",
+                    "colima",
+                    "container",
+                    "stop",
+                    "--timeout",
+                    "2",
+                    "a" * 64,
+                ],
+            )

@@ -77,6 +77,10 @@ class DockerSchedulerTests(unittest.TestCase):
     def test_missing_cid_after_client_timeout_holds_reservation(self) -> None:
         self._assert_held("invalid-cidfile", "timeout")
 
+    def test_timeout_requests_stop_and_waits_for_engine(self) -> None:
+        self._assert_held("active", "timeout")
+        self._assert_held("terminal", "timeout")
+
     def _assert_held(self, observation: str, status: str) -> None:
         with tempfile.TemporaryDirectory() as directory:
             payload: dict[str, object] = {
@@ -113,16 +117,33 @@ class DockerSchedulerTests(unittest.TestCase):
                     kwargs["check"]()
                     if observation == "cid-changed":
                         path.write_text("d" * 64)
-                    else:
+                    elif observation == "invalid-cidfile":
                         path.unlink()
                     raise TimeoutError
                 return 0
 
             with (
                 patch.object(scheduler.groups, "run_group", side_effect=fake_run),
-                patch.object(scheduler, "observe", return_value="active"),
+                patch.object(
+                    scheduler, "observe", side_effect=["active", "active", observation]
+                ),
+                patch.object(scheduler, "stop_owned", return_value=True) as stop,
             ):
                 receipt = scheduler.run_request(payload)
+            if status == "timeout" and observation in {"active", "terminal"}:
+                stop.assert_called_once()
+                self.assertEqual(stop.call_args.args[0].container_id, "c" * 64)
+                if observation == "terminal":
+                    self.assertEqual(receipt["status"], "timeout")
+                    self.assertEqual(receipt["docker_observation"], "terminal")
+                    self.assertFalse(
+                        json.loads(
+                            next(Path(directory).glob("host-*/state.json")).read_text()
+                        )["entries"]
+                    )
+                    return
+            else:
+                stop.assert_not_called()
             self.assertEqual(receipt["status"], "unverified")
             self.assertEqual(receipt["client_status"], status)
             self.assertEqual(receipt["docker_observation"], observation)
