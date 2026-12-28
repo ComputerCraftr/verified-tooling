@@ -79,7 +79,7 @@ def expand(value: object) -> object:
         "request",
         "command",
     }
-    optional = {"docker", "resume_token"}
+    optional = {"docker", "resume_token", "requeue_seconds"}
     if not required <= set(job) <= required | optional or not isinstance(
         job["profile"], str
     ):

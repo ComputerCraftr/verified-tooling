@@ -398,6 +398,74 @@ class SchedulerTests(unittest.TestCase):
         finally:
             (self.root / "fair-release").touch()
 
+    def test_fair_requeue_restores_old_ticket_without_scratch(self) -> None:
+        def fair(name: str, wait: float) -> dict[str, object]:
+            payload = self.payload(
+                resource=f"target:/fixture/{name}",
+                wait=wait,
+                command=self.command(name),
+            )
+            payload["schema"] = "verified-tooling-scheduler-request-v2"
+            payload["shard"] = {
+                "source": name,
+                "scope": "test",
+                "toolchain": "rust",
+                "host": socket.gethostname(),
+                "platform": sys.platform,
+                "features": [],
+            }
+            payload["requeue_seconds"] = 20
+            return payload
+
+        first = self.start(fair("first", 5))
+        third = resumed = None
+        try:
+            self.wait_for(self.root / "first-ready")
+            second_payload = fair("second", 0.2)
+            second = self.start(second_payload)
+            _, receipt = self.finish(second)
+            self.assertEqual(receipt["status"], "requeue")
+            self.assertEqual(receipt["scratch"], "")
+            forged = dict(second_payload)
+            forged["resume_token"] = "0" * 64
+            self.assertEqual(self.finish(self.start(forged))[1]["status"], "error")
+            self.assertEqual(len(self.state()["entries"]), 2)
+            third = self.start(fair("third", 10))
+            deadline = time.monotonic() + 5
+            while len(self.state()["entries"]) < 3 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(len(self.state()["entries"]), 3)
+            request = cast(dict[str, object], second_payload["request"])
+            request["wait_seconds"] = 10
+            second_payload["resume_token"] = receipt["resume_token"]
+            resumed = self.start(second_payload)
+            deadline = time.monotonic() + 5
+            while (
+                not any(
+                    x["phase"] == "waiting" and x["ticket"] == 1
+                    for x in self.state()["entries"]
+                )
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+            self.assertTrue(
+                any(
+                    x["phase"] == "waiting" and x["ticket"] == 1
+                    for x in self.state()["entries"]
+                )
+            )
+            (self.root / "first-release").touch()
+            self.wait_for(self.root / "second-ready")
+            self.assertFalse((self.root / "third-ready").exists())
+            (self.root / "second-release").touch()
+            self.wait_for(self.root / "third-ready")
+            (self.root / "third-release").touch()
+            for child in (first, resumed, third):
+                self.assertEqual(self.finish(child)[1]["status"], "passed")
+        finally:
+            for name in ("first", "second", "third"):
+                (self.root / f"{name}-release").touch()
+
     def test_measured_free_is_not_double_charged(self) -> None:
         fits = cast(
             Callable[

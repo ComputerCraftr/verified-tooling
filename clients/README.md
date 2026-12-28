@@ -65,3 +65,10 @@ matching job already holds a ticket. It supplies no successful test result.
 Reconcile against the owning run's receipt. The queue respects ticket order.
 Use separate runtime budgets for admission and execution. The scheduler
 creates scratch only after admission and keeps uncertain workload holds.
+
+When the admission deadline expires, profile clients can receive
+`status=requeue` and a private `resume_token`. Resubmit the same job with
+that top-level token to recover its original ticket before the same-boot
+monotonic deadline. Keep the receipt private. The initial request may set
+`requeue_seconds` (default 60, maximum 300). Retries cannot extend that
+deadline. Queued or expired tickets are not successful test results.

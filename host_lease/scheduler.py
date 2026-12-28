@@ -58,11 +58,23 @@ from uuid import uuid4
 from .runtime import RuntimePaths, create_run_scratch, resource_directory
 from .platforms import supported
 from .docker_lifecycle import ContainerIdentity, observe
-from .shard import shard_id
 from .profile import expand
 from .resources import resources, stored_resources, resources_conflict
+from .requeue import (
+    alive as requeue_alive,
+    boot_identity,
+    create_record,
+    valid as valid_requeue,
+)
 from .scheduler_lock import SchedulerError as SchedulerError
 from .scheduler_lock import transaction as _transaction
+from .scheduler_request import validate as _validate
+from .scheduler_values import (
+    duration as _duration,
+    integer as _integer,
+    object_fields as _object,
+    has_key as _has_key,
+)
 
 
 class _Groups(Protocol):
@@ -89,44 +101,12 @@ process = cast(
         f"{_prefix}.process.python_process" if _prefix else "process.python_process"
     ),
 )
-_REQUEST_SCHEMA = "verified-tooling-scheduler-request-v1"
-_FAIR_REQUEST_SCHEMA = "verified-tooling-scheduler-request-v2"
 _RECEIPT_SCHEMA = "verified-tooling-scheduler-receipt-v1"
 _STATE_SCHEMA = "verified-tooling-scheduler-state-v1"
 
 
 class SchedulerCancelled(SchedulerError):
     """A waiting request received an interrupt."""
-
-
-def _object(value: object, keys: set[str]) -> dict[str, object]:
-    if not isinstance(value, dict):
-        raise ValueError("expected an object")
-    obj = cast(dict[str, object], value)
-    if set(obj) != keys:
-        raise ValueError("unexpected or missing scheduler fields")
-    return obj
-
-
-def _has_key(value: object, key: str) -> bool:
-    if not isinstance(value, dict):
-        return False
-    return key in cast(dict[object, object], value)
-
-
-def _integer(value: object, *, minimum: int = 0) -> int:
-    if type(value) is not int or value < minimum:
-        raise ValueError("scheduler count must be a nonnegative integer")
-    return value
-
-
-def _duration(value: object, *, maximum: float) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("duration must be a positive finite number")
-    result = float(value)
-    if not math.isfinite(result) or not 0 < result <= maximum:
-        raise ValueError("duration outside scheduler bounds")
-    return result
 
 
 def _atomic(path: Path, value: dict[str, object]) -> None:
@@ -354,6 +334,8 @@ def _entries(state: dict[str, object]) -> list[dict[str, object]]:
             entry_keys.add("docker")
         if _has_key(raw, "shard"):
             entry_keys.add("shard")
+        if _has_key(raw, "resume"):
+            entry_keys.add("resume")
         entry = _object(raw, entry_keys)
         if not isinstance(entry["job_id"], str) or not re.fullmatch(
             r"[0-9a-f]{32}", entry["job_id"]
@@ -377,8 +359,13 @@ def _entries(state: dict[str, object]) -> list[dict[str, object]]:
             "running",
             "completed",
             "uncertain",
+            "requeue",
         }:
             raise SchedulerError("invalid scheduler phase")
+        if entry["phase"] == "requeue" and (
+            "shard" not in entry or "resume" not in entry or entry["scratch"] != ""
+        ):
+            raise SchedulerError("invalid requeue state")
         claims = _object(entry["claims"], {"cpu_units", "memory_bytes", "disk_bytes"})
         for name, value in claims.items():
             _integer(value, minimum=1 if name == "cpu_units" else 0)
@@ -404,6 +391,11 @@ def _recover(directory: Path, state: dict[str, object]) -> list[dict[str, object
     except (OSError, SchedulerError, subprocess.SubprocessError):
         starts = {}
     for entry in entries:
+        if entry["phase"] == "requeue":
+            record = _object(entry.get("resume"), {"token_hash", "boot", "expires"})
+            if requeue_alive(record, now=time.monotonic(), boot=boot_identity()):
+                result.append(entry)
+            continue
         if _owner_state(entry, starts) != "dead":
             result.append(entry)
             continue
@@ -485,17 +477,25 @@ def _recover(directory: Path, state: dict[str, object]) -> list[dict[str, object
                     "error",
                     "unverified",
                     "abandoned",
+                    "requeue",
                 }
                 or (code is not None and type(code) is not int)
                 or (status == "passed" and (type(code) is not int or code != 0))
                 or (status == "failed" and (type(code) is not int or code == 0))
                 or (
-                    status in {"timeout", "error", "unverified", "abandoned"}
+                    status in {"timeout", "error", "unverified", "abandoned", "requeue"}
                     and code is not None
                 )
                 or (status == "interrupted" and (type(code) is not int or code < 128))
             ):
                 raise SchedulerError("completion receipt mismatch")
+            if status == "requeue":
+                if phase != "waiting" or scratch_value:
+                    raise SchedulerError("requeue receipt does not match waiting state")
+                _atomic(
+                    directory / f"receipt-{entry['job_id']}-abandoned.json",
+                    _receipt(entry, "abandoned", None),
+                )
         elif phase == "completed":
             result.append(entry)
             continue
@@ -552,100 +552,13 @@ def _fits(
     return max_load == 0 or load * 1000 <= max_load
 
 
-def _validate(
-    value: object,
-) -> tuple[
-    Path,
-    dict[str, object],
-    dict[str, object],
-    list[str],
-    dict[str, object] | None,
-    str | None,
-]:
-    keys = {"schema", "runtime_root", "limits", "request", "command"}
-    if _has_key(value, "docker"):
-        keys.add("docker")
-    if _has_key(value, "shard"):
-        keys.add("shard")
-    payload = _object(value, keys)
-    if payload["schema"] == _FAIR_REQUEST_SCHEMA:
-        if "shard" not in payload:
-            raise ValueError("fair scheduler request requires a shard")
-        fair_id: str | None = shard_id(payload["shard"])
-    elif payload["schema"] == _REQUEST_SCHEMA and "shard" not in payload:
-        fair_id = None
-    else:
-        raise ValueError("unknown or malformed scheduler request schema")
-    root = payload["runtime_root"]
-    if not isinstance(root, str) or not Path(root).is_absolute():
-        raise ValueError("runtime_root must be absolute")
-    limits = _object(
-        payload["limits"],
-        {
-            "max_parallel",
-            "cpu_units",
-            "memory_bytes",
-            "disk_bytes",
-            "min_free_memory_bytes",
-            "min_free_disk_bytes",
-            "max_load_milli",
-        },
-    )
-    for key, number in limits.items():
-        _integer(number, minimum=1 if key in {"max_parallel", "cpu_units"} else 0)
-    if sys.platform == "darwin" and _integer(limits["max_parallel"]) != 1:
-        raise ValueError("macOS scheduler permits one active job")
-    request = dict(
-        _object(
-            payload["request"],
-            {
-                "cpu_units",
-                "memory_bytes",
-                "disk_bytes",
-                "resources",
-                "wait_seconds",
-                "timeout_seconds",
-            },
-        )
-    )
-    for key in ("cpu_units", "memory_bytes", "disk_bytes"):
-        _integer(request[key], minimum=1 if key == "cpu_units" else 0)
-        if _integer(request[key]) > _integer(limits[key]):
-            raise ValueError(f"request exceeds configured {key}")
-    _duration(request["wait_seconds"], maximum=3600)
-    _duration(request["timeout_seconds"], maximum=86400)
-    request["resources"] = resources(request["resources"])
-    command = payload["command"]
-    if not isinstance(command, list):
-        raise ValueError("invalid command")
-    args = cast(list[object], command)
-    if (
-        not args
-        or len(args) > 256
-        or any(not isinstance(arg, str) or not arg or "\0" in arg for arg in args)
-    ):
-        raise ValueError("invalid command")
-    docker: dict[str, object] | None = None
-    if "docker" in payload:
-        docker = _object(payload["docker"], {"context", "engine_id"})
-        context, engine = docker["context"], docker["engine_id"]
-        if not isinstance(context, str) or not isinstance(engine, str):
-            raise ValueError("invalid Docker identity")
-        ContainerIdentity(context, engine, "0" * 64, "verified-tooling.scheduler", "0")
-        if args[:4] != ["docker", "--context", context, "run"]:
-            raise ValueError("Docker mode requires explicit context and docker run")
-        for arg in args[4:]:
-            assert isinstance(arg, str)
-            if arg.startswith(("-l", "--label", "--cidfile")):
-                raise ValueError("Docker label and CID are scheduler-owned")
-    return Path(root), limits, request, cast(list[str], args), docker, fair_id
-
-
 def run_request(value: object, *, stdout: int | None = None) -> dict[str, object]:
     """Queue, supervise, durably record, then release one resource reservation."""
     if os.name != "posix" or not supported(sys.platform):
         raise SchedulerError("scheduler requires a supported POSIX platform")
-    root, limits, request, command, docker_config, fair_id = _validate(expand(value))
+    root, limits, request, command, docker_config, fair_id = _validate(
+        expand(value), resources
+    )
     profile = "fair-v2:no-bridge" if fair_id is not None else "v1"
     directory = resource_directory(root, "scheduler")
     paths: RuntimePaths | None = None
@@ -739,17 +652,62 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
         with _transaction(directory, deadline) as lock_identity:
             state = _read_state(directory, limits, lock_identity, profile)
             entries = _recover(directory, state)
-            if fair_id is not None and any(
-                item.get("shard") == fair_id for item in entries
-            ):
-                duplicate = _receipt(entry, "duplicate", None)
-                duplicate["shard_id"] = fair_id
-                return duplicate
-            if len(entries) >= 256:
-                raise SchedulerError("scheduler queue is full")
-            entry["ticket"] = _integer(state["next_ticket"])
-            state["next_ticket"] = _integer(state["next_ticket"]) + 1
-            entries.append(entry)
+            same = next(
+                (
+                    item
+                    for item in entries
+                    if fair_id is not None and item.get("shard") == fair_id
+                ),
+                None,
+            )
+            supplied = request["_resume_token"]
+            if same is not None:
+                if supplied is None:
+                    duplicate = _receipt(entry, "duplicate", None)
+                    duplicate["shard_id"] = fair_id
+                    return duplicate
+                record = _object(same.get("resume"), {"token_hash", "boot", "expires"})
+                old_docker = same.get("docker")
+                if old_docker is not None:
+                    old_docker = _object(
+                        old_docker, {"context", "engine_id", "cid", "label"}
+                    )
+                docker_matches = (
+                    old_docker is None
+                    and docker_config is None
+                    or isinstance(old_docker, dict)
+                    and docker_config is not None
+                    and old_docker.get("cid") is None
+                    and old_docker.get("context") == docker_config["context"]
+                    and old_docker.get("engine_id") == docker_config["engine_id"]
+                )
+                if (
+                    same["phase"] != "requeue"
+                    or not valid_requeue(
+                        record,
+                        cast(str, supplied),
+                        now=time.monotonic(),
+                        boot=boot_identity(),
+                    )
+                    or same["claims"] != entry["claims"]
+                    or same["resources"] != entry["resources"]
+                    or not docker_matches
+                ):
+                    raise SchedulerError("invalid resume token or changed reservation")
+                same["pid"], same["start"], same["phase"] = pid, start, "waiting"
+                same["job_id"], same["generation"] = job_id, generation
+                if old_docker is not None:
+                    old_docker["label"] = generation
+                    same["docker"] = old_docker
+                entry = same
+            else:
+                if supplied is not None:
+                    raise SchedulerError("resume token has no live ticket")
+                if len(entries) >= 256:
+                    raise SchedulerError("scheduler queue is full")
+                entry["ticket"] = _integer(state["next_ticket"])
+                state["next_ticket"] = _integer(state["next_ticket"]) + 1
+                entries.append(entry)
             state["entries"] = entries
             _atomic(directory / "state.json", state)
             enrolled = True
@@ -772,7 +730,11 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
                 if own is None or own["phase"] != "waiting":
                     raise SchedulerError("queued reservation changed")
                 waiting = [item for item in entries if item["phase"] == "waiting"]
-                active = [item for item in entries if item["phase"] != "waiting"]
+                active = [
+                    item
+                    for item in entries
+                    if item["phase"] not in {"waiting", "requeue"}
+                ]
                 if (
                     waiting
                     and min(_integer(item["ticket"]) for item in waiting)
@@ -898,6 +860,55 @@ def run_request(value: object, *, stdout: int | None = None) -> dict[str, object
         update("completed", remove=True)
         return result
     except BaseException as error:
+        if (
+            enrolled
+            and not spawn_may_exist
+            and fair_id is not None
+            and isinstance(error, TimeoutError)
+            and paths is None
+            and not pending
+        ):
+            with _transaction(directory, transaction_deadline()) as lock_identity:
+                state = _read_state(directory, limits, lock_identity, profile)
+                entries = _recover(directory, state)
+                own = next(
+                    (
+                        item
+                        for item in entries
+                        if item["job_id"] == job_id and item["generation"] == generation
+                    ),
+                    None,
+                )
+                if own is None or own["phase"] != "waiting":
+                    raise SchedulerError("timed-out ticket changed")
+                token = request["_resume_token"]
+                if token is None:
+                    record, token = create_record(
+                        now=time.monotonic(),
+                        boot=boot_identity(),
+                        duration=cast(float, request["_requeue_seconds"]),
+                    )
+                else:
+                    record = _object(
+                        own.get("resume"), {"token_hash", "boot", "expires"}
+                    )
+                    if not valid_requeue(
+                        record,
+                        cast(str, token),
+                        now=time.monotonic(),
+                        boot=boot_identity(),
+                    ):
+                        raise SchedulerError("resume expired before requeue")
+                own["phase"], own["resume"] = "requeue", record
+                result = _receipt(entry, "requeue", None)
+                result["resume_token"], result["expires_monotonic"] = (
+                    token,
+                    record["expires"],
+                )
+                _atomic(directory / f"receipt-{job_id}.json", result)
+                state["entries"] = entries
+                _atomic(directory / "state.json", state)
+                return result
         if enrolled and not spawn_may_exist:
             status = (
                 "interrupted"
