@@ -66,12 +66,14 @@ class _Processes(Protocol):
 _prefix = __package__.rsplit(".", 1)[0] if __package__ and "." in __package__ else ""
 groups = cast(
     _Groups,
-    importlib.import_module(f"{_prefix}.process_group" if _prefix else "process_group"),
+    importlib.import_module(
+        f"{_prefix}.process.process_group" if _prefix else "process.process_group"
+    ),
 )
 process = cast(
     _Processes,
     importlib.import_module(
-        f"{_prefix}.python_process" if _prefix else "python_process"
+        f"{_prefix}.process.python_process" if _prefix else "process.python_process"
     ),
 )
 _REQUEST_SCHEMA = "verified-tooling-scheduler-request-v1"

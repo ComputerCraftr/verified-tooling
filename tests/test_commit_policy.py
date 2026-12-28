@@ -8,8 +8,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-import commit_policy as policy
-import python_process as process
+from git_support import commit_policy as policy
+from process import python_process as process
 
 
 class CommitTests(unittest.TestCase):
@@ -128,8 +128,8 @@ class CommitTests(unittest.TestCase):
         a, b = self.history([b"legacy", b"fix: newer"])
         tools = self.root / "verified_tooling"
         tools.mkdir()
-        for name in ("commit_policy.py", "python_process.py", "git_snapshot.py"):
-            shutil.copyfile(Path(policy.__file__).with_name(name), tools / name)
+        for name in ("git_support", "process"):
+            shutil.copytree(Path(policy.__file__).parents[1] / name, tools / name)
         hooks = self.root / ".git/hooks"
         other = hooks / "pre-push"
         other.write_bytes(b"existing")
@@ -178,8 +178,8 @@ class CommitTests(unittest.TestCase):
         self.git("config", "push.gpgSign", "false")
         tools = self.root / "verified_tooling"
         tools.mkdir()
-        for name in ("commit_policy.py", "python_process.py", "git_snapshot.py"):
-            shutil.copyfile(Path(policy.__file__).with_name(name), tools / name)
+        for name in ("git_support", "process"):
+            shutil.copytree(Path(policy.__file__).parents[1] / name, tools / name)
         policy.install(self.root)
         self.git("commit", "--allow-empty", "-qm", "feat: first")
         initial = self.git("rev-parse", "HEAD")

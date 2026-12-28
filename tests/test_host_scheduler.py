@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 from host_lease import scheduler
 from host_lease.platforms import supported
-import python_process as process
+from process import python_process as process
 
 
 @unittest.skipUnless(

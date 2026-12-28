@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 import unittest
 
-from graph_scc import strongly_connected_components
+from algorithms.graph_scc import strongly_connected_components
 
 
 class StrongComponentsTests(unittest.TestCase):

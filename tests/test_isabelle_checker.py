@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from isabelle_format import check
-import python_process as process
+from process import python_process as process
 
 
 @unittest.skipUnless(shutil.which("git"), "Git is required")

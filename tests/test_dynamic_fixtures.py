@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from isabelle_format import dynamic_fixtures
-import python_process as process
+from process import python_process as process
 
 
 class DynamicFixtureTests(unittest.TestCase):

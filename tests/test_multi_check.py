@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from isabelle_format import check, multi_check
-import python_process as process
+from process import python_process as process
 
 
 class MultiCheckTests(unittest.TestCase):

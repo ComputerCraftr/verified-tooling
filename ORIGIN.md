@@ -4,7 +4,7 @@ The process module and its original controls were copied byte-for-byte from ASim
 
 | Imported file | Origin Git blob | SHA-256 |
 | --- | --- | --- |
-| `python_process.py` | `e811edc8630b23e65175adf571b5c1a2ae5bad79` | `63b958f78b134e0524aabed34e2e7b6da72df4fd4b391171202f2a6fa7d24f54` |
+| `process/python_process.py` | `e811edc8630b23e65175adf571b5c1a2ae5bad79` | `63b958f78b134e0524aabed34e2e7b6da72df4fd4b391171202f2a6fa7d24f54` |
 | `tests/test_python_process.py` (origin `benchmarks/tests/test_python_process.py`) | `d972fa7204a03669f7034f365909ba8a376b90d6` | `82f8554227654a4891adcaa467a3b03a8f63d0c5efb656b9d073286ad4037cec` |
 
 The matching BSD license file has SHA-256 `822f95aad02210bf50c34d59c796907d79f1d048ed24abb62330e2a28a233f55`. `source_ast/shared_provenance.py`, its controls, and the additional process-observer controls are new work in this repository. No GPL source or implementation was copied. Exact source pins do not establish semantic correctness or substitute for consumer validation.
@@ -35,6 +35,6 @@ ASimpleLife `.github/scripts/python_checks.py` at
 configuration derive from that same revision. The process-group supervisor
 was extracted from this repository's host lease.
 
-`graph_scc.py` and `source_ast/python_call_graph.py` are independently authored BSD-3-Clause implementations. The Python adapter uses the standard-library AST, the shared `source_ast.python_source` provenance parser, and the repository’s bounded Git object reader; it is a conservative static analysis and not a runtime-completeness proof.
+`algorithms/graph_scc.py` and `source_ast/python_call_graph.py` are independently authored BSD-3-Clause implementations. The Python adapter uses the standard-library AST, the shared `source_ast.python_source` provenance parser, and the repository’s bounded Git object reader; it is a conservative static analysis and not a runtime-completeness proof.
 
 `source_ast/git_inventory.py` and `source_ast/structural_catalog.py` are original BSD-3-Clause work. They use the bounded Git object reader and typed provenance contracts in this repository; no third-party checker was copied.

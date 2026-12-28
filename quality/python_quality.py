@@ -15,13 +15,12 @@ from pathlib import Path
 import tomllib
 from typing import Any
 
+_prefix = (__package__ or "").rpartition(".")[0]
 process = importlib.import_module(
-    f"{__package__}.python_process" if __package__ else "python_process"
+    f"{_prefix}.process.python_process" if _prefix else "process.python_process"
 )
 source = importlib.import_module(
-    f"{__package__}.source_ast.python_source"
-    if __package__
-    else "source_ast.python_source"
+    f"{_prefix}.source_ast.python_source" if _prefix else "source_ast.python_source"
 )
 
 

@@ -10,7 +10,9 @@ import re
 import tempfile
 
 process = importlib.import_module(
-    f"{__package__}.python_process" if __package__ else "python_process"
+    ".".join(
+        filter(None, ((__package__ or "").rpartition(".")[0], "process.python_process"))
+    )
 )
 
 

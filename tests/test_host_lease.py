@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 
 from host_lease import LeaseChanged, acquire, create_run_scratch
-import python_process as process
+from process import python_process as process
 
 
 @unittest.skipUnless(supported(sys.platform), "POSIX lease")
@@ -534,8 +534,7 @@ class HostLeaseTests(unittest.TestCase):
         repo = Path(__file__).resolve().parents[1]
         package = self.root / "verified_tooling"
         package.mkdir()
-        for name in ("python_process.py", "process_group.py"):
-            shutil.copyfile(repo / name, package / name)
+        shutil.copytree(repo / "process", package / "process")
         shutil.copytree(
             repo / "host_lease",
             package / "host_lease",

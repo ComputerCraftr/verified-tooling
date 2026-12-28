@@ -13,7 +13,7 @@ import tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import python_process as process  # noqa: E402
+from process import python_process as process  # noqa: E402
 
 ROOT = "session Dynamic_Fixture = HOL +\n  options [timeout = 60]\n  theories Child\n"
 PARENT = 'theory Parent imports Main keywords "mycommand" :: thy_decl begin\nend\n'

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
 from pathlib import Path
 import shutil
-import python_process as subprocess
+from process import python_process as subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
-import git_snapshot
+from git_support import git_snapshot
 
 
 @unittest.skipUnless(shutil.which("git"), "Git is required")

@@ -91,7 +91,7 @@ class B:
         from pathlib import Path
         import tempfile
         from unittest.mock import patch
-        import python_quality
+        from quality import python_quality
         from source_ast.python_clones import analyze_parsed
 
         parsed: dict[str, tuple[bytes, ast.Module]] = {}

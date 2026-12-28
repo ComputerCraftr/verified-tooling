@@ -7,9 +7,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import python_process as process
-import git_snapshot
-from graph_scc import strongly_connected_components
+from process import python_process as process
+from git_support import git_snapshot
+from algorithms.graph_scc import strongly_connected_components
 from source_ast.python_call_graph import analyze_git, analyze_sources, analyze_trees
 
 

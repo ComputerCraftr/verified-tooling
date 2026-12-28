@@ -24,17 +24,20 @@ class _GitObjects(Protocol):
     ) -> list[bytes]: ...
 
 
+_prefix = (__package__ or "").rpartition(".")[0]
+
+
 def _module(name: str) -> object:
-    return importlib.import_module(f"{__package__}.{name}" if __package__ else name)
+    return importlib.import_module(f"{_prefix}.{name}" if _prefix else name)
 
 
 def _git(root: Path, *args: str) -> bytes:
-    runner = getattr(_module("python_process"), "check_output")
+    runner = getattr(_module("process.python_process"), "check_output")
     return bytes(runner(["git", "--no-replace-objects", *args], cwd=root, timeout=30))
 
 
 def _messages(root: Path, ids: list[str]) -> list[bytes]:
-    return cast(_GitObjects, _module("git_snapshot")).read_objects(
+    return cast(_GitObjects, _module("git_support.git_snapshot")).read_objects(
         root, ids, "commit", max_object_bytes=4 << 20, max_total_bytes=64 << 20
     )
 
@@ -136,7 +139,7 @@ def install(root: Path) -> None:
         .count(b"core.hookspath")
     ):
         raise ValueError("custom hooks path already configured")
-    if not (root / "verified_tooling/commit_policy.py").is_file():
+    if not (root / "verified_tooling/git_support/commit_policy.py").is_file():
         raise ValueError("initialize verified_tooling first")
     common = Path(
         os.fsdecode(
@@ -152,7 +155,7 @@ def install(root: Path) -> None:
     missing: dict[Path, bytes] = {}
     for kind in ("commit-msg", "pre-push"):
         path = hooks / kind
-        data = f'#!/bin/sh\nexec python3 -B verified_tooling/commit_policy.py {kind} "$@"\n'.encode()
+        data = f'#!/bin/sh\nexec python3 -B -m verified_tooling.git_support.commit_policy {kind} "$@"\n'.encode()
         if path.is_symlink() or (
             path.exists()
             and (

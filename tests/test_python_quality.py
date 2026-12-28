@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import python_process as process
-import python_quality as quality
+from process import python_process as process
+from quality import python_quality as quality
 
 
 class QualityTest(unittest.TestCase):
@@ -21,7 +21,7 @@ class QualityTest(unittest.TestCase):
         self.source.parent.mkdir()
         self.source.write_text("answer: int = 42\n")
         for config in ("mypy.ini", "ruff.toml", "pyrightconfig.json"):
-            shutil.copy(Path(quality.__file__).parent / config, self.root)
+            shutil.copy(Path(quality.__file__).parents[1] / config, self.root)
         process.run(["git", "add", "."], cwd=self.root, check=True)
 
     def test_inventory_and_overrides(self) -> None:
@@ -74,9 +74,9 @@ class QualityTest(unittest.TestCase):
                 self.source.write_text(text)
                 result = process.run(
                     process.python_argv(
-                        "source", str(Path(quality.__file__).resolve()), str(self.root)
+                        "source", "-m", "quality.python_quality", str(self.root)
                     ),
-                    cwd=self.root,
+                    cwd=Path(quality.__file__).resolve().parents[1],
                     capture_output=True,
                     text=True,
                     timeout=90,

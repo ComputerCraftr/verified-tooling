@@ -1,8 +1,20 @@
 # Verified Tooling
 
+## Python packages
+
+Use module entry points from the donor root. In a consumer, prefix the
+same module with `verified_tooling.` and run from the consumer root.
+The `process` package owns native supervision and Python execution,
+`git_support` owns snapshots and hook policy, `quality` runs strict Python
+checks, and `algorithms` holds the iterative graph engine. Update imports
+and the gitlink together. Before upgrading previously installed hooks,
+review the hook contents in the common Git directory. Retire only the
+unchanged installer scripts invoking the former root script and reinstall
+using the command below. Preserve any custom or chained hooks.
+
 Small BSD-3-Clause building blocks for controlled process launches and typed source provenance. The package is self-contained and has no runtime dependencies outside Python's standard library.
 
-`python_process.py` supplies `python_argv` modes for source, isolated, remote and intentional controls; environment normalization; `run`, `Popen`, `check_output` and `check_call`; and an optional observer interface. An observer is responsible for its own lifetime, descriptor and process-tree policy. The wrappers do not by themselves prove that descendants have exited. In particular, inherited advisory leases cannot follow a child that closes its descriptors. Windows has no POSIX lease guarantee from this module.
+`process/python_process.py` supplies `python_argv` modes for source, isolated, remote and intentional controls; environment normalization; `run`, `Popen`, `check_output` and `check_call`; and an optional observer interface. An observer is responsible for its own lifetime, descriptor and process-tree policy. The wrappers do not by themselves prove that descendants have exited. In particular, inherited advisory leases cannot follow a child that closes its descriptors. Windows has no POSIX lease guarantee from this module.
 
 `source_ast/shared_provenance.py` defines the lexical adapter output `Token`, typed tree output `Node`, and `build_provenance`. Adapters supply byte spans into the exact source bytes, a language and versioned adapter identity. The builder checks paths, spans, token overlap, unique tree paths and parent containment, then emits deterministic versioned JSON with the source SHA-256. Token gaps are allowed. Paths in a tree are adapter-assigned and sort deterministically; adapters must define their meaning and ordering. Always use the builder rather than constructing a `Provenance` record directly.
 
@@ -111,7 +123,7 @@ For a full checkout with this repository pinned at `verified_tooling`, validate
 an existing main branch update with the two full object IDs.
 
 ```sh
-python3 -B verified_tooling/commit_policy.py check "$old" "$new"
+python3 -B -m verified_tooling.git_support.commit_policy check "$old" "$new"
 ```
 
 The verifier accepts SHA-1 and SHA-256 repositories. It checks raw first lines,
@@ -126,7 +138,7 @@ of body text into the subject occurs. Ranges exceeding 10,000 new commits,
 4 MiB per commit or 64 MiB total including the boundary are refused.
 
 On POSIX, explicitly opt in with
-`python3 -B verified_tooling/commit_policy.py install` at the consumer root.
+`python3 -B -m verified_tooling.git_support.commit_policy install` at the consumer root.
 This installs commit-msg and pre-push in the Git common directory, shared
 by linked worktrees. Each worktree needs the initialized gitlink. Custom
 hook directories and conflicting hooks are refused. For an existing hook
@@ -140,15 +152,15 @@ mandatory in CI because local hooks can be skipped.
 
 Install the exact versions in `requirements-quality.txt` with
 `python3 -B -m pip install --no-compile -r requirements-quality.txt`.
-Run `python3 -B python_quality.py` at this repository root or
-`python3 -B verified_tooling/python_quality.py .` in a consumer.
+Run `python3 -B -m quality.python_quality` at this repository root or
+`python3 -B -m verified_tooling.quality.python_quality .` in a consumer.
 Consumers install their own pinned tool versions. The runner reports
 the versions used. Python 3.11 or later is required.
 
 The runner reads the index once, rejects linked or unmerged Python files,
 parses working bytes and passes the same explicit paths to Ruff format,
 Ruff check, strict mypy and strict Pyright. Projects can call
-`python_quality.run(root, visit)` to apply local policy to each parsed
+`quality.python_quality.run(root, visit)` to apply local policy to each parsed
 module and reuse the file list for test discovery. Keep the checkout stable
 for the whole run. The inventory includes local edits and cannot authenticate
 a release commit by itself.
@@ -161,7 +173,7 @@ could suppress diagnostics. Use a separate gate for each pinned gitlink.
 
 ## Process supervision and native CI
 
-Call `process_group.run_group(argv, timeout=seconds)` on the main thread.
+Call `process.process_group.run_group(argv, timeout=seconds)` on the main thread.
 It returns the direct exit status after retirement. Pass open nonnegative
 file descriptors as `stdout` or `stderr`, or inherit the streams by default.
 For large captures, use a caller-owned file, close it after return, then
@@ -179,14 +191,14 @@ On Windows the native backend uses creation-time Job membership and
 kill-on-close. It checks active Job members before returning. Hosts that
 refuse Job membership must fail before the command can execute.
 
-Run `python3 -B process_checks.py` to check native process behavior. Missing
+Run `python3 -B -m process.process_checks` to check native process behavior. Missing
 or skipped required suites fail. CI uses native macOS and Windows runners,
 a FreeBSD guest and the Linux full suite. The workflow defines the checks.
 Consult the run for the exact commit before claiming platform coverage.
 
 ## Python static call graph and components
 
-`graph_scc.strongly_connected_components` computes strongly connected components in O(V + E) time without recursion; vertices and targets must be nonempty strings declared by the caller. Component ordering follows input iteration order.
+`algorithms.graph_scc.strongly_connected_components` computes strongly connected components in O(V + E) time without recursion; vertices and targets must be nonempty strings declared by the caller. Component ordering follows input iteration order.
 
 `source_ast.python_call_graph.analyze_sources` parses UTF-8 bytes once per source using the shared provenance adapter and records SHA-256 source hashes. `analyze_trees` accepts already-parsed `ast.Module` values without modifying them, but does not authenticate those inputs. `analyze_git` pins one Git commit, reads its tracked Python blobs in one batch, and reports the commit and hashes. Gitlinks are refused unless every excluded path is explicitly supplied in `excluded_gitlinks`; excluded path/OID pairs are reported, and no claim is made about those dependencies. Paths which cannot form a Python import name receive distinct path-based identities.
 
@@ -196,7 +208,7 @@ The graph gives every function, lambda, class body, and module body a path, qual
 
 Python 3.12+ projects can use `source_ast.python_clones.analyze(files)` with
 a mapping of paths to UTF-8 bytes. To reuse the quality runner's parse,
-collect each (data, tree) pair with `python_quality.run(root, collect=...)`
+collect each (data, tree) pair with `quality.python_quality.run(root, collect=...)`
 and pass that trusted inventory to `analyze_parsed`. Keep the tree unchanged.
 The receipt covers source bytes. It cannot attest arbitrary caller-supplied trees.
 

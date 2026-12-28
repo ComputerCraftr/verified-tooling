@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-import python_process as process
+from process import python_process as process
 from source_ast.git_inventory import snapshot_git
 from source_ast.shared_provenance import Node, build_provenance
 from source_ast.structural_catalog import AdapterFact, Limits, catalog, physical_lines

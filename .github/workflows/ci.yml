@@ -19,10 +19,10 @@ jobs:
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           BEFORE: ${{ github.event.before }}
-        run: python -B commit_policy.py check "$BEFORE" "$GITHUB_SHA"
+        run: python -B -m git_support.commit_policy check "$BEFORE" "$GITHUB_SHA"
       - run: python -B -m pip install --no-compile -r requirements-quality.txt
-      - run: python -B python_quality.py
-      - run: python -B process_checks.py --full
+      - run: python -B -m quality.python_quality
+      - run: python -B -m process.process_checks --full
   process:
     strategy:
       fail-fast: false
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ runner.os == 'macOS' && '3.14' || '3.12' }}
-      - run: python -B process_checks.py
+      - run: python -B -m process.process_checks
   freebsd:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -52,4 +52,4 @@ jobs:
           copyback: "false"
           disable-cache: true
           prepare: env ASSUME_ALWAYS_YES=yes pkg install -y python312 rust
-          run: python3.12 -B process_checks.py
+          run: python3.12 -B -m process.process_checks

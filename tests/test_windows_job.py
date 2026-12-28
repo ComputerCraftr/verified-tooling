@@ -14,7 +14,7 @@ import time
 import unittest
 from typing import Protocol, cast
 
-import process_group as supervisor
+from process import process_group as supervisor
 
 
 class _RunGroup(Protocol):
@@ -98,7 +98,7 @@ class WindowsJobTests(unittest.TestCase):
             self.assertEqual(output.read().strip(), b"child output")
 
         outer = (
-            "import process_group as g,sys; "
+            "import sys; from process import process_group as g; "
             "raise SystemExit(g.run_group([sys.executable,'-c',\"print('sent to stderr')\"],stdout=2))"
         )
         result = subprocess.run(
@@ -113,7 +113,7 @@ class WindowsJobTests(unittest.TestCase):
             marker = Path(temporary) / "child-started"
             probe = "\n".join(
                 (
-                    "import ctypes,sys,process_group as g",
+                    "import ctypes,sys; from process import process_group as g",
                     "k=ctypes.WinDLL('kernel32',use_last_error=True)",
                     "k.GetStdHandle.argtypes=[ctypes.c_uint32]; k.GetStdHandle.restype=ctypes.c_void_p",
                     "k.SetStdHandle.argtypes=[ctypes.c_uint32,ctypes.c_void_p]; k.SetStdHandle.restype=ctypes.c_int",
@@ -184,7 +184,7 @@ class WindowsJobTests(unittest.TestCase):
             ready = root / "pids"
             grandchild = "from pathlib import Path; import os,sys,time; Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(30)"
             leader = "import os,subprocess,sys,time; from pathlib import Path; p=Path(sys.argv[2]); r=Path(sys.argv[3]); subprocess.Popen([sys.executable,'-c',sys.argv[1],str(p)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True);\nwhile not p.exists() or not p.read_text(): time.sleep(.01)\nt=r.with_suffix('.tmp'); t.write_text(str(os.getpid())+','+p.read_text()); os.replace(t,r); time.sleep(30)"
-            worker = "import process_group as g,sys; g.run_group([sys.executable,'-c',sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4]],timeout=30)"
+            worker = "import sys; from process import process_group as g; g.run_group([sys.executable,'-c',sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4]],timeout=30)"
             owner = subprocess.Popen(
                 [
                     sys.executable,

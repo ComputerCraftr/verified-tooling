@@ -4,7 +4,7 @@
 import os
 import unittest
 
-import python_process as process
+from process import python_process as process
 
 
 class Observer:

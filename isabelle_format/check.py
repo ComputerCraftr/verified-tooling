@@ -12,8 +12,8 @@ import tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import python_process as process  # noqa: E402
-import git_snapshot  # noqa: E402
+from process import python_process as process  # noqa: E402
+from git_support import git_snapshot  # noqa: E402
 
 
 class SnapshotChanged(ValueError):

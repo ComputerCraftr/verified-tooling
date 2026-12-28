@@ -8,7 +8,7 @@ import shutil
 import tempfile
 import unittest
 
-import python_process as process
+from process import python_process as process
 from source_ast.python_source import parse_source
 
 

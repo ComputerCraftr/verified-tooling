@@ -13,10 +13,10 @@ from typing import Any
 
 _prefix = __package__.rsplit(".", 1)[0] if __package__ and "." in __package__ else ""
 _process: Any = importlib.import_module(
-    f"{_prefix}.python_process" if _prefix else "python_process"
+    f"{_prefix}.process.python_process" if _prefix else "process.python_process"
 )
 _snapshot: Any = importlib.import_module(
-    f"{_prefix}.git_snapshot" if _prefix else "git_snapshot"
+    f"{_prefix}.git_support.git_snapshot" if _prefix else "git_support.git_snapshot"
 )
 
 

@@ -7,8 +7,8 @@ import signal
 import tempfile
 import unittest
 
-import process_group
-import python_process as process
+from process import process_group
+from process import python_process as process
 
 
 @unittest.skipUnless(os.name == "posix", "POSIX group semantics")

@@ -10,8 +10,8 @@ import tempfile
 import time
 import unittest
 
-import process_group
-import python_process as process
+from process import process_group
+from process import python_process as process
 
 
 @unittest.skipUnless(supported(sys.platform), "POSIX group required")
@@ -72,7 +72,7 @@ class ProcessGroupTests(unittest.TestCase):
         worker = "\n".join(
             (
                 "from pathlib import Path",
-                "import process_group as g,sys",
+                "import sys; from process import process_group as g",
                 "try:",
                 " result=g.run_group([sys.executable,'-B','-c',sys.argv[1],*sys.argv[2:]],timeout=1 if sys.argv[-1]=='timeout' else 5,cleanup_seconds=2)",
                 " Path(sys.argv[-2]).write_text(str(result))",

@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-import python_process as process
+from process import python_process as process
 
 
 class PythonProcessTests(unittest.TestCase):

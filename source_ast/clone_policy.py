@@ -61,7 +61,9 @@ class _Graph(Protocol):
 _prefix = __package__.rsplit(".", 1)[0] if __package__ and "." in __package__ else ""
 _graph = cast(
     _Graph,
-    importlib.import_module(f"{_prefix}.graph_scc" if _prefix else "graph_scc"),
+    importlib.import_module(
+        f"{_prefix}.algorithms.graph_scc" if _prefix else "algorithms.graph_scc"
+    ),
 )
 
 
