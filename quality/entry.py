@@ -40,6 +40,20 @@ _SUFFIXES = (
 _PINS = {"ruff": "0.17.8", "mypy": "2.5.0", "pyright": pyright_runtime.PYRIGHT}
 
 
+def verify_generation(root: Path, snapshot: Any) -> None:
+    prefix = (__package__ or "").rpartition(".")[0]
+    checkout = importlib.import_module(
+        ".".join(filter(None, (prefix, "git_support", "checkout")))
+    )
+    checkout.require_clean(root, snapshot.revision)
+    for link in snapshot.excluded_gitlinks:
+        target = root / link.path
+        if target.resolve(strict=True) != target:
+            raise ValueError("linked quality dependency")
+        checkout.require_clean(target, link.oid)
+    verify_checkout(root, snapshot.files)
+
+
 def verify_checkout(root: Path, files: tuple[Any, ...]) -> None:
     for f in files:
         path = root / f.entry.path
@@ -158,20 +172,13 @@ def run(
         suffixes=_SUFFIXES,
         excluded_gitlinks=links,
     )
-    verify_checkout(root, snapshot.files)
+    verify_generation(root, snapshot)
     expected: set[str] = (
         baseline_entries((root / baseline).read_bytes()) if baseline else set()
     )
     names, counts = parse_selection(snapshot.files, expected, visit)
     quality.check(root, names, verify_output=True)
-    current = quality.process.check_output(
-        ["git", "--no-replace-objects", "rev-parse", "--verify", "HEAD"],
-        cwd=root,
-        text=True,
-    ).strip()
-    if current != snapshot.revision:
-        raise ValueError("Git revision changed during quality checks")
-    verify_checkout(root, snapshot.files)
+    verify_generation(root, snapshot)
     ids = [(f.entry.path, f.entry.mode, f.sha256) for f in snapshot.files]
     print(
         json.dumps(
