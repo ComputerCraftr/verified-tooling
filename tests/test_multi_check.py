@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from isabelle_format import multi_check
+from isabelle_format import check, multi_check
 import python_process as process
 
 
@@ -58,7 +58,7 @@ class MultiCheckTests(unittest.TestCase):
             self.assertEqual((dirs, sessions), (["."], ["X"]))
 
         with (
-            patch.object(multi_check.common, "_run_lexer") as lexical,
+            patch.object(check, "run_lexer") as lexical,
             patch.object(multi_check, "_run_dynamic", side_effect=dynamic),
         ):
             revision = multi_check.check(self.root, "HEAD", "fixture", ["."], ["X"])
@@ -93,7 +93,7 @@ class MultiCheckTests(unittest.TestCase):
             (self.root / "A.thy").write_text("changed")
 
         with (
-            patch.object(multi_check.common, "_run_lexer"),
+            patch.object(check, "run_lexer"),
             patch.object(multi_check, "_run_dynamic", side_effect=mutate),
         ):
             with self.assertRaisesRegex(ValueError, "source changed"):

@@ -35,14 +35,14 @@ class Report:
     dependencies: tuple[DependencyReport, ...] = ()
 
 
-def _source(name: str) -> bool:
+def source(name: str) -> bool:
     return name.endswith((".thy", ".ML")) or name.rsplit("/", 1)[-1] in (
         "ROOT",
         "ROOTS",
     )
 
 
-def _records(
+def records(
     raw: bytes, *, tree: bool, allow_gitlink: bool = False, all_files: bool = False
 ) -> dict[str, tuple[str, str]]:
     if not raw:
@@ -69,8 +69,8 @@ def _records(
             continue
         if tree and stage not in {"blob", "tree"}:
             raise ValueError("unexpected Git object kind")
-        if _source(name) or name == ".gitmodules" or all_files:
-            if _source(name) and mode not in {"100644", "100755"}:
+        if source(name) or name == ".gitmodules" or all_files:
+            if source(name) and mode not in {"100644", "100755"}:
                 raise ValueError("unsafe Isabelle source mode")
             if mode not in {"100644", "100755", "120000"}:
                 raise ValueError("unsupported Git entry mode")
@@ -78,10 +78,10 @@ def _records(
     return records
 
 
-def _inventory(
+def inventory(
     root: Path, *, allow_gitlink: bool = False, all_files: bool = False
 ) -> dict[str, tuple[str, str]]:
-    return _records(
+    return records(
         process.check_output(["git", "ls-files", "--stage", "-z"], cwd=root),
         tree=False,
         allow_gitlink=allow_gitlink,
@@ -153,7 +153,7 @@ def read_source(root: Path, name: str, mode: str) -> tuple[bytes, tuple[int, ...
     raise AssertionError("unreachable bounded retry")
 
 
-def _run_lexer(isabelle: str, root: Path, directory: Path) -> None:
+def run_lexer(isabelle: str, root: Path, directory: Path) -> None:
     env = os.environ.copy()
     env["LIFE_ISABELLE_COMPARE"] = str(directory)
     env["USER_HOME"] = str(directory / "home")
@@ -207,8 +207,8 @@ def _dependency_state(
     flags = process.check_output(["git", "ls-files", "-v", "-z"], cwd=child, env=env)
     if any(not item.startswith(b"H ") for item in flags.split(b"\0") if item):
         raise ValueError("verified_tooling has hidden or skipped index entries")
-    index = _inventory(child, all_files=True)
-    tree = _records(
+    index = inventory(child, all_files=True)
+    tree = records(
         process.check_output(
             ["git", "ls-tree", "-r", "-z", expected], cwd=child, env=env
         ),
@@ -217,10 +217,10 @@ def _dependency_state(
     )
     if index != tree:
         raise ValueError("verified_tooling index differs from pinned tree")
-    return index, sorted(name for name in index if _source(name))
+    return index, sorted(name for name in index if source(name))
 
 
-def _check_dependency(
+def check_dependency(
     root: Path,
     expected: str,
     modules: bytes,
@@ -282,7 +282,7 @@ def _check_dependency(
     )
 
 
-def _check_dependency_stable(
+def check_dependency_stable(
     root: Path,
     report: DependencyReport,
     module_snapshot: tuple[bytes, tuple[int, ...]],
@@ -316,25 +316,25 @@ def check(repo: Path, base: str, isabelle: str) -> Report:
         env=os.environ | {"GIT_NO_REPLACE_OBJECTS": "1"},
         text=True,
     ).strip()
-    index = _inventory(root, allow_gitlink=True)
-    paths = sorted(name for name in index if _source(name))
+    index = inventory(root, allow_gitlink=True)
+    paths = sorted(name for name in index if source(name))
     if not paths:
         raise ValueError("empty Isabelle source inventory")
     env = os.environ.copy()
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
-    baseline = _records(
+    baseline = records(
         process.check_output(
             ["git", "ls-tree", "-r", "-z", revision], cwd=root, env=env
         ),
         tree=True,
         allow_gitlink=True,
     )
-    missing = sorted(name for name in set(baseline) - set(index) if _source(name))
+    missing = sorted(name for name in set(baseline) - set(index) if source(name))
     if missing:
         raise ValueError(
             "tracked baseline Isabelle sources missing: " + ", ".join(missing)
         )
-    if any(baseline[name][0] != index[name][0] for name in baseline if _source(name)):
+    if any(baseline[name][0] != index[name][0] for name in baseline if source(name)):
         raise ValueError("tracked Isabelle source mode changed")
     old_oids = [baseline[name][1] for name in paths if name in baseline]
     module_oid = (
@@ -375,7 +375,7 @@ def check(repo: Path, base: str, isabelle: str) -> Report:
         dependency_state = None
         if module_oid:
             modules = next(old_blobs)
-            report, module_snapshot, child_snapshots = _check_dependency(
+            report, module_snapshot, child_snapshots = check_dependency(
                 root,
                 index["verified_tooling"][1],
                 modules,
@@ -386,22 +386,22 @@ def check(repo: Path, base: str, isabelle: str) -> Report:
             dependency = (report,)
             dependency_state = (module_snapshot, child_snapshots)
         (directory / "jobs").write_text("\n".join(jobs) + "\n", encoding="ascii")
-        _run_lexer(isabelle, root, directory)
+        run_lexer(isabelle, root, directory)
         for name, snapshot in zip(paths, snapshots, strict=True):
             if read_source(root, name, index[name][0]) != snapshot:
                 raise ValueError(f"source changed during comparison: {name}")
-    if _inventory(root, allow_gitlink=True) != index:
+    if inventory(root, allow_gitlink=True) != index:
         raise ValueError("tracked Isabelle inventory changed during comparison")
     if dependency and dependency_state:
         module_snapshot, child_snapshots = dependency_state
-        _check_dependency_stable(
+        check_dependency_stable(
             root,
             dependency[0],
             module_snapshot,
             index[".gitmodules"][0],
             child_snapshots,
         )
-        if _inventory(root, allow_gitlink=True) != index:
+        if inventory(root, allow_gitlink=True) != index:
             raise ValueError("tracked Isabelle inventory changed during comparison")
     return Report(revision, len(paths) - len(added), tuple(added), dependency)
 

@@ -60,7 +60,7 @@ class CheckerTests(unittest.TestCase):
                 for i in range(3)
             )
 
-        with patch("isabelle_format.check._run_lexer", side_effect=runner):
+        with patch("isabelle_format.check.run_lexer", side_effect=runner):
             report = check.check(self.repo, self.base, "isabelle-fixture")
         self.assertEqual(
             (report.revision, report.compared, report.added), (self.base, 2, ("ROOT",))
@@ -77,7 +77,7 @@ class CheckerTests(unittest.TestCase):
         def mutate(*_args: object, **_kwargs: object) -> None:
             (self.repo / "Example.thy").write_text("changed during run")
 
-        with patch("isabelle_format.check._run_lexer", side_effect=mutate):
+        with patch("isabelle_format.check.run_lexer", side_effect=mutate):
             with self.assertRaisesRegex(ValueError, "changed during comparison"):
                 check.check(self.repo, self.base, "isabelle-fixture")
 
@@ -88,7 +88,7 @@ class CheckerTests(unittest.TestCase):
             )
             self.git("add", "Added.thy")
 
-        with patch("isabelle_format.check._run_lexer", side_effect=change_inventory):
+        with patch("isabelle_format.check.run_lexer", side_effect=change_inventory):
             with self.assertRaisesRegex(
                 ValueError, "inventory changed during comparison"
             ):
@@ -106,7 +106,7 @@ class CheckerTests(unittest.TestCase):
             file.unlink()
             file.write_bytes(content)
 
-        with patch("isabelle_format.check._run_lexer", side_effect=replace):
+        with patch("isabelle_format.check.run_lexer", side_effect=replace):
             with self.assertRaisesRegex(ValueError, "changed during comparison"):
                 check.check(self.repo, self.base, "isabelle-fixture")
 
@@ -114,7 +114,7 @@ class CheckerTests(unittest.TestCase):
         strange = self.repo / "line\nwith\ttab.thy"
         strange.write_text("theory Test imports Pure begin end\n")
         self.git("add", strange.name)
-        with patch("isabelle_format.check._run_lexer"):
+        with patch("isabelle_format.check.run_lexer"):
             report = check.check(self.repo, self.base, "fixture")
         self.assertIn(strange.name, report.added)
         for count in (1, 100, 1000):
@@ -128,7 +128,7 @@ class CheckerTests(unittest.TestCase):
                 self.git("add", "batch")
                 real_run, real_output = process.run, process.check_output
                 with (
-                    patch("isabelle_format.check._run_lexer"),
+                    patch("isabelle_format.check.run_lexer"),
                     patch.object(process, "run", wraps=real_run) as run,
                     patch.object(process, "check_output", wraps=real_output) as output,
                 ):
@@ -193,7 +193,7 @@ class CheckerTests(unittest.TestCase):
             ],
             check=True,
         )
-        with patch("isabelle_format.check._run_lexer"):
+        with patch("isabelle_format.check.run_lexer"):
             report = check.check(repo, "HEAD", "fixture")
         self.assertEqual(len(report.revision), 64)
         self.assertEqual(report.compared, 1)
@@ -262,7 +262,7 @@ class CheckerTests(unittest.TestCase):
                 (directory / "2.old").read_bytes(), (directory / "2.new").read_bytes()
             )
 
-        with patch("isabelle_format.check._run_lexer", side_effect=check_scopes):
+        with patch("isabelle_format.check.run_lexer", side_effect=check_scopes):
             report = check.check(self.repo, self.base, "fixture")
         self.assertEqual(
             [(d.path, d.revision, d.sources) for d in report.dependencies],
@@ -396,7 +396,7 @@ class CheckerTests(unittest.TestCase):
         def change(*_args: object, **_kwargs: object) -> None:
             (child / "new-file").write_text("x")
 
-        with patch("isabelle_format.check._run_lexer", side_effect=change):
+        with patch("isabelle_format.check.run_lexer", side_effect=change):
             with self.assertRaisesRegex(ValueError, "dirty or has untracked"):
                 check.check(self.repo, self.base, "fixture")
 

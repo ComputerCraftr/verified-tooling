@@ -75,16 +75,16 @@ def check(
         env=env,
         text=True,
     ).strip()
-    index = common._inventory(root, allow_gitlink=True)
-    tree = common._records(
+    index = common.inventory(root, allow_gitlink=True)
+    tree = common.records(
         process.check_output(
             ["git", "ls-tree", "-r", "-z", revision], cwd=root, env=env
         ),
         tree=True,
         allow_gitlink=True,
     )
-    paths = sorted(name for name in index if common._source(name))
-    if not paths or set(paths) != {name for name in tree if common._source(name)}:
+    paths = sorted(name for name in index if common.source(name))
+    if not paths or set(paths) != {name for name in tree if common.source(name)}:
         raise ValueError(
             "dynamic control requires identical tracked source inventories"
         )
@@ -116,7 +116,7 @@ def check(
         snapshots: dict[str, tuple[bytes, tuple[int, ...]]] = {}
         total = 0
         for name in paths:
-            data, identity = common._read_source(root, name, index[name][0])
+            data, identity = common.read_source(root, name, index[name][0])
             total += len(data)
             if total > 256 * 1024 * 1024:
                 raise ValueError("tracked source size limit exceeded")
@@ -132,7 +132,7 @@ def check(
             jobs.append(f"{i} {'ml' if name.endswith('.ML') else 'outer'}")
         dependency_state = None
         if module_oid:
-            report, modules, child = common._check_dependency(
+            report, modules, child = common.check_dependency(
                 root,
                 index["verified_tooling"][1],
                 next(blobs),
@@ -149,19 +149,19 @@ def check(
                 )
             dependency_state = (report, modules, child)
         (lexical / "jobs").write_text("\n".join(jobs) + "\n", encoding="ascii")
-        common._run_lexer(isabelle, root, lexical)
+        common.run_lexer(isabelle, root, lexical)
         _run_dynamic(isabelle, root, old, new, dirs, sessions)
         for name, snapshot in snapshots.items():
-            if common._read_source(root, name, index[name][0]) != snapshot:
+            if common.read_source(root, name, index[name][0]) != snapshot:
                 raise ValueError(f"source changed during dynamic comparison: {name}")
-        if common._inventory(root, allow_gitlink=True) != index:
+        if common.inventory(root, allow_gitlink=True) != index:
             raise ValueError("tracked inventory changed during dynamic comparison")
         if dependency_state:
             report, modules, child = dependency_state
-            common._check_dependency_stable(
+            common.check_dependency_stable(
                 root, report, modules, index[".gitmodules"][0], child
             )
-            if common._inventory(root, allow_gitlink=True) != index:
+            if common.inventory(root, allow_gitlink=True) != index:
                 raise ValueError("tracked inventory changed during dynamic comparison")
     return revision
 
