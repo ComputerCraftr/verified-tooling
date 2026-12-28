@@ -121,7 +121,7 @@ class ImportTests(unittest.TestCase):
             )
 
     def test_actual_clang_nodes_bind_cpp_source(self) -> None:
-        clang = shutil.which("clang")
+        clang = os.environ.get("VERIFIED_CLANG") or shutil.which("clang")
         if clang is None:
             self.skipTest("clang is unavailable")
         result = process.run(
