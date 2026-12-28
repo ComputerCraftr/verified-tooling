@@ -82,6 +82,20 @@ class ClangSnapshotTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "formatting differs"):
                 check_snapshot(root, **opts)
+            process.run(
+                ["git", "rm", "-q", "a.c.in", "b.h.in"],
+                cwd=root,
+                check=True,
+                timeout=10,
+            )
+            process.run(
+                ["git", "commit", "-qm", "empty source set"],
+                cwd=root,
+                check=True,
+                timeout=10,
+            )
+            with self.assertRaisesRegex(ValueError, "inventory is empty"):
+                check_snapshot(root, **opts)
 
 
 if __name__ == "__main__":
