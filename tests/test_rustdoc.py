@@ -47,13 +47,21 @@ class RustdocTests(unittest.TestCase):
                     "packages": [
                         {
                             "id": "p",
+                            "name": "example",
+                            "manifest_path": str(manifest),
                             "targets": [
                                 {
                                     "doc": True,
                                     "name": "example",
                                     "kind": ["lib"],
                                     "src_path": str(source),
-                                }
+                                },
+                                {
+                                    "doc": True,
+                                    "name": "example",
+                                    "kind": ["bin"],
+                                    "src_path": str(source),
+                                },
                             ],
                         }
                     ],
@@ -124,7 +132,14 @@ class RustdocTests(unittest.TestCase):
                 {
                     "workspace_root": str(root),
                     "workspace_members": ["p"],
-                    "packages": [{"id": "p", "targets": []}],
+                    "packages": [
+                        {
+                            "id": "p",
+                            "name": "example",
+                            "manifest_path": str(manifest),
+                            "targets": [],
+                        }
+                    ],
                 }
             )
             with patch.object(
@@ -132,7 +147,7 @@ class RustdocTests(unittest.TestCase):
                 "run",
                 return_value=subprocess.CompletedProcess([], 0, metadata, ""),
             ):
-                with self.assertRaisesRegex(ValueError, "no authenticated"):
+                with self.assertRaisesRegex(ValueError, "empty package targets"):
                     rustdoc.documented_targets(
                         manifest, rust_quality.Toolchain("rustup", "1.101.0"), {}
                     )

@@ -308,7 +308,11 @@ class ManifestSelection:
 
 
 def metadata_selection(
-    manifest: Path, toolchain: Toolchain, *, scope: CargoScope | None = None
+    manifest: Path,
+    toolchain: Toolchain,
+    *,
+    scope: CargoScope | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> ManifestSelection:
     """Resolve actual selected packages from one locked Cargo metadata output."""
     result = process.run(
@@ -325,6 +329,7 @@ def metadata_selection(
         capture_output=True,
         text=True,
         check=True,
+        env=env,
     )
 
     def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:

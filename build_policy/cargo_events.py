@@ -2,7 +2,7 @@
 """Match successful Cargo artifact events to the selected workspace targets."""
 
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 from pathlib import Path
@@ -33,6 +33,7 @@ class Target:
     name: str
     kind: tuple[str, ...]
     source: str
+    documented: bool = field(default=False, compare=False)
 
 
 def _identity(package: str, target: dict[str, object]) -> Target:
@@ -40,7 +41,13 @@ def _identity(package: str, target: dict[str, object]) -> Target:
     path = Path(_text(target.get("src_path")))
     if not kinds or not path.is_absolute() or not path.is_file():
         raise ValueError("invalid Cargo target")
-    return Target(package, _text(target.get("name")), kinds, str(path.resolve()))
+    return Target(
+        package,
+        _text(target.get("name")),
+        kinds,
+        str(path.resolve()),
+        target.get("doc") is True,
+    )
 
 
 def targets(package: dict[str, object]) -> dict[Target, bool]:

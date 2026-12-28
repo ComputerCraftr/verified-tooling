@@ -7,11 +7,9 @@ uses a fresh Cargo target, so successful output cannot come from stale docs.
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import tempfile
-from typing import Any, cast
 
 from . import rust_quality as quality
 
@@ -56,97 +54,31 @@ def environment(extra_flags: tuple[str, ...]) -> dict[str, str]:
 def documented_targets(
     manifest: Path, toolchain: quality.Toolchain, env: dict[str, str]
 ) -> tuple[str, ...]:
-    result = quality.process.run(
-        [
-            *_cargo(toolchain),
-            "metadata",
-            "--locked",
-            "--no-deps",
-            "--format-version",
-            "1",
-            "--manifest-path",
-            str(manifest),
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-        env=env,
-    )
-
-    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("duplicate Cargo metadata field")
-            result[key] = value
-        return result
-
-    value = json.loads(result.stdout, object_pairs_hook=unique)
-    if not isinstance(value, dict):
-        raise ValueError("invalid Cargo metadata")
-    value = cast(dict[str, Any], value)
-    if not isinstance(value.get("workspace_root"), str):
-        raise ValueError("invalid Cargo workspace root")
-    root = Path(value["workspace_root"]).resolve(strict=True)
-    raw_ids: object = value["workspace_members"]
-    raw_packages: object = value["packages"]
-    if not isinstance(raw_ids, list) or not isinstance(raw_packages, list):
-        raise ValueError("invalid Cargo workspace")
-    id_values = cast(list[object], raw_ids)
-    if not id_values or any(not isinstance(item, str) for item in id_values):
-        raise ValueError("invalid Cargo workspace members")
-    ids = cast(list[str], id_values)
-    if len(set(ids)) != len(ids):
-        raise ValueError("duplicate Cargo workspace member")
-    seen: set[str] = set()
-    names: set[str] = set()
-    for raw_package in cast(list[object], raw_packages):
-        if not isinstance(raw_package, dict):
-            raise ValueError("invalid Cargo package")
-        package = cast(dict[str, object], raw_package)
-        ident = package.get("id")
-        if ident not in ids:
+    selection = quality.metadata_selection(manifest, toolchain, env=env)
+    root = selection.workspace_manifest.parent
+    names: dict[str, tuple[str, str, set[str]]] = {}
+    for target in selection.targets:
+        if not target.documented or not set(target.kind).intersection(
+            {"lib", "rlib", "bin"}
+        ):
             continue
-        if not isinstance(ident, str) or ident in seen:
-            raise ValueError("invalid Cargo package identity")
-        raw_targets = package.get("targets")
-        if not isinstance(raw_targets, list):
-            raise ValueError("invalid Cargo package targets")
-        seen.add(ident)
-        for raw_target in cast(list[object], raw_targets):
-            if not isinstance(raw_target, dict):
-                raise ValueError("invalid Cargo target")
-            target = cast(dict[str, object], raw_target)
-            if target.get("doc") is not True:
-                continue
-            kind, name, source = (
-                target.get("kind"),
-                target.get("name"),
-                target.get("src_path"),
-            )
-            if not isinstance(kind, list) or not any(
-                k in ("lib", "rlib", "bin") for k in cast(list[object], kind)
-            ):
-                continue
-            if (
-                not isinstance(name, str)
-                or not name
-                or not all(c.isascii() and (c.isalnum() or c in "_-") for c in name)
-                or not isinstance(source, str)
-            ):
-                raise ValueError("invalid Rustdoc target")
-            source_path = Path(source)
-            if (
-                not source_path.is_absolute()
-                or not source_path.resolve(strict=True).is_relative_to(root)
-                or not source_path.is_file()
-            ):
-                raise ValueError("missing or external Rustdoc source")
-            name = name.replace("-", "_")
-            if name in names:
-                raise ValueError("ambiguous Rustdoc target")
-            names.add(name)
-    if seen != set(ids) or not names:
+        name = target.name.replace("-", "_")
+        if (
+            not name.isascii()
+            or not name.isidentifier()
+            or not Path(target.source).is_relative_to(root)
+        ):
+            raise ValueError("invalid Rustdoc target identity")
+        kind = "bin" if target.kind == ("bin",) else "lib"
+        # Cargo documents only the library when the same package's binary
+        # has its exact name. A different package or normalized collision is ambiguous.
+        owner, original, kinds = names.setdefault(
+            name, (target.package, target.name, set())
+        )
+        if owner != target.package or original != target.name or kind in kinds:
+            raise ValueError("ambiguous Rustdoc target")
+        kinds.add(kind)
+    if not names:
         raise ValueError("workspace has no authenticated documentation targets")
     return tuple(sorted(names))
 
