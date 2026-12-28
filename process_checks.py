@@ -50,11 +50,13 @@ def main() -> None:
             discovered.add(item.id())
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     if not result.wasSuccessful() or result.testsRun != len(discovered):
+        for failure, _ in (*result.failures, *result.errors):
+            print(f"::error::Native conformance failed in {failure.id()}", flush=True)
         raise SystemExit("Native conformance failed")
     executed = discovered.difference(test.id() for test, _ in result.skipped)
     for name in modules:
         if not any(case.startswith(name + ".") for case in executed):
-            raise SystemExit(f"{name} did not execute")
+            raise SystemExit(f"::error::{name} did not execute on {sys.platform}")
     platform_cases = {
         "test_host_scheduler.SchedulerTests.test_macos_rejects_multiple_slots": "darwin",
         "test_host_scheduler.SchedulerTests.test_native_linux_two_overlap_and_third_times_out": "linux",

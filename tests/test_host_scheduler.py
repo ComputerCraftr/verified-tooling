@@ -15,11 +15,12 @@ from typing import Any, cast
 from unittest.mock import patch
 
 from host_lease import scheduler
+from host_lease.platforms import supported
 import python_process as process
 
 
 @unittest.skipUnless(
-    sys.platform in ("darwin", "linux") or sys.platform.startswith("freebsd"),
+    supported(sys.platform),
     "POSIX scheduler",
 )
 class SchedulerTests(unittest.TestCase):

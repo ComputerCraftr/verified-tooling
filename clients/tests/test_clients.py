@@ -15,10 +15,10 @@ import time
 import unittest
 from typing import ClassVar, cast
 
+from host_lease.platforms import supported
 
-@unittest.skipUnless(
-    sys.platform in ("darwin", "linux", "freebsd"), "scheduler requires POSIX"
-)
+
+@unittest.skipUnless(supported(sys.platform), "scheduler requires POSIX")
 class NativeSchedulerClients(unittest.TestCase):
     checkout: ClassVar[Path]
     donor: ClassVar[Path]
