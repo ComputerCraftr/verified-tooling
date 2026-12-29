@@ -232,6 +232,33 @@ def reviewed_retirement(
     )
 
 
+def _check_reference(
+    root: Path,
+    reference: str,
+    reference_prefixes: tuple[str, ...],
+    selected: dict[str, FileInventory],
+) -> None:
+    """Refuse loss of a reference test unless its exact retirement was reviewed."""
+    paths = set(selected)
+    prior = snapshot_git(root, reference, suffixes=(".py",))
+    old_sources = {
+        item.entry.path: item.data
+        for item in prior.files
+        if item.entry.path in paths or item.entry.path.startswith(reference_prefixes)
+    }
+    for name, raw in old_sources.items():
+        prior_cases = set(cases(name, raw))
+        present = set(selected[name]["cases"]) if name in paths else set()
+        removed = prior_cases - present
+        if removed and not (
+            reference == prior.revision
+            and reviewed_retirement(reference, name, raw, removed)
+        ):
+            if name not in paths:
+                raise ValueError("removed reference test source")
+            raise ValueError(f"removed reference test cases: {name}")
+
+
 def authenticate(
     root: Path,
     paths: set[str],
@@ -258,24 +285,7 @@ def authenticate(
     if any(expected.get(name) != actual["files"][name] for name in paths):
         raise ValueError("test inventory does not match selected source")
     if reference is not None:
-        prior = snapshot_git(root, reference, suffixes=(".py",))
-        old_sources = {
-            item.entry.path: item.data
-            for item in prior.files
-            if item.entry.path in paths
-            or item.entry.path.startswith(reference_prefixes)
-        }
-        for name, raw in old_sources.items():
-            prior_cases = set(cases(name, raw))
-            present = set(actual["files"][name]["cases"]) if name in paths else set()
-            removed = prior_cases - present
-            if removed and not (
-                reference == prior.revision
-                and reviewed_retirement(reference, name, raw, removed)
-            ):
-                if name not in paths:
-                    raise ValueError("removed reference test source")
-                raise ValueError(f"removed reference test cases: {name}")
+        _check_reference(root, reference, reference_prefixes, actual["files"])
     return {case for item in actual["files"].values() for case in item["cases"]}
 
 
