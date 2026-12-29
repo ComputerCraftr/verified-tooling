@@ -1,0 +1,299 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Bind a reviewed unit-suite capability to a published pytest inventory."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import importlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import sys
+import tempfile
+import tomllib
+from typing import cast
+
+from .checkout import git_bytes, process, require_clean
+from .source_revision import Repository, wire
+
+_prefix = (__package__ or "").rpartition(".")[0]
+_plan = importlib.import_module(
+    f"{_prefix}.ci_plan.plan" if _prefix else "ci_plan.plan"
+)
+_matrix = importlib.import_module(
+    f"{_prefix}.ci_plan.platform_matrix" if _prefix else "ci_plan.platform_matrix"
+)
+_inventory = importlib.import_module(
+    f"{_prefix}.source_ast.git_inventory" if _prefix else "source_ast.git_inventory"
+)
+_receipt = importlib.import_module(
+    f"{_prefix}.ci_plan.unit_receipt" if _prefix else "ci_plan.unit_receipt"
+)
+
+
+def templates(input_variable: str) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """One local adapter shape independent of project, host and test names."""
+    source = [
+        "{runtime}",
+        "-IB",
+        "-m",
+        "verified_tooling.git_support.source_revision",
+        "--repo",
+        "{project}",
+        "--origin",
+        "{origin}",
+        "--anchor",
+        "{anchor}",
+        "--unit-policy",
+        "{selection}",
+    ]
+    worker = [*source, "--input-env", input_variable]
+    return {"source_argv": source}, {
+        "argv": [*worker, "unit"],
+        "validator": [*worker, "validate", "{output}"],
+    }
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+@dataclass(frozen=True)
+class Selection:
+    driver: str
+    selectors: tuple[str, ...]
+    expected: int
+    python: str
+    interpreter: str
+    declaration: str
+
+
+def select(root: Path, source: str, declaration: str) -> Selection:
+    """Only an operator may name a driver and targets. Repository data can narrow them."""
+    raw = json.loads(declaration)
+    if (
+        not isinstance(raw, dict)
+        or json.dumps(raw, sort_keys=True, separators=(",", ":")) != declaration
+    ):
+        raise ValueError("noncanonical unit declaration")
+    data = cast(dict[str, object], raw)
+    if set(data) != {
+        "driver",
+        "driver_sha256",
+        "manifest_sha256",
+        "selectors",
+        "expected",
+        "python",
+        "interpreter",
+    }:
+        raise ValueError("unexpected unit authority")
+    driver, paths, count = data["driver"], data["selectors"], data["expected"]
+    if not isinstance(driver, str) or not re.fullmatch(
+        r"[a-z_]\w*(?:\.[a-z_]\w*)+", driver, re.ASCII
+    ):
+        raise ValueError("invalid unit adapter")
+    if (
+        not isinstance(paths, list)
+        or not 1 <= len(cast(list[object], paths)) <= 32
+        or type(count) is not int
+        or count <= 0
+    ):
+        raise ValueError("missing unit targets")
+    if not all(isinstance(p, str) for p in cast(list[object], paths)):
+        raise ValueError("test paths must be strings")
+    selectors = tuple(cast(list[str], paths))
+    if any(
+        not re.fullmatch(r"(?:[\w-]+/)+test_[\w-]+\.py", p, re.ASCII) for p in selectors
+    ) or len(set(selectors)) != len(selectors):
+        raise ValueError("invalid test selector")
+    entry = driver.replace(".", "/") + ".py"
+    required = frozenset((*selectors, entry, "pyproject.toml"))
+    snapshot = _inventory.snapshot_git(
+        root,
+        source,
+        targets=required,
+        excluded_gitlinks=frozenset({"verified_tooling"}),
+    )
+    files = {item.entry.path: item for item in snapshot.files}
+    if (
+        snapshot.revision != source
+        or files.keys() != required
+        or files[entry].sha256 != data["driver_sha256"]
+        or files["pyproject.toml"].sha256 != data["manifest_sha256"]
+    ):
+        raise ValueError("unit authority differs from approved tree")
+    roots = tomllib.loads(files["pyproject.toml"].data.decode())["tool"]["pytest"][
+        "ini_options"
+    ]["testpaths"]
+    if not isinstance(roots, list) or any(
+        not any(
+            str(Path(p).parent) == r or p.startswith(r + "/")
+            for r in cast(list[str], roots)
+        )
+        for p in selectors
+    ):
+        raise ValueError("selection outside declared test roots")
+    python, interpreter = data["python"], data["interpreter"]
+    if (
+        not isinstance(python, str)
+        or not isinstance(interpreter, str)
+        or not re.fullmatch("[0-9a-f]{64}", interpreter)
+    ):
+        raise ValueError("missing interpreter authority")
+    _matrix.Platform("linux", "host", python, "python", "unit").row()
+    return Selection(
+        driver, selectors, count, python, interpreter, digest(declaration.encode())
+    )
+
+
+def _checkout(cache: Path, root: Path, source: str) -> None:
+    git_bytes(
+        cache,
+        "-c",
+        "core.hooksPath=/dev/null",
+        "clone",
+        "--quiet",
+        "--shared",
+        "--no-checkout",
+        "--no-recurse-submodules",
+        "--",
+        str(cache),
+        str(root),
+    )
+    git_bytes(
+        root,
+        "-c",
+        "core.hooksPath=/dev/null",
+        "checkout",
+        "--quiet",
+        "--detach",
+        source,
+    )
+
+
+def _clean(root: Path, ids: dict[str, str]) -> None:
+    require_clean(root, ids["source"])
+    require_clean(root / "verified_tooling", ids["pin"])
+
+
+def _run(
+    repo: Repository,
+    ids: dict[str, str],
+    policy: Selection,
+    scratch: Path,
+    timeout: int,
+) -> None:
+    python = repo.root.parent / "python" / "bin" / "python"
+    if digest(python.read_bytes()) != policy.interpreter:
+        raise ValueError("unapproved project interpreter")
+    row = _matrix.Platform("linux", "host", policy.python, "python", "unit").row()
+    if sys.platform != "linux" or platform.machine() != row["arch"]:
+        raise ValueError("wrong execution platform")
+    with tempfile.TemporaryDirectory(dir=scratch) as folder:
+        root = Path(folder) / "source"
+        _checkout(repo.root, root, ids["source"])
+        _checkout(repo.root / "verified_tooling", root / "verified_tooling", ids["pin"])
+        _clean(root, ids)
+        env = dict(
+            HOME=folder,
+            PATH=str(python.parent) + ":/usr/bin:/bin",
+            TMPDIR=folder,
+            PYTHONPATH=str(root / "src"),
+            PYTHONDONTWRITEBYTECODE="1",
+            PYTHONNOUSERSITE="1",
+        )
+        version = process.check_output(
+            [
+                str(python),
+                "-IB",
+                "-c",
+                "import sys;print('%s.%s'%sys.version_info[:2])",
+            ],
+            env=env,
+            timeout=10,
+            text=True,
+        )
+        if version.strip() != policy.python:
+            raise ValueError("unexpected project Python")
+        identity = _plan.Identity(
+            ids["source"],
+            ids["tree"],
+            (("verified_tooling", ids["pin"]),),
+            sys.platform,
+            platform.release(),
+            platform.machine(),
+            policy.declaration,
+            (("python", policy.interpreter),),
+            "unit",
+            policy.selectors,
+            "unit.xml",
+            timeout,
+            str(root),
+            digest(wire(env)),
+        )
+        flags = tuple(a for p in policy.selectors for a in ("--select", p))
+        argv = (
+            str(python),
+            "-B",
+            "-m",
+            policy.driver,
+            "--suite",
+            "unit",
+            *flags,
+            "--output-dir",
+            str(scratch / "unit-output"),
+        )
+        step = _plan.Step("unit", identity, argv)
+
+        def invoke(_: object) -> int:
+            return int(
+                process.run(
+                    argv, cwd=root, env=env, stdout=sys.stderr, timeout=timeout
+                ).returncode
+            )
+
+        if _plan.execute((step,), invoke)[0].status != "passed":
+            raise ValueError("unit suite failed")
+        _clean(root, ids)
+    if root.exists():
+        raise ValueError("unit source scratch survived")
+
+
+def execute(
+    repo: Repository, raw: bytes, declaration: str, output: Path | None
+) -> dict[str, object]:
+    ids = repo.check(raw, fetch=output is None)
+    policy = select(repo.root, ids["source"], declaration)
+    scratch = Path(os.environ["TMPDIR"])
+    if (
+        not scratch.is_absolute()
+        or scratch.resolve(strict=True) != scratch
+        or scratch.stat().st_uid != os.getuid()
+        or scratch.stat().st_mode & 0o077
+    ):
+        raise ValueError("private leased scratch required")
+    if output is None:
+        _run(repo, ids, policy, scratch, json.loads(raw)["timeout"])
+    report = scratch / "unit-output" / "unit.xml"
+    if (
+        report.resolve(strict=True) != report
+        or not report.is_file()
+        or not 0 < report.stat().st_size <= 8388608
+    ):
+        raise ValueError("invalid unit receipt")
+    cases = _receipt.verify(report.read_bytes(), policy.selectors, policy.expected)
+    result: dict[str, object] = dict(
+        schema="portable-unit-v1",
+        **ids,
+        request=digest(raw),
+        declaration=policy.declaration,
+        cases=cases,
+        passed=policy.expected,
+        python=policy.python,
+    )
+    if output is not None and output.read_bytes() != wire(result):
+        raise ValueError("unit validation disagreement")
+    return result

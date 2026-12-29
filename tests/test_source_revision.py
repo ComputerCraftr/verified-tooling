@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """One fixed repository policy across independent, published revisions."""
 
+import os
+import platform
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -8,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from git_support.checkout import git_bytes
+from git_support.portable import digest, select, execute
 from git_support.source_revision import Repository, wire
 
 
@@ -15,7 +19,8 @@ class SourceRevisionTests(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name).resolve()
+        self.root = Path(temp.name).resolve() / "cache"
+        self.root.mkdir()
         self.pin = self.root / "verified_tooling"
         self.pin.mkdir()
         for repo in (self.root, self.pin):
@@ -84,3 +89,76 @@ class SourceRevisionTests(unittest.TestCase):
         ):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 self.repo.check(wire(data | {field: bad}).rstrip(), fetch=False)
+
+    def prepare_unit(self) -> dict[str, object]:
+
+        driver = (Path(__file__).parent / "fixtures/unit_adapter.py").read_bytes()
+        manifest = b'[tool.pytest.ini_options]\ntestpaths=["tests"]\n'
+        for name, body in [
+            ("domain/unit.py", driver),
+            ("pyproject.toml", manifest),
+            ("tests/test_sample.py", b"pass\n"),
+        ]:
+            path = self.root / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(body)
+            git_bytes(self.root, "add", name)
+        self.tip = self.commit("three")
+        policy: dict[str, object] = dict(
+            driver="domain.unit",
+            driver_sha256=digest(driver),
+            manifest_sha256=digest(manifest),
+            selectors=["tests/test_sample.py"],
+            expected=1,
+            python=f"{sys.version_info.major}.{sys.version_info.minor}",
+            interpreter=digest(Path(sys.executable).read_bytes()),
+        )
+        self.policy = wire(policy).decode().strip()
+        return policy
+
+    def test_tracked_unit_roots_restrict_operator_policy(self) -> None:
+        policy = self.prepare_unit()
+        self.assertEqual(select(self.root, self.tip, self.policy).expected, 1)
+        for name, bad in [
+            ("driver", "os.system"),
+            ("expected", 0),
+            ("selectors", ["../tests/test_sample.py"]),
+            ("manifest_sha256", "0" * 64),
+            ("argv", ["--extra"]),
+        ]:
+            with self.assertRaises(ValueError):
+                select(self.root, self.tip, wire(policy | {name: bad}).decode().strip())
+
+    @unittest.skipUnless(
+        sys.platform == "linux" and platform.machine() == "x86_64",
+        "native Linux x86_64 unit capability",
+    )
+    def test_real_isolated_execution_and_validation(self) -> None:
+        self.prepare_unit()
+        python = self.root.parent / "python/bin/python"
+        python.parent.mkdir(parents=True)
+        python.symlink_to(sys.executable)
+        scratch = self.root.parent / "scratch"
+        scratch.mkdir(mode=0o700)
+        raw = wire(
+            dict(
+                **self.repo.identify(self.tip),
+                cpu=1,
+                memory=1024,
+                disk=1024,
+                timeout=20,
+            )
+        ).rstrip()
+        with (
+            patch.dict(os.environ, TMPDIR=str(scratch)),
+            patch.object(Repository, "refresh", return_value=self.tip),
+        ):
+            result = execute(self.repo, raw, self.policy, None)
+            self.assertEqual(result["passed"], 1)
+            self.assertEqual([p.name for p in scratch.iterdir()], ["unit-output"])
+            output = scratch / "output"
+            output.write_bytes(wire(result))
+            self.assertEqual(execute(self.repo, raw, self.policy, output), result)
+            output.write_bytes(b"{}")
+            with self.assertRaises(ValueError):
+                execute(self.repo, raw, self.policy, output)

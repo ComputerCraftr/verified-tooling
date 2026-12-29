@@ -153,14 +153,16 @@ def main() -> None:
     parser.add_argument("--origin", required=True)
     parser.add_argument("--anchor", required=True)
     parser.add_argument("--input-env")
+    parser.add_argument("--unit-policy")
     sub = parser.add_subparsers(dest="mode", required=True)
     sub.add_parser("current")
     sub.add_parser("verify").add_argument("source")
     sub.add_parser("audit")
+    sub.add_parser("unit")
     sub.add_parser("validate").add_argument("output", type=Path)
     args = parser.parse_args()
     repo = Repository(args.repo, args.origin, args.anchor)
-    result: object
+    result: dict[str, object] | dict[str, str]
     if args.mode == "current":
         result = repo.current()
     elif args.mode == "verify":
@@ -169,7 +171,18 @@ def main() -> None:
         if not args.input_env:
             parser.error("audit requires an input environment variable")
         raw = Path(os.environ[args.input_env]).read_bytes()
-        result = repo.audit(raw, getattr(args, "output", None))
+        if args.unit_policy and args.mode in ("unit", "validate"):
+            from .portable import execute
+
+            result = execute(repo, raw, args.unit_policy, getattr(args, "output", None))
+        elif args.unit_policy is None and args.mode in ("audit", "validate"):
+            result = repo.audit(raw, getattr(args, "output", None))
+        else:
+            parser.error("capability and command do not match")
+    if args.unit_policy and args.mode in ("current", "verify"):
+        from .portable import select
+
+        select(repo.root, str(result["source"]), args.unit_policy)
     print(wire(result).decode().rstrip())
 
 
