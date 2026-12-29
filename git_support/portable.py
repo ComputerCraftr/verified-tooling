@@ -206,7 +206,7 @@ def _verify_tree(
         raise ValueError("selection outside declared test roots")
 
 
-def _checkout(cache: Path, root: Path, source: str) -> None:
+def checkout_detached(cache: Path, root: Path, source: str) -> None:
     git_bytes(
         cache,
         "-c",
@@ -262,8 +262,10 @@ def _run(
         raise ValueError("wrong execution platform")
     with tempfile.TemporaryDirectory(dir=scratch) as folder:
         root = Path(folder) / "source"
-        _checkout(repo.root, root, ids["source"])
-        _checkout(repo.root / "verified_tooling", root / "verified_tooling", ids["pin"])
+        checkout_detached(repo.root, root, ids["source"])
+        checkout_detached(
+            repo.root / "verified_tooling", root / "verified_tooling", ids["pin"]
+        )
         _clean(root, ids)
         env = dict(
             HOME=folder,

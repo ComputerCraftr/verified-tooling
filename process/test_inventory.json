@@ -51,6 +51,15 @@
       ],
       "sha256": "f531da92be1bba898a9e051b352d355b39003561d4d1b438a1ff1324ae196e83"
     },
+    "tests/test_candidate.py": {
+      "cases": [
+        "test_candidate.CandidateTests.test_authorized_run_and_revalidation",
+        "test_candidate.CandidateTests.test_private_detached_checkout_and_clean_cache",
+        "test_candidate.CandidateTests.test_reject_tamper_before_checkout",
+        "test_candidate.CandidateTests.test_reject_unapproved_source_and_dirty_checkout"
+      ],
+      "sha256": "ae6e841a233630315bf4eef0eee8ebd68dc586e6ee7d3250e0d414c1cbe25635"
+    },
     "tests/test_cargo_events.py": {
       "cases": [
         "test_cargo_events.ArtifactChecks.test_green_terminal_alone_does_not_cover_targets"
