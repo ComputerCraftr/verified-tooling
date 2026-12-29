@@ -612,7 +612,7 @@
         "test_reporting.Reporting.test_group_closes_without_swallowing_failure",
         "test_reporting.Reporting.test_injected_commands_and_property_delimiters"
       ],
-      "sha256": "66d67063c4b8903fa4c306515d621aa10343890587ceb8b76bc076e8c5fbbec3"
+      "sha256": "9547f17ddc66d0ac4055a2275913119fde9f3d04db8a157327e1f4c0886d90d0"
     },
     "tests/test_reusable_targets.py": {
       "cases": [

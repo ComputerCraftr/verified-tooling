@@ -5,6 +5,7 @@ from collections import deque
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from io import StringIO
 import os
 import re
 from pathlib import Path
@@ -77,8 +78,9 @@ def select_failure(
     ):
         raise ValueError("invalid diagnostic selection")
     previous: deque[str] = deque(maxlen=before)
-    lines = iter(text.splitlines())
-    for number, line in enumerate(lines, 1):
+    lines = iter(StringIO(text, newline=None))
+    for number, raw_line in enumerate(lines, 1):
+        line = raw_line.removesuffix("\n")
         identifier = identify(line) if len(line) <= 4096 else None
         if identifier is None:
             previous.append(_context_line(line))
@@ -94,7 +96,7 @@ def select_failure(
             following = next(lines, None)
             if following is None:
                 break
-            context.append(_context_line(following))
+            context.append(_context_line(following.removesuffix("\n")))
         return FailureSelection(number, identifier, tuple(context))
     return None
 

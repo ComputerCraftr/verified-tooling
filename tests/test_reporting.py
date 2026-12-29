@@ -106,6 +106,11 @@ class Reporting(unittest.TestCase):
         self.assertTrue(
             all(len(line) <= 768 and "::" not in line for line in failure.context)
         )
+        deep = reporting.select_failure(
+            "\n" * 70000 + "test later::name ... FAILED\n", identify
+        )
+        assert deep is not None
+        self.assertEqual((deep.line_number, deep.identifier), (70001, "later::name"))
         duplicate = "test first::name ... FAILED\ntest first::name ... FAILED\n"
         repeated = reporting.select_failure(duplicate, identify)
         assert repeated is not None
