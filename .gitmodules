@@ -1,3 +1,0 @@
-[submodule "ci_plan/dispatch"]
-	path = ci_plan/dispatch
-	url = https://github.com/ComputerCraftr/dispatch-core.git

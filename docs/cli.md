@@ -104,38 +104,3 @@ python3 -B isabelle_format/dynamic_fixtures.py --isabelle /path/to/isabelle
 path with `verified_tooling/`. The checks fail on missing or untrusted inputs,
 unresolved sessions or changed snapshots. Their lexical and session-structure
 limits are described in [Isabelle source comparisons](isabelle.md).
-
-## Host scheduler
-
-The scheduler reads one JSON job from standard input and writes one JSON receipt
-to standard output. Child output goes to standard error. The exit status is
-zero only for `passed`; a failed, timed-out, duplicate, interrupted or unverified
-job is nonzero. Do not parse child output as a receipt.
-
-```sh
-python3 -B -m host_lease.scheduler < job.json > receipt.json
-```
-
-Use a private mode-0700 host profile directory and one mode-0600 profile shared
-by every participant. The [native client guide](../clients/README.md#shared-host-profile)
-contains the full profile and job JSON, resource-key syntax and examples for
-both native clients. `wait_seconds` bounds admission; `timeout_seconds` bounds
-the launched job. An admission timeout may return a same-boot `requeue` token;
-submit that token with the same shard and reservation before its expiry to keep
-the original ticket. The default requeue window is 60 seconds and the maximum
-is 300 seconds. A duplicate active or waiting shard is refused.
-
-The optional legacy-lock bridge is for a quiescent cutover: drain old raw flock
-callers and keep them stopped. All participants must share the same profile and
-lock identity. Unknown process retirement, an unverified Docker container or an
-unavailable engine retains the reservation rather than proving cleanup. See
-[coordination](coordination.md) and the [client guide](../clients/README.md).
-
-An explicitly authorized C/C++ compile-context check may be added to `vt-quality`
-with `--clang-plan /absolute/plan.json --clang-plan-sha256 EXPECTED_SHA256`.
-Both flags are required together. The expected plan digest must come from the
-caller’s independent authority; the plan binds the exact Git revision, selected
-TUs and headers, compilation-database and tool digests, tool versions, target and external
-dependency digests. The supported flags and limitations are documented in
-[Native build policy](../build_policy/README.md). This option does not imply that
-unselected files or generated sources were checked.

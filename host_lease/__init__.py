@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Bounded POSIX host lease for one existing lock file."""
+"""Host identity and retained cache-safety primitives."""
 
-from .lease import Lease, LeaseChanged, acquire
 from .runtime import RuntimePaths, create_run_scratch
 
-__all__ = ["Lease", "LeaseChanged", "RuntimePaths", "acquire", "create_run_scratch"]
+__all__ = ["RuntimePaths", "create_run_scratch"]

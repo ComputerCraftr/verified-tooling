@@ -4,10 +4,6 @@
   supervision does not cover descendants that detach; a dead supervisor alone
   does not certify retirement. Windows uses Job objects and fails if membership
   cannot be established. See [coordination](coordination.md).
-- Host reservations are cooperative estimates, not enforced CPU, memory or disk
-  limits. Linux cgroup visibility and stable mount topology matter. On macOS the
-  shared scheduler admits at most one active job. See
-  [coordination](coordination.md#executor-capacity).
 - Source adapters report bounded syntax facts. Dynamic Python behavior,
   excluded gitlinks and unsupported adapter capabilities remain outside their
   results. See [architecture](architecture.md).

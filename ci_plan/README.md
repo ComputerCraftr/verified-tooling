@@ -17,13 +17,6 @@ removals. Its caller must independently authenticate hosted CI results and
 refresh `origin/main`; bytes supplied by an untrusted caller are not proof of
 CI origin. A scoped or documentation-only plan does not close this gate.
 
-`ci_plan.claim.acquire` and `release` provide a separate POSIX private-directory
-CAS claim, not a second resource scheduler. The caller supplies a fresh random
-generation for each acquisition. A live or unidentifiable owner remains held
-after expiry; replacement requires expiry and confirmed same-host, same-boot
-owner death. Claims do not attest descendant-process retirement or protect
-against hostile processes under the same account.
-
 ### Local landing after runner acquisition failure
 
 Use `ci_plan.landing.assess_landing` only outside the hosted verdict. Supply the
