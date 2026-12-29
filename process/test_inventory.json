@@ -164,7 +164,7 @@
       "cases": [
         "test_clang_format_snapshot.ClangSnapshotTests.test_git_bytes_coverage_and_refusals"
       ],
-      "sha256": "e93bcc65137e2c664833fbb8b4e006b4bbc841bef41a98af36441faf2f0f76f3"
+      "sha256": "248d8654852dde50bb0781fbc7a6ac8f4b61a333f757308425400533ae6f0cf6"
     },
     "tests/test_clang_package.py": {
       "cases": [
@@ -224,9 +224,10 @@
         "test_commit_policy.CommitTests.test_interior_duplicate_and_unfolded_subject",
         "test_commit_policy.CommitTests.test_merge_and_shallow",
         "test_commit_policy.CommitTests.test_raw_boundary_and_replace",
+        "test_commit_policy.CommitTests.test_self_install_from_tooling_checkout",
         "test_commit_policy.CommitTests.test_wide_oids"
       ],
-      "sha256": "98eef62b5d1e2a407c79cd1d12cbaa4df900371d323c7d656d960915646048d3"
+      "sha256": "4f8adb13e5063bb644047a47fefb9c1898ee33fb343343e204a3d15b0ef8f8b5"
     },
     "tests/test_dynamic_fixtures.py": {
       "cases": [
