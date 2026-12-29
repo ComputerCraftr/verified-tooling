@@ -258,6 +258,8 @@ class PassedSuite:
     cases: tuple[PassedCase, ...]
     seconds: float
     identities_sha256: str
+    wrapped: bool
+    manifest: tuple[str, ...]
 
 
 def _seconds(element: ET.Element) -> float:
@@ -302,12 +304,31 @@ def parse_suite(
     data: bytes,
     selectors: tuple[str, ...],
     node_property: str,
-    expected_nodes: tuple[str, ...],
+    expected_nodes: tuple[str, ...] | None,
+    *,
+    manifest_property: str | None = None,
+    require_wrapper: bool = False,
+    required: tuple[str, ...] = (),
 ) -> PassedSuite:
     """Require one passing worker report covering the independent exact collection."""
     root, suites = _suites(data)
+    wrapped = root.tag == "testsuites"
+    if len(suites) != 1 or (require_wrapper and not wrapped):
+        raise ValueError("expected one wrapped worker suite")
+    if manifest_property is not None:
+        raw: object = json.loads(_property(suites[0], manifest_property))
+        if not isinstance(raw, list) or not all(
+            isinstance(n, str) and n for n in cast(list[object], raw)
+        ):
+            raise ValueError("invalid test collection")
+        manifest = tuple(cast(list[str], raw))
+        if expected_nodes is not None and (
+            len(expected_nodes) != len(manifest) or set(expected_nodes) != set(manifest)
+        ):
+            raise ValueError("collection differs from independent selection")
+        expected_nodes = manifest
     if (
-        len(suites) != 1
+        expected_nodes is None
         or not 0 < len(expected_nodes) <= MAX_CASES
         or len(set(expected_nodes)) != len(expected_nodes)
     ):
@@ -316,6 +337,8 @@ def parse_suite(
     identity = _verify(root, suites, selectors, len(expected_nodes))
     files = dict(zip(selectors, _selectors(selectors), strict=True))
     pending = set(expected_nodes)
+    if not pending.issuperset(required) or len(required) != len(set(required)):
+        raise ValueError("missing or duplicate required selectors")
     cases: list[PassedCase] = []
     for case in suite.findall("testcase"):
         _properties(case)
@@ -329,5 +352,10 @@ def parse_suite(
     if pending:
         raise ValueError("missing collected tests")
     return PassedSuite(
-        tuple(_properties(suite).items()), tuple(cases), _seconds(suite), identity
+        tuple(_properties(suite).items()),
+        tuple(cases),
+        _seconds(suite),
+        identity,
+        wrapped,
+        expected_nodes,
     )

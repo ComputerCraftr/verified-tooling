@@ -711,6 +711,7 @@
     "tests/test_unit_receipt.py": {
       "cases": [
         "test_unit_receipt.UnitReceiptTests.test_failure_site_is_diagnostic_only",
+        "test_unit_receipt.UnitReceiptTests.test_manifest_inventory_and_wrapped_selection",
         "test_unit_receipt.UnitReceiptTests.test_rejects_bad_selection_and_wrong_expected",
         "test_unit_receipt.UnitReceiptTests.test_rejects_missing_duplicate_extra_and_inconsistent_results",
         "test_unit_receipt.UnitReceiptTests.test_source_bound_collection_and_anchor",
@@ -718,7 +719,7 @@
         "test_unit_receipt.UnitReceiptTests.test_typed_worker_case_and_class_parameter_ownership",
         "test_unit_receipt.UnitReceiptTests.test_valid_pytest_and_order_independent_digest"
       ],
-      "sha256": "1fdc1f83560b499426b3edefed03b03aef8b0da88323fcffe44114a54e51e499"
+      "sha256": "283e08da77082de169003da15a17119c017175aebd95de9a9b5daecf3ccb04db"
     },
     "tests/test_windows_job.py": {
       "cases": [

@@ -209,3 +209,47 @@ class UnitReceiptTests(unittest.TestCase):
                 parse_suite(bad, selected, "id", (node,))
         with self.assertRaises(ValueError):
             parse_suite(doc, selected, "id", (node + "stale",))
+
+    def test_manifest_inventory_and_wrapped_selection(self) -> None:
+        from ci_plan.unit_receipt import parse_suite
+
+        node = "tests/alpha.py::test_first"
+        raw = self.document(
+            f'<properties><property name="inventory" value="[&quot;{node}&quot;]"/></properties><testcase classname="tests.alpha" name="test_first" time="0"><properties><property name="id" value="{node}"/></properties></testcase>',
+            tests=1,
+        )
+        selectors = ("tests/alpha.py",)
+        report = parse_suite(
+            raw,
+            selectors,
+            "id",
+            None,
+            manifest_property="inventory",
+            require_wrapper=True,
+            required=(node,),
+        )
+        self.assertEqual(report.manifest, (node,))
+        self.assertTrue(report.wrapped)
+        for bad in (
+            raw.replace(b"<testsuites>", b"").replace(b"</testsuites>", b""),
+            raw.replace(b"&quot;]", b"&quot;,&quot;other&quot;]"),
+            raw.replace(b"<properties>", b"<properties/><properties>", 1),
+        ):
+            with self.assertRaises(ValueError):
+                parse_suite(
+                    bad,
+                    selectors,
+                    "id",
+                    None,
+                    manifest_property="inventory",
+                    require_wrapper=True,
+                )
+        with self.assertRaises(ValueError):
+            parse_suite(
+                raw,
+                selectors,
+                "id",
+                None,
+                manifest_property="inventory",
+                required=("missing",),
+            )
