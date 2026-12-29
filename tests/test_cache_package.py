@@ -15,7 +15,6 @@ class CachePackageTests(unittest.TestCase):
             checkout = Path(temp) / "verified_tooling"
             for name in (
                 "ci_plan",
-                "host_lease",
                 "process",
                 "source_ast",
                 "git_support",
@@ -29,10 +28,11 @@ class CachePackageTests(unittest.TestCase):
                 )
             code = """
 from verified_tooling.ci_plan import guest_cache_retirement as g
-from verified_tooling.host_lease import cache_enforcement as e
+from verified_tooling.ci_plan import guest_cache as archives
 from verified_tooling.quality import entry
 from verified_tooling.source_ast import teardown_guard
-assert g._enforcement is e
+assert g.verify_archive is archives.verify_archive
+assert g.locked_archives is archives.locked_archives
 assert entry._adapter("teardown_guard") is teardown_guard
 """
             process.run(

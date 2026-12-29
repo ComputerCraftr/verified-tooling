@@ -49,7 +49,7 @@
       "cases": [
         "test_cache_package.CachePackageTests.test_nested_package_imports"
       ],
-      "sha256": "9b561f4ada3a8fd0676f305a77c4561407a1019c671f65aa0069fda2c09ef0d3"
+      "sha256": "f531da92be1bba898a9e051b352d355b39003561d4d1b438a1ff1324ae196e83"
     },
     "tests/test_cargo_events.py": {
       "cases": [
