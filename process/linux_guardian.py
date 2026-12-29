@@ -45,6 +45,13 @@ class Fence:
     start_ticks: int
 
 
+def open_pidfd(pid: int) -> int:
+    """Pin the selected process or refuse unsupported hosts."""
+    if sys.platform != "linux":
+        raise GroupUnverified("Linux pidfd required")
+    return os.pidfd_open(pid)
+
+
 def _write(fd: int, name: str, value: str) -> None:
     control = os.open(name, os.O_WRONLY | os.O_NOFOLLOW, dir_fd=fd)
     try:
@@ -137,7 +144,7 @@ def reconcile(control_uid: int, saved: Fence) -> None:
         if saved.guardian_pid <= 1 or saved.start_ticks <= 0:
             raise GroupUnverified("invalid guardian identity")
         try:
-            owner = os.pidfd_open(saved.guardian_pid)
+            owner = open_pidfd(saved.guardian_pid)
         except ProcessLookupError:
             pass
         else:
@@ -181,7 +188,7 @@ def _supervise(
 
         def attach(pid: int) -> None:
             nonlocal leader
-            leader = os.pidfd_open(pid)
+            leader = open_pidfd(pid)
             # run_group keeps this direct child unreaped throughout on_spawn.
             _write(fd, "cgroup.procs", str(pid))
             if _empty(fd):

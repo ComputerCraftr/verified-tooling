@@ -14,31 +14,7 @@ from process import linux_guardian as guardian, linux_reaper, python_process as 
 
 CLAIM = guardian.Claim("a" * 64, 3, 1, 128 << 20, 12, 5)
 
-# Leader, pipe writer and new-session reader. EOF follows writer retirement.
-JOB = """
-import os,sys,time,signal
-from pathlib import Path
-signal.alarm(6)
-assert os.read(int(sys.argv[-1]),1)==b'G'
-root=Path(sys.argv[1])
-r,w=os.pipe()
-if not os.fork():
-    os.close(r)
-    os.write(w,b'x')
-    time.sleep(5)
-    os._exit(0)
-os.close(w)
-if not os.fork():
-    os.setsid()
-    signal.alarm(6)
-    assert os.read(r,1)==b'x'
-    (root/'ready').write_text(str(os.getpid()))
-    assert not os.read(r,1)
-    (root/'eof').touch()
-    os._exit(0)
-os.close(r)
-time.sleep(5)
-"""
+JOB = Path(__file__).resolve().parent / "fixtures" / "guardian_session.py"
 
 
 def fixture(root: Path, owner: int) -> None:
@@ -62,7 +38,7 @@ def fixture(root: Path, owner: int) -> None:
         assert not (root / CLAIM.name()).exists()
         retired.append(fence)
 
-    pidfd = os.pidfd_open(owner)
+    pidfd = guardian.open_pidfd(owner)
     deadline = time.monotonic() + 4
     try:
         with (
@@ -72,7 +48,7 @@ def fixture(root: Path, owner: int) -> None:
             patch.object(
                 process,
                 "python_argv",
-                return_value=[sys.executable, "-IB", "-c", JOB, str(root)],
+                return_value=[sys.executable, "-IB", str(JOB), str(root)],
             ),
         ):
             try:
@@ -219,7 +195,7 @@ class GuardianTests(unittest.TestCase):
             patch.object(guardian, "_empty", return_value=True),
             patch.object(process, "Popen") as launch,
         ):
-            pidfd = os.pidfd_open(os.getpid())
+            pidfd = guardian.open_pidfd(os.getpid())
             try:
                 with self.assertRaises(TimeoutError):
                     guardian.supervise(
@@ -245,7 +221,7 @@ class GuardianTests(unittest.TestCase):
             patch.object(guardian, "_empty", return_value=True),
             patch.object(process, "Popen") as launch,
         ):
-            pidfd = os.pidfd_open(os.getpid())
+            pidfd = guardian.open_pidfd(os.getpid())
             saved: list[guardian.Fence] = []
             retired: list[guardian.Fence] = []
             try:

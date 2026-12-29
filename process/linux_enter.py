@@ -8,6 +8,8 @@ from pathlib import Path
 
 
 def enter() -> None:
+    if sys.platform != "linux":
+        raise SystemExit(125)
     gate = int(sys.argv[-1])
     if os.read(gate, 1) != b"G":
         raise SystemExit(125)
