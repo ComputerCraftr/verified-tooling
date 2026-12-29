@@ -230,3 +230,39 @@ class WorkspaceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BinaryReceiptTests(unittest.TestCase):
+    def test_split_cargo_and_direct_binary(self) -> None:
+        from ci_plan.workspace import cargo_harness, verify_binary
+
+        head = "     Running unittests src/lib.rs (target/one)"
+        out = "running 1 test\ntest a ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.1s\n"
+        err = (
+            head.replace("Running", "\x1b[32mRunning\x1b[0m")
+            + "\nnote: Miri diagnostic\n"
+        )
+        self.assertEqual(cargo_harness(out, err, 0), head + "\n" + out)
+        self.assertEqual(verify_binary(out, 0, frozenset({"a"})), 1)
+        for bad in (
+            "",
+            head + "\n" + head,
+            head + "\nRunning bad",
+            head + "\nRunning bad (x)",
+            head + "\nrunning 3 tests",
+        ):
+            with self.assertRaises(ValueError):
+                cargo_harness(out, bad, 0)
+        for bad_out in (
+            head + "\n" + out,
+            out + out,
+            out.replace("... ok", "... ignored"),
+            out.replace("test a", "test b"),
+            "",
+        ):
+            with self.assertRaises(ValueError):
+                verify_binary(bad_out, 0, frozenset({"a"}))
+        with self.assertRaises(RuntimeError):
+            cargo_harness(out, err, 1)
+        with self.assertRaises(RuntimeError):
+            verify_binary(out, 101, frozenset({"a"}))

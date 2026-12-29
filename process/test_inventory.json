@@ -161,6 +161,7 @@
     },
     "tests/test_ci_workspace.py": {
       "cases": [
+        "test_ci_workspace.BinaryReceiptTests.test_split_cargo_and_direct_binary",
         "test_ci_workspace.WorkspaceTests.test_cold_build_has_separate_budget_and_never_counts_as_tests",
         "test_ci_workspace.WorkspaceTests.test_failure_retains_phase_and_case_before_log_tail",
         "test_ci_workspace.WorkspaceTests.test_grouped_miri_requires_each_filter_to_pass",
@@ -169,7 +170,7 @@
         "test_ci_workspace.WorkspaceTests.test_real_workspace_and_empty_library",
         "test_ci_workspace.WorkspaceTests.test_rustdoc_merged_footer_is_terminal_and_doc_only"
       ],
-      "sha256": "b9411274dac591ac290e614e874efc18cb5ca63e40055dfa6c2b8a4b791eca88"
+      "sha256": "c0d57eaf7e2fcfda7d91aa5fc4e98c48888d17148522455ffecc59aa75bbb700"
     },
     "tests/test_clang_format_snapshot.py": {
       "cases": [

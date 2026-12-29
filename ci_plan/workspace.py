@@ -352,3 +352,53 @@ def run_workspace(
         f"Verified {count} passing tests; harness inventory sha256={digest}", flush=True
     )
     return count
+
+
+def cargo_harness(stdout: str, stderr: str, returncode: int) -> str:
+    """Join exactly one Cargo boundary to libtest stdout, retaining split diagnostics."""
+    if type(returncode) is not int or returncode != 0:
+        raise RuntimeError(f"Cargo command failed with exit {returncode}")
+    if len(stdout) + len(stderr) > OUTPUT_LIMIT:
+        raise ValueError("oversized Cargo output")
+    headers: list[str] = []
+    for line in stderr.splitlines():
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        if plain.lstrip().startswith(("Running ", "Doc-tests ")):
+            if not plain.lstrip().startswith("Running ") or not _HEADER.fullmatch(
+                plain
+            ):
+                raise ValueError("unexpected Cargo boundary")
+            headers.append(plain)
+        elif plain.lstrip().startswith(("test result:", "running ", "test ")):
+            raise ValueError("unexpected libtest execution on stderr")
+    if len(headers) != 1 or any(
+        line.lstrip().startswith(("Running ", "Doc-tests "))
+        for line in stdout.splitlines()
+    ):
+        raise ValueError("expected exactly one Cargo harness")
+    return headers[0] + "\n" + stdout
+
+
+def verify_binary(
+    stdout: str,
+    returncode: int,
+    expected: frozenset[str],
+    *,
+    ignored: frozenset[str] = frozenset(),
+) -> int:
+    """Check a built binary's stdout against its independently selected case names."""
+    if type(returncode) is not int or returncode != 0:
+        raise RuntimeError(f"test binary failed with exit {returncode}")
+    if (
+        not expected
+        or not ignored < expected
+        or any(not name for name in expected)
+        or len(stdout) > OUTPUT_LIMIT
+    ):
+        raise ValueError("invalid selected binary tests or output size")
+    return _results(
+        Harness("", tuple(stdout.splitlines())),
+        set(expected),
+        set(ignored),
+        allow_empty=False,
+    )
