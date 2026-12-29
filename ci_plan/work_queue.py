@@ -159,6 +159,9 @@ class Queue:
         db = sqlite3.connect(path, timeout=5)
         try:
             db.execute("PRAGMA busy_timeout=5000")
+            db.execute("PRAGMA synchronous=FULL")
+            if db.execute("PRAGMA synchronous").fetchone() != (2,):
+                raise ValueError("FULL durability required")
             with claim.scheduler_lock.transaction(self.root, time.monotonic() + 5):
                 if db.execute("PRAGMA journal_mode=WAL").fetchone() != ("wal",):
                     raise ValueError("WAL required")
