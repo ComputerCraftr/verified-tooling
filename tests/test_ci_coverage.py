@@ -13,6 +13,35 @@ from process import ci_coverage, python_process
 
 
 class CiCoverageTests(unittest.TestCase):
+    def test_guest_transfer_is_limited_and_stops_on_error(self) -> None:
+        root = Path.cwd()
+        env = {"PREPARED_HIT": "false"}
+        with (
+            patch.object(ci_coverage, "stage") as stage,
+            patch.object(python_process, "run") as run,
+        ):
+            ci_coverage.transfer(root, env)
+            stage.assert_called_once_with(root, env)
+            create, copy, start = run.call_args_list
+            self.assertEqual(create.args[0][:3], ["ssh", "freebsd", "mkdir"])
+            self.assertEqual(
+                copy.args[0][3:-1],
+                [
+                    ci_coverage.BUNDLE,
+                    ci_coverage.CONTEXT,
+                    "process/__init__.py",
+                    "process/ci_coverage.py",
+                    "process/python_process.py",
+                ],
+            )
+            self.assertIn("process.ci_coverage guest", start.args[0][-1])
+            self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
+            run.reset_mock()
+            run.side_effect = [None, subprocess.CalledProcessError(1, "rsync")]
+            with self.assertRaises(subprocess.CalledProcessError):
+                ci_coverage.transfer(root, env)
+            self.assertEqual(run.call_count, 2)
+
     def test_event_reference_and_guest_bundle(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

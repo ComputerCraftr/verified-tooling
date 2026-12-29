@@ -105,7 +105,41 @@ def stage(root: Path, env: dict[str, str]) -> None:
         raise
 
 
-def guest(root: Path) -> None:
+def transfer(root: Path, env: dict[str, str]) -> None:
+    """Send the verified bundle only after the source-free image is prepared."""
+    stage(root, env)
+    print("FreeBSD prepared image exact hit:", env["PREPARED_HIT"], flush=True)
+    remote = "/tmp/vt-coverage"
+    process.run(
+        ["ssh", "freebsd", "mkdir", "-m", "700", remote], check=True, timeout=60
+    )
+    process.run(
+        [
+            "rsync",
+            "--rsync-path=/usr/local/bin/rsync",
+            "-Rtp",
+            BUNDLE,
+            CONTEXT,
+            "process/__init__.py",
+            "process/ci_coverage.py",
+            "process/python_process.py",
+            f"freebsd:{remote}/",
+        ],
+        cwd=root,
+        check=True,
+        timeout=120,
+    )
+    process.run(
+        [
+            "ssh",
+            "freebsd",
+            f"cd {remote} && exec python3.12 -B -m process.ci_coverage guest",
+        ],
+        check=True,
+    )
+
+
+def guest(root: Path, *, verify_native: bool = False) -> None:
     """Clone only the host-authenticated bundle and run its exact test plan."""
     root = root.resolve(strict=True)
     context_path = root / CONTEXT
@@ -158,6 +192,12 @@ def guest(root: Path) -> None:
             check=True,
             timeout=60,
         )
+        if verify_native:
+            process.run(
+                process.python_argv("source", "-m", "build_policy.native_identity"),
+                cwd=checkout,
+                check=True,
+            )
         process.run(
             process.python_argv(
                 "source", "-m", "process.process_checks", "--reference", base
@@ -172,10 +212,12 @@ def main() -> None:
 
     if sys.argv[1:] == ["stage"]:
         stage(Path.cwd(), dict(os.environ))
+    elif sys.argv[1:] == ["transfer"]:
+        transfer(Path.cwd(), dict(os.environ))
     elif sys.argv[1:] == ["guest"]:
-        guest(Path.cwd())
+        guest(Path.cwd(), verify_native=True)
     else:
-        raise SystemExit("usage: python -m process.ci_coverage stage|guest")
+        raise SystemExit("usage: python -m process.ci_coverage stage|transfer|guest")
 
 
 if __name__ == "__main__":

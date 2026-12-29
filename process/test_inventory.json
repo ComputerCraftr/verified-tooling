@@ -95,9 +95,10 @@
     },
     "tests/test_ci_coverage.py": {
       "cases": [
-        "test_ci_coverage.CiCoverageTests.test_event_reference_and_guest_bundle"
+        "test_ci_coverage.CiCoverageTests.test_event_reference_and_guest_bundle",
+        "test_ci_coverage.CiCoverageTests.test_guest_transfer_is_limited_and_stops_on_error"
       ],
-      "sha256": "67289302ea92bd1e7f75b6933a5491ae5de2a54b066b7054ed9bdc61c45c1e39"
+      "sha256": "613fefb38401dd53adc511ec0a77fdc1902fa88f2a15a6f0a1ccb8c78de2870f"
     },
     "tests/test_ci_focused.py": {
       "cases": [
@@ -289,16 +290,23 @@
     "tests/test_guest_adapter.py": {
       "cases": [
         "test_guest_adapter.GuestAdapterTests.test_actual_checkout_and_dependency_dag",
+        "test_guest_adapter.GuestAdapterTests.test_dependency_inputs_bind_tracked_source_and_reject_stale",
         "test_guest_adapter.GuestAdapterTests.test_real_bundle_identity_and_tampering",
         "test_guest_adapter.GuestAdapterTests.test_stages_gitlink_and_rejects_wrong_pin"
       ],
-      "sha256": "281fd91cc184832f48b215e6fcc1f0a3676925d67cfb19b171dda063c03103f0"
+      "sha256": "a87f4312b791f2f2fa379739acbbe0f3617ba32cccf9efbee7b13e2ec16575ff"
     },
     "tests/test_guest_cache_retirement.py": {
       "cases": [
         "test_guest_cache_retirement.GuestRetirementTests.test_authenticated_locked_crate_and_dirty_or_tampered_refusal"
       ],
       "sha256": "ee6c96bd9b97b6d1de9ece4b8f5eeeaba763a5a71546acbf20af429a9a5cea27"
+    },
+    "tests/test_guest_cache_session.py": {
+      "cases": [
+        "test_guest_cache_session.SessionTests.test_marker_hit_miss_and_stale"
+      ],
+      "sha256": "dda0c1a2db02afb8fe3d7257d6c0a2f986862cde3ece36bc26f2fceda807d4bb"
     },
     "tests/test_host_platforms.py": {
       "cases": [

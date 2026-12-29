@@ -1,0 +1,33 @@
+name: Prepare an isolated FreeBSD guest
+description: Cache only the prepared VM before any source or dependency transfer.
+inputs:
+  release:
+    required: true
+    description: FreeBSD release from the reviewed matrix
+  arch:
+    required: true
+    description: Guest architecture
+outputs:
+  prepared-hit:
+    description: Exact vmactions prepared image cache result
+    value: ${{ steps.vm.outputs.cache-after-prepare-hit }}
+runs:
+  using: composite
+  steps:
+    - id: vm
+      uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+      with:
+        release: ${{ inputs.release }}
+        arch: ${{ inputs.arch }}
+        sync: "no"
+        copyback: "false"
+        disable-cache: ${{ github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/codex/validate-marked-default') }}
+        cache-after-prepare: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/validate-marked-default') }}
+        cache-after-prepare-key-suffix: freebsd-${{ inputs.release }}-${{ inputs.arch }}-rust-git-rsync-py312-v3-${{ github.ref == 'refs/heads/main' && 'main' || 'validation' }}
+        prepare: |
+          set -eu
+          test -z "${GITHUB_TOKEN:-}"
+          env ASSUME_ALWAYS_YES=yes pkg install -y git rust python312 py312-pip rsync
+          command -v python3 >/dev/null || ln -s /usr/local/bin/python3.12 /usr/local/bin/python3
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          pkg clean -ay

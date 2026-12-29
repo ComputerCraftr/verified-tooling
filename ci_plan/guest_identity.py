@@ -4,7 +4,12 @@
 from dataclasses import asdict, dataclass
 import hashlib
 import json
+import os
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .plan import Identity
 
 
 @dataclass(frozen=True)
@@ -78,3 +83,81 @@ def observe_guest(
         build_flags_sha256,
         lock_digest(lock),
     )
+
+
+def dependency_input_digest(
+    root: Path,
+    source: "Identity",
+    *,
+    required: frozenset[str],
+    exact: frozenset[str],
+    suffixes: tuple[str, ...],
+    basenames: tuple[str, ...] = (),
+    prefix_suffixes: tuple[tuple[str, str], ...] = (),
+) -> str:
+    """Hash authenticated tracked build inputs and gitlinks, never checkout extras.
+
+    Select exact paths, basenames, paths ending in a suffix, and files directly under
+    a prefix with a given suffix. The caller defines required inputs and scope.
+    The digest is compatible with the original FreeBSD input digest. Source
+    authentication before and after the read rejects dirty or changed checkouts.
+    """
+    from .guest import authenticate_checkout, inventory
+
+    if not required:
+        raise ValueError("required dependency inputs are missing")
+    if not (exact or suffixes or basenames or prefix_suffixes):
+        raise ValueError("empty dependency input selection")
+    if any(not s.startswith(".") or "/" in s for s in suffixes):
+        raise ValueError("invalid dependency suffix")
+    if any(not name or "/" in name or not Path(name).suffix for name in basenames):
+        raise ValueError("invalid dependency basename")
+    for prefix, suffix in prefix_suffixes:
+        if (
+            not prefix
+            or prefix.startswith("/")
+            or ".." in Path(prefix).parts
+            or not suffix.startswith(".")
+            or "/" in suffix
+        ):
+            raise ValueError("invalid dependency prefix")
+    root = root.resolve(strict=True)
+    authenticate_checkout(root, source)
+    selected_suffixes = tuple(
+        set(suffixes)
+        | {s for _, s in prefix_suffixes}
+        | {Path(n).suffix for n in basenames}
+    )
+    snapshot = inventory.snapshot_git(
+        root,
+        source.revision,
+        targets=exact | required,
+        suffixes=selected_suffixes,
+        excluded_gitlinks=frozenset(name for name, _ in source.links),
+    )
+    digest = hashlib.sha256()
+    for item in sorted(snapshot.files, key=lambda f: os.fsencode(f.entry.path)):
+        name = item.entry.path
+        if (
+            name not in exact
+            and name not in required
+            and not name.endswith(suffixes)
+            and Path(name).name not in basenames
+            and not any(
+                name.startswith(prefix)
+                and "/" not in name[len(prefix) :]
+                and name.endswith(suffix)
+                for prefix, suffix in prefix_suffixes
+            )
+        ):
+            continue
+        raw = os.fsencode(name)
+        digest.update(len(raw).to_bytes(8, "big"))
+        digest.update(raw)
+        digest.update(bytes.fromhex(item.sha256))
+    for name, oid in source.links:
+        digest.update(
+            b"160000 " + oid.encode("ascii") + b" 0\t" + os.fsencode(name) + b"\0"
+        )
+    authenticate_checkout(root, source)
+    return digest.hexdigest()

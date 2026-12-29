@@ -3,14 +3,22 @@
 
 import hashlib
 from pathlib import Path
+from typing import TypedDict
 import subprocess
 import tempfile
 import unittest
 
 from ci_plan.guest import guest_steps, source_identity, stage_checkout
 from ci_plan.guest_cache import create_bundle, restore_bundle
-from ci_plan.guest_identity import GuestIdentity, lock_digest
+from ci_plan.guest_identity import GuestIdentity, dependency_input_digest, lock_digest
 from ci_plan.plan import Identity, execute
+
+
+class InputOptions(TypedDict):
+    required: frozenset[str]
+    exact: frozenset[str]
+    suffixes: tuple[str, ...]
+    prefix_suffixes: tuple[tuple[str, str], ...]
 
 
 def git(root: Path, *args: str) -> str:
@@ -97,6 +105,50 @@ class GuestAdapterTests(unittest.TestCase):
                 [out.status for out in result],
                 ["passed", "passed", "failed", "blocked"],
             )
+
+    def test_dependency_inputs_bind_tracked_source_and_reject_stale(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            git(root, "config", "user.name", "fixture")
+            git(root, "config", "user.email", "fixture@example.test")
+            (root / "Cargo.lock").write_text("lock")
+            (root / "Cargo.toml").write_text("manifest")
+            (root / "helper.py").write_text("helper")
+            git(root, "add", ".")
+            git(root, "commit", "-qm", "fixture")
+            identity = source_identity(
+                root, git(root, "rev-parse", "HEAD"), frozenset()
+            )
+            options: InputOptions = dict(
+                required=frozenset({"Cargo.lock"}),
+                exact=frozenset({"Cargo.lock"}),
+                suffixes=(".toml",),
+                prefix_suffixes=(("", ".py"),),
+            )
+            # Empty prefixes are not accepted as an accidental whole-tree rule.
+            with self.assertRaises(ValueError):
+                dependency_input_digest(root, identity, **options)
+            options["prefix_suffixes"] = ()
+            first = dependency_input_digest(root, identity, **options)
+            self.assertEqual(len(first), 64)
+            (root / "Cargo.toml").write_text("changed")
+            with self.assertRaises(ValueError):
+                dependency_input_digest(root, identity, **options)
+            git(root, "add", "Cargo.toml")
+            git(root, "commit", "-qm", "changed")
+            updated = source_identity(root, git(root, "rev-parse", "HEAD"), frozenset())
+            self.assertNotEqual(
+                first, dependency_input_digest(root, updated, **options)
+            )
+            with self.assertRaises(ValueError):
+                dependency_input_digest(
+                    root,
+                    updated,
+                    required=frozenset({"missing"}),
+                    exact=frozenset(),
+                    suffixes=(".toml",),
+                )
 
     def test_stages_gitlink_and_rejects_wrong_pin(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
