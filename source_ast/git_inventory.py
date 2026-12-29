@@ -37,6 +37,7 @@ class GitFile:
 @dataclass(frozen=True)
 class GitInventory:
     revision: str
+    tree: str
     files: tuple[GitFile, ...]
     excluded_files: tuple[GitEntry, ...]
     excluded_gitlinks: tuple[GitEntry, ...]
@@ -105,7 +106,13 @@ def snapshot_git(
         GitFile(e, hashlib.sha256(data).hexdigest(), data)
         for e, data in zip(selected, blobs, strict=True)
     )
-    return GitInventory(commit, files, tuple(skipped), tuple(links))
+    tree: str = _process.check_output(
+        ["git", "rev-parse", "--verify", f"{commit}^{{tree}}"],
+        cwd=root,
+        env=env,
+        text=True,
+    ).strip()
+    return GitInventory(commit, tree, files, tuple(skipped), tuple(links))
 
 
 def _partition(

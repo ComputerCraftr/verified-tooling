@@ -232,6 +232,26 @@ def require_fixture_policy(paths: set[str], targets: set[str]) -> None:
         raise ValueError("tracked fixtures require fixture-policy.toml")
 
 
+def python_scope(snapshot: Any, examined: list[str]) -> dict[str, object]:
+    """Compare completed Python checks with the entire pinned tree partition."""
+    paths = [item.entry.path for item in snapshot.files]
+    paths.extend(item.path for item in snapshot.excluded_files)
+    eligible = {path for path in paths if path.endswith((".py", ".pyi"))}
+    if not eligible or len(examined) != len(eligible) or set(examined) != eligible:
+        raise ValueError("incomplete Python audit coverage")
+    links = len(snapshot.excluded_gitlinks)
+    other = len(paths) - len(eligible)
+    return dict(
+        tree=snapshot.tree,
+        scope="tracked-python-and-stubs",
+        eligible=len(eligible),
+        included=len(examined),
+        excluded=other + links,
+        reasons={"non_python": other, "separate_gitlink": links},
+        deferred=0,
+    )
+
+
 def run(
     root: Path,
     *,
@@ -299,7 +319,8 @@ def run(
     print(
         json.dumps(
             dict(
-                schema="vt-quality-v1",
+                schema="vt-quality-v2",
+                audit=python_scope(snapshot, names),
                 revision=snapshot.revision,
                 tools=pins,
                 pending_native=pending,

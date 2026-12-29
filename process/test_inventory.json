@@ -561,11 +561,12 @@
     },
     "tests/test_quality_entry.py": {
       "cases": [
+        "test_quality_entry.CoverageTests.test_current_tree_includes_reused_path_and_refuses_omission",
         "test_quality_entry.CoverageTests.test_no_empty_plan_or_expired_exceptions",
         "test_quality_entry.CoverageTests.test_stale_checkout_refused_even_when_paths_match",
         "test_quality_entry.CoverageTests.test_zero_exit_with_partial_or_malformed_coverage_fails"
       ],
-      "sha256": "561a1ad89983f19db1c9f96e58a804f9843802bfb22007ddd33f023977696206"
+      "sha256": "941e7ad181f7e01d7d2a35fb0f86718724012f575734631ad84b5f491ca5d9f6"
     },
     "tests/test_quality_presets.py": {
       "cases": [
@@ -582,7 +583,7 @@
         "test_quality_receipt.QualityReceiptTests.test_real_cli_stdin_and_file",
         "test_quality_receipt.QualityReceiptTests.test_rust_and_clang_scopes_are_explicit_and_nonempty"
       ],
-      "sha256": "ca7a666585fc93d69143ef7787c85cc31b936c9cac685accd7d5e0ff78c12c09"
+      "sha256": "8394939080e4d6b7282856a453064ba47f4177e1620c8b27006d806cd81d6a19"
     },
     "tests/test_quality_rust_plan.py": {
       "cases": [

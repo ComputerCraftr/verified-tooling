@@ -65,3 +65,21 @@ The hosted quality job runs `python -B -m process.quality_bootstrap` to download
 the single binary pip wheel using the shared hash, create a private venv under
 `RUNNER_TEMP`, and install the quality requirements there. It passes that wheel
 to the required full-suite bootstrap control.
+
+## Audit scope
+
+Start from the exact published commit and tree under review. Declare the scope
+before checking files. Derive eligibility from that tree and, where applicable,
+typed syntax and import ownership. A path that appeared on a discarded or
+unrelated branch remains eligible. Never revive old changes to review current code.
+
+Record the commit, tree, scope, eligible and examined counts, exclusions and
+deferrals with reasons. A Git listing establishes eligibility only. Compare the
+actual completed checks with the eligible paths. A missing file, material
+exclusion or deferral leaves that audit incomplete. A focused check can establish
+its declared scope without making a repository-wide claim.
+
+The quality receipt separates Python AST and tool coverage from physical line
+checks. Its Python scope includes every tracked Python file and stub. Other
+languages and Gitlinks are outside that scope, even when a separate native
+check runs. Resolve the reported exclusions against the pinned tree.

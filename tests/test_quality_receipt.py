@@ -19,7 +19,16 @@ from quality.receipt import Expected, validate
 class QualityReceiptTests(unittest.TestCase):
     def setUp(self) -> None:
         self.item: dict[str, Any] = {
-            "schema": "vt-quality-v1",
+            "schema": "vt-quality-v2",
+            "audit": dict(
+                tree="d" * 40,
+                scope="tracked-python-and-stubs",
+                eligible=180,
+                included=180,
+                excluded=35,
+                deferred=0,
+                reasons=dict(non_python=35, separate_gitlink=0),
+            ),
             "revision": "a" * 40,
             "tools": {"ruff": "0.17.8", "mypy": "2.5.0", "pyright": "1.1.414"},
             "pending_native": {},
@@ -63,6 +72,7 @@ class QualityReceiptTests(unittest.TestCase):
 
     def test_empty_missing_duplicate_and_pending_fail(self) -> None:
         for field, value in (
+            ("audit", dict(self.item["audit"], included=179, deferred=1)),
             ("selected", 0),
             ("selected", True),
             ("python_files", 0),

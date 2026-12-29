@@ -21,6 +21,7 @@ from typing import Any, Literal, cast
 MAX_BYTES = 1_048_576
 _FIELDS = {
     "schema",
+    "audit",
     "revision",
     "tools",
     "pending_native",
@@ -147,6 +148,39 @@ def _clang(value: object, expected: Expected) -> None:
         raise ValueError("Clang plan or selected targets mismatch")
 
 
+def _audit(raw: object, count: int, links: int) -> None:
+    if not isinstance(raw, dict):
+        raise ValueError("missing audit")
+    data = cast(dict[str, Any], raw)
+    if set(data) != {
+        "tree",
+        "scope",
+        "eligible",
+        "included",
+        "excluded",
+        "deferred",
+        "reasons",
+    }:
+        raise ValueError("invalid audit fields")
+    reasons = data["reasons"]
+    if not isinstance(reasons, dict) or set(reasons) != {
+        "non_python",
+        "separate_gitlink",
+    }:
+        raise ValueError("missing exclusion reasons")
+    totals = cast(dict[str, int], reasons)
+    values = [data[k] for k in ("eligible", "included", "excluded", "deferred")]
+    if any(type(v) is not int or v < 0 for v in [*values, *totals.values()]):
+        raise ValueError("invalid audit counts")
+    if (
+        not _digest(data["tree"], 40)
+        or data["scope"] != "tracked-python-and-stubs"
+        or totals["separate_gitlink"] != links
+        or values != [count, count, sum(totals.values()), 0]
+    ):
+        raise ValueError("incomplete audit")
+
+
 def validate(raw: bytes, expected: Expected) -> dict[str, object]:
     """Fail closed unless a bounded receipt matches every independent expectation."""
     if (
@@ -170,7 +204,7 @@ def validate(raw: bytes, expected: Expected) -> dict[str, object]:
     if not isinstance(raw_item, dict):
         raise ValueError("invalid quality receipt schema")
     item = cast(dict[str, Any], raw_item)
-    if set(item) != _FIELDS or item["schema"] != "vt-quality-v1":
+    if set(item) != _FIELDS or item["schema"] != "vt-quality-v2":
         raise ValueError("invalid quality receipt schema")
     if (
         item["revision"] != expected.revision
@@ -195,6 +229,7 @@ def validate(raw: bytes, expected: Expected) -> dict[str, object]:
             raise ValueError("invalid quality coverage count")
     if item["python_files"] > item["selected"]:
         raise ValueError("Python coverage exceeds selected inventory")
+    _audit(item["audit"], item["python_files"], len(expected.links))
     _rust(item["rust"], expected)
     _clang(item["clang"], expected)
     return {
