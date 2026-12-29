@@ -71,16 +71,6 @@ def main() -> None:
             [
                 "test_process_group",
                 "test_group_lifetime",
-                "test_host_lease",
-                "test_host_scheduler",
-                "test_executor",
-                "test_host_runtime",
-                "test_scratch_retirement",
-                "test_host_shard",
-                "test_host_requeue",
-                "test_legacy_bridge",
-                "test_docker_lifecycle",
-                "test_docker_scheduler",
             ]
         )
     elif os.name == "nt":
@@ -146,11 +136,6 @@ def _execute(tests: Path, modules: list[str], full: bool, expected: set[str]) ->
                 "test_pip_bootstrap",
             ]
         )
-    if os.name == "posix":
-        suite.addTests(
-            unittest.TestLoader().discover(str(tests.parent / "clients/tests"))
-        )
-        modules.append("test_clients")
     discovered = _test_ids(suite)
     if discovered != expected:
         raise SystemExit("discovered tests do not match authenticated source inventory")
@@ -216,15 +201,9 @@ def require_native(
             reporting.error("", message)
             raise SystemExit(message)
     platform_cases = {
-        "test_scratch_retirement.ScratchRetirementTests.test_linux_isolated_entrypoint_retires_verified_tree": "linux",
         "test_group_lifetime.AdoptionTests.test_lone_supervisor_reaps_before_returning": "linux",
         "test_group_lifetime.AdoptionTests.test_detached_adoptee_blocks_cleanup_without_signalling_it": "linux",
         "test_group_lifetime.AdoptionTests.test_exited_new_session_child_is_reaped_before_next_group": "linux",
-        "test_host_scheduler.SchedulerTests.test_macos_idle_headroom_keeps_old_ticket": "darwin",
-        "test_host_scheduler.SchedulerTests.test_native_linux_target_mount": "linux",
-        "test_host_scheduler.SchedulerTests.test_native_linux_restricted_executor": "linux",
-        "test_host_scheduler.SchedulerTests.test_macos_rejects_multiple_slots": "darwin",
-        "test_host_scheduler.SchedulerTests.test_native_linux_two_overlap_and_third_times_out": "linux",
     }
     for case, platform in platform_cases.items():
         if sys.platform == platform and case not in executed:

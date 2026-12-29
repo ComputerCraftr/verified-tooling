@@ -26,16 +26,6 @@
       ],
       "sha256": "5519abb121ed929f878109494a037e34c99cb103c8d910d9f1f103e11ddd03b2"
     },
-    "clients/tests/test_clients.py": {
-      "cases": [
-        "test_clients.NativeSchedulerClients.test_child_failure_is_reported_and_propagated",
-        "test_clients.NativeSchedulerClients.test_malformed_requests_match_real_scheduler",
-        "test_clients.NativeSchedulerClients.test_queued_client_cancellation_does_not_start_child",
-        "test_clients.NativeSchedulerClients.test_rust_and_cpp_contend_in_both_orders",
-        "test_clients.NativeSchedulerClients.test_unrecognized_module_is_refused_before_launch"
-      ],
-      "sha256": "064417c9840dd31648683589d7d4a8cfd84c08e4c122c53ef16dbf76ce63370a"
-    },
     "tests/test_acceptance.py": {
       "cases": [
         "test_acceptance.AcceptanceTests.test_ci_run_and_plan_must_match_all_target_receipts",
@@ -49,55 +39,17 @@
       ],
       "sha256": "a83625be019a7ba7102e215a3a0edd67ae86560d3c5cbd128e1a9debe67f2957"
     },
-    "tests/test_acceptance_claim.py": {
-      "cases": [
-        "test_acceptance_claim.ClaimTests.test_live_expired_owner_holds_then_dead_owner_is_recovered",
-        "test_acceptance_claim.ClaimTests.test_remote_expired_owner_and_malformed_ledger_are_held",
-        "test_acceptance_claim.ClaimTests.test_simultaneous_claimants_have_one_winner"
-      ],
-      "sha256": "8c29fb14eaa29f4f9f90d59fd3654c4b140e00b5e92e7953732e000cd968efae"
-    },
     "tests/test_build_policy_discovery.py": {
       "cases": [
         "test_build_policy_discovery.BuildPolicyDiscoveryTests.test_policy_controls_are_discovered_once"
       ],
       "sha256": "7ca70f0636319588db64578dedf31bb838d382e9734d2ff1ddbe79831800e4bd"
     },
-    "tests/test_cache_enforcement.py": {
-      "cases": [
-        "test_cache_enforcement.CacheEnforcementTests.test_changed_file_and_active_claim_refuse",
-        "test_cache_enforcement.CacheEnforcementTests.test_current_hold_and_symlink_refuse_before_publication",
-        "test_cache_enforcement.CacheEnforcementTests.test_explicit_retirement_records_verified_absence",
-        "test_cache_enforcement.CacheEnforcementTests.test_failed_removal_records_uncertainty",
-        "test_cache_enforcement.CacheEnforcementTests.test_missing_authority_and_generation_change_refuse",
-        "test_cache_enforcement.CacheEnforcementTests.test_noop_unlink_is_not_reported_as_success",
-        "test_cache_enforcement.CacheEnforcementTests.test_two_runs_publish_one_aggregate_and_pending_hold_blocks_retry"
-      ],
-      "sha256": "d883634dfe0cf9353b8f65840e088dc07580077ade2fee07c8f66a2e81aedace"
-    },
-    "tests/test_cache_inventory.py": {
-      "cases": [
-        "test_cache_inventory.ScratchInventoryTests.test_measures_actual_allocated_blocks_and_stable_digest",
-        "test_cache_inventory.ScratchInventoryTests.test_missing_attestation_active_state_and_unowned_root_refuse",
-        "test_cache_inventory.ScratchInventoryTests.test_symlinks_hardlinks_and_bounds_refuse",
-        "test_cache_inventory.ScratchInventoryTests.test_unsafe_state_and_midscan_mutation_refuse"
-      ],
-      "sha256": "2c277ab98df92717cca8e2f0bc55c4d486a6362845e9fafc1fde82019680f705"
-    },
     "tests/test_cache_package.py": {
       "cases": [
         "test_cache_package.CachePackageTests.test_nested_package_imports"
       ],
       "sha256": "9b561f4ada3a8fd0676f305a77c4561407a1019c671f65aa0069fda2c09ef0d3"
-    },
-    "tests/test_cache_policy.py": {
-      "cases": [
-        "test_cache_policy.CachePolicyTests.test_digest_is_order_independent_and_bound_to_exact_policy",
-        "test_cache_policy.CachePolicyTests.test_every_hold_and_unknown_blocks_reclamation",
-        "test_cache_policy.CachePolicyTests.test_incomplete_ambiguous_future_and_invalid_data_refuse",
-        "test_cache_policy.CachePolicyTests.test_ttl_lru_and_actual_capacity_refusal"
-      ],
-      "sha256": "8633d1fdd6e54ea2f1faca26a6cd4250b3402047a451d26586443ba338c72d4c"
     },
     "tests/test_cargo_events.py": {
       "cases": [
@@ -276,38 +228,12 @@
       ],
       "sha256": "98eef62b5d1e2a407c79cd1d12cbaa4df900371d323c7d656d960915646048d3"
     },
-    "tests/test_docker_lifecycle.py": {
-      "cases": [
-        "test_docker_lifecycle.DockerLifecycleTests.test_created_and_running_are_not_terminal",
-        "test_docker_lifecycle.DockerLifecycleTests.test_only_bound_scheduler_run_can_be_stopped",
-        "test_docker_lifecycle.DockerLifecycleTests.test_terminal_and_absent_require_same_engine_twice",
-        "test_docker_lifecycle.DockerLifecycleTests.test_wrong_label_missing_engine_and_lost_cid_fail_closed"
-      ],
-      "sha256": "8ca815d86fc3dd2f5759cba1b4fee7a1c3bc05cfa0aa041a3e36df0703a8811c"
-    },
-    "tests/test_docker_scheduler.py": {
-      "cases": [
-        "test_docker_scheduler.DockerSchedulerTests.test_changed_cid_cannot_replace_a_bound_container_on_timeout",
-        "test_docker_scheduler.DockerSchedulerTests.test_dead_owner_recovery_requires_verified_identity_and_terminal_engine",
-        "test_docker_scheduler.DockerSchedulerTests.test_missing_cid_after_client_timeout_holds_reservation",
-        "test_docker_scheduler.DockerSchedulerTests.test_mode_owns_label_and_cid_and_holds_running_container",
-        "test_docker_scheduler.DockerSchedulerTests.test_timeout_requests_stop_and_waits_for_engine"
-      ],
-      "sha256": "26797bbaab05f90f5c8a1a3023e1048a78465fc568047e89b71f657958a450db"
-    },
     "tests/test_dynamic_fixtures.py": {
       "cases": [
         "test_dynamic_fixtures.DynamicFixtureTests.test_expected_cases_and_diagnostics",
         "test_dynamic_fixtures.DynamicFixtureTests.test_unexpected_failure_is_not_accepted"
       ],
       "sha256": "d62496e8f4169afb0750ad67e6fde6f5c013e5bea474fbdde738a3814918e91c"
-    },
-    "tests/test_executor.py": {
-      "cases": [
-        "test_executor.CapacityTests.test_delegated_limits_and_parent_charge",
-        "test_executor.CapacityTests.test_distinct_target_mount_limits_ledger"
-      ],
-      "sha256": "d991f965102171434dbf65a918c58dc2d9e2c2b67c1b08c000c69b17a89a0e96"
     },
     "tests/test_git_snapshot.py": {
       "cases": [
@@ -356,29 +282,7 @@
       "cases": [
         "test_guest_cache_retirement.GuestRetirementTests.test_authenticated_locked_crate_and_dirty_or_tampered_refusal"
       ],
-      "sha256": "4ec24920992246a8616f4331ea1a1d9c19f13b9e35fe5926db5f5a670dd672e2"
-    },
-    "tests/test_host_lease.py": {
-      "cases": [
-        "test_host_lease.HostLeaseTests.test_atomic_receipt_failure_preserves_old_bytes",
-        "test_host_lease.HostLeaseTests.test_bad_options_and_symlink_lock_are_refused",
-        "test_host_lease.HostLeaseTests.test_escalation_signals_only_while_leader_is_unreaped",
-        "test_host_lease.HostLeaseTests.test_generations_nested_refusal_and_existing_inode",
-        "test_host_lease.HostLeaseTests.test_gitlink_package_import",
-        "test_host_lease.HostLeaseTests.test_lock_replacement_during_child_reaps_before_return",
-        "test_host_lease.HostLeaseTests.test_missing_changed_lock_and_changed_receipt_fail_closed",
-        "test_host_lease.HostLeaseTests.test_nondefault_sigchld_refuses_before_launch",
-        "test_host_lease.HostLeaseTests.test_other_process_contends_then_acquires",
-        "test_host_lease.HostLeaseTests.test_post_reap_permission_denied_is_not_empty_group",
-        "test_host_lease.HostLeaseTests.test_private_runtime_identity_and_distinct_scratch",
-        "test_host_lease.HostLeaseTests.test_private_runtime_refuses_insecure_paths",
-        "test_host_lease.HostLeaseTests.test_same_group_descendant_holds_through_normal_timeout_and_signal",
-        "test_host_lease.HostLeaseTests.test_signal_reaps_child_before_releasing_lock",
-        "test_host_lease.HostLeaseTests.test_timeout_reaps_child_before_return",
-        "test_host_lease.HostLeaseTests.test_unavailable_group_probe_poison_retains_lock",
-        "test_host_lease.UnsupportedPlatformTests.test_unsupported_platform_fails_before_creating_paths"
-      ],
-      "sha256": "700cafc2a66e95b6f9ae6fefe421771a515323d0cafcc8cb6f6d17c3da2281b7"
+      "sha256": "ee6c96bd9b97b6d1de9ece4b8f5eeeaba763a5a71546acbf20af429a9a5cea27"
     },
     "tests/test_host_platforms.py": {
       "cases": [
@@ -390,56 +294,6 @@
         "test_host_platforms.PlatformIdentityTests.test_target_identity_never_uses_host_as_fallback"
       ],
       "sha256": "78aa033801f0dc8e19b25bec942b0eef50a6f81ea9753cd4f8c0b9997e1011ef"
-    },
-    "tests/test_host_requeue.py": {
-      "cases": [
-        "test_host_requeue.RequeueTests.test_same_boot_exact_token_and_deadline"
-      ],
-      "sha256": "23f375a58bf0e385eea66a56d4e7626c881a97908ba9467037b6f24d28c3125d"
-    },
-    "tests/test_host_runtime.py": {
-      "cases": [
-        "test_host_runtime.HostPressure.test_darwin_pressure_gates_without_counting_cache_twice",
-        "test_host_runtime.HostRuntimeTests.test_resource_setup_does_not_create_job_scratch"
-      ],
-      "sha256": "6e05bad481f11560149c21aed278a67e3e4e0ee3aa5a97b742397f12e3d939d5"
-    },
-    "tests/test_host_scheduler.py": {
-      "cases": [
-        "test_host_scheduler.SchedulerTests.test_cli_keeps_child_output_off_receipt_stdout",
-        "test_host_scheduler.SchedulerTests.test_dead_owner_with_live_group_is_held_then_recovered",
-        "test_host_scheduler.SchedulerTests.test_different_capacity_policy_is_refused",
-        "test_host_scheduler.SchedulerTests.test_fair_requeue_restores_old_ticket_without_scratch",
-        "test_host_scheduler.SchedulerTests.test_fair_shard_duplicate_and_profile_refusal",
-        "test_host_scheduler.SchedulerTests.test_fifo_waiters_and_reservations",
-        "test_host_scheduler.SchedulerTests.test_first_transaction_rejects_replaced_lock_before_state",
-        "test_host_scheduler.SchedulerTests.test_forged_completion_receipt_does_not_release_reservation",
-        "test_host_scheduler.SchedulerTests.test_legacy_bridge_changed_inode_keeps_uncertain_ledger",
-        "test_host_scheduler.SchedulerTests.test_macos_idle_headroom_keeps_old_ticket",
-        "test_host_scheduler.SchedulerTests.test_macos_rejects_multiple_slots",
-        "test_host_scheduler.SchedulerTests.test_measured_free_is_not_double_charged",
-        "test_host_scheduler.SchedulerTests.test_native_linux_restricted_executor",
-        "test_host_scheduler.SchedulerTests.test_native_linux_target_mount",
-        "test_host_scheduler.SchedulerTests.test_native_linux_two_overlap_and_third_times_out",
-        "test_host_scheduler.SchedulerTests.test_one_slot_actual_contention_timeout",
-        "test_host_scheduler.SchedulerTests.test_profile_clients_share_a_queue_and_cannot_override_limits",
-        "test_host_scheduler.SchedulerTests.test_quiescent_legacy_bridge_hold_and_profile_binding",
-        "test_host_scheduler.SchedulerTests.test_replaced_admission_lock_and_changed_limits_fail_closed",
-        "test_host_scheduler.SchedulerTests.test_reused_pid_and_unknown_owner_are_fail_closed",
-        "test_host_scheduler.SchedulerTests.test_running_sigterm_waits_for_child_and_releases",
-        "test_host_scheduler.SchedulerTests.test_two_overlap_third_times_out_and_resource_conflict",
-        "test_host_scheduler.SchedulerTests.test_unknown_launch_window_stays_reserved_after_owner_death",
-        "test_host_scheduler.SchedulerTests.test_unsettled_retirement_blocks_launch_but_allows_existing_release",
-        "test_host_scheduler.SchedulerTests.test_unsupported_platform_fails_before_scratch",
-        "test_host_scheduler.SchedulerTests.test_waiter_sigterm_rolls_back_and_publishes_receipt"
-      ],
-      "sha256": "ce863cb954b5fba4f4ec6975856854bf1eb8c5b789d454d02333ab3c72ae77f2"
-    },
-    "tests/test_host_shard.py": {
-      "cases": [
-        "test_host_shard.ShardTests.test_stable_order_and_scope"
-      ],
-      "sha256": "be3fddabbeec2ab5f7b372646cabb847dcb920b577ed5ad5a36e3e4d3855ee08"
     },
     "tests/test_isabelle_checker.py": {
       "cases": [
@@ -462,12 +316,6 @@
         "test_isabelle_checker.CheckerTests.test_verified_dependency_rejects_url_head_and_nested"
       ],
       "sha256": "6d37336e3c102ef897463e45445e4ed1dc67dd69edc4a2706d60da316f480a8e"
-    },
-    "tests/test_legacy_bridge.py": {
-      "cases": [
-        "test_legacy_bridge.LegacyBridgeTests.test_private_fixture_permissions_links_and_fifo"
-      ],
-      "sha256": "1ef3a17f48eadfbef0c641e78f934bbd13b069a61ec148600857a69125a43fa2"
     },
     "tests/test_manifest_lints.py": {
       "cases": [
@@ -523,11 +371,13 @@
       "cases": [
         "test_process_coverage.ProcessCoverageTests.test_critical_skipped_case_is_refused",
         "test_process_coverage.ProcessCoverageTests.test_detached_reference_detects_removed_case_after_inventory_update",
+        "test_process_coverage.ProcessCoverageTests.test_historical_gitlink_needs_no_checked_out_submodule",
+        "test_process_coverage.ProcessCoverageTests.test_reviewed_retirement_is_exact_source_case_and_revision",
         "test_process_coverage.ProcessCoverageTests.test_source_cases_detect_removal_and_substitution",
         "test_process_coverage.ProcessCoverageTests.test_start_outcomes_detect_skip_duplicate_and_substitution",
         "test_process_coverage.ProcessCoverageTests.test_verify_head_detects_same_name_body_changes_and_staged_source"
       ],
-      "sha256": "d756963931660907372fdad4c40a42aace294365882ba8a1ad7a0acf76c6244f"
+      "sha256": "fd987099ba8303a2fa05b18d4a2468ed0189f3faceb0716132260dd8c3d2aeaa"
     },
     "tests/test_process_group.py": {
       "cases": [
@@ -652,18 +502,21 @@
       ],
       "sha256": "ad54f8e063501a36c78ea92896d1f57625484ed6d7d3244c33e63c9394146932"
     },
+    "tests/test_quality_receipt.py": {
+      "cases": [
+        "test_quality_receipt.QualityReceiptTests.test_actual_schema_and_identity",
+        "test_quality_receipt.QualityReceiptTests.test_empty_missing_duplicate_and_pending_fail",
+        "test_quality_receipt.QualityReceiptTests.test_real_cli_stdin_and_file",
+        "test_quality_receipt.QualityReceiptTests.test_rust_and_clang_scopes_are_explicit_and_nonempty"
+      ],
+      "sha256": "ca7a666585fc93d69143ef7787c85cc31b936c9cac685accd7d5e0ff78c12c09"
+    },
     "tests/test_quality_rust_plan.py": {
       "cases": [
         "test_quality_rust_plan.RustPlanTests.test_empty_second_profile_cannot_inherit_first_pass",
         "test_quality_rust_plan.RustPlanTests.test_missing_manifest_and_wrong_toolchain_fail_before_build"
       ],
       "sha256": "32bb90d9fbf083a02b1cdce23840539bc4fba99ef0a020e4af2b0f6c0d038c7f"
-    },
-    "tests/test_receipt_launchd.py": {
-      "cases": [
-        "test_receipt_launchd.ReceiptLaunchdTests.test_explicit_program_and_stop_semantics"
-      ],
-      "sha256": "254e26de5a63af0a4137ec00669852ae789d7b6e80c0bd6d9731e01ff2dda151"
     },
     "tests/test_reporting.py": {
       "cases": [
@@ -732,25 +585,6 @@
       ],
       "sha256": "7776b40999dd9cbbd85bf8775ec68beb1c959cc2167f6e804efc875d7425633c"
     },
-    "tests/test_scratch_retirement.py": {
-      "cases": [
-        "test_scratch_retirement.ScratchRetirementTests.test_all_attested_terminal_outcomes_preserve_exact_compact_receipts",
-        "test_scratch_retirement.ScratchRetirementTests.test_dead_completed_owner_with_live_group_remains_reserved",
-        "test_scratch_retirement.ScratchRetirementTests.test_dead_owner_recovery_holds_live_group_then_retires",
-        "test_scratch_retirement.ScratchRetirementTests.test_dead_scheduler_finishes_published_partial_retirement",
-        "test_scratch_retirement.ScratchRetirementTests.test_fair_shard_includes_retirement_policy",
-        "test_scratch_retirement.ScratchRetirementTests.test_linux_isolated_entrypoint_retires_verified_tree",
-        "test_scratch_retirement.ScratchRetirementTests.test_live_detached_child_never_authorizes_retirement",
-        "test_scratch_retirement.ScratchRetirementTests.test_no_descendant_attestation_never_retires",
-        "test_scratch_retirement.ScratchRetirementTests.test_published_partial_removal_recovers_without_unknown_material",
-        "test_scratch_retirement.ScratchRetirementTests.test_real_interruption_retains_or_publishes_attested_scratch",
-        "test_scratch_retirement.ScratchRetirementTests.test_real_scheduler_preserves_default_and_retires_opted_in_runs",
-        "test_scratch_retirement.ScratchRetirementTests.test_terminal_statuses_and_zero_logs_publish_before_removal",
-        "test_scratch_retirement.ScratchRetirementTests.test_unknown_bytecode_nonempty_logs_and_symlinks_hold",
-        "test_scratch_retirement.ScratchRetirementTests.test_unverified_receipts_and_mismatched_owners_hold"
-      ],
-      "sha256": "12c38e5e51877ba96e7851b55ab55bee3668e6a85214be6ca1e5c5610d420041"
-    },
     "tests/test_shared_provenance.py": {
       "cases": [
         "test_shared_provenance.ProvenanceTests.test_deterministic_identity_and_adapter_order",
@@ -786,23 +620,6 @@
         "test_windows_job.WindowsJobTests.test_timeout_and_callback_exception_retire_child"
       ],
       "sha256": "e674911b6e78020b39d76f48ae2e2867d97e6e0862c2dd74e47686f00b2505ea"
-    },
-    "tests/test_work_queue.py": {
-      "cases": [
-        "test_work_queue.Dispatch.test_ecdh_mtls_loopback_and_stop",
-        "test_work_queue.Dispatch.test_fifo_after_timeout_and_exact_once_ready",
-        "test_work_queue.Dispatch.test_live_generation_cannot_be_displaced_by_recovery_hint",
-        "test_work_queue.Dispatch.test_notification_attempt_recovery_and_exact_ack",
-        "test_work_queue.Dispatch.test_notification_reconcile_and_legacy_qualified_recovery",
-        "test_work_queue.Dispatch.test_process_recovery_fences_every_old_transition",
-        "test_work_queue.Dispatch.test_receiver_and_ready_consumer_crash",
-        "test_work_queue.Dispatch.test_remote_wait_is_durable_and_does_not_block_other_work",
-        "test_work_queue.Dispatch.test_remote_wait_recovery_fences_old_receipts",
-        "test_work_queue.Dispatch.test_spool_replays_after_rollback_and_lost_ack",
-        "test_work_queue.Dispatch.test_stale_coverage_and_changed_caps_do_not_qualify",
-        "test_work_queue.Dispatch.test_wake_survives_lost_ack_after_commit"
-      ],
-      "sha256": "61bfb74dd1aedaea6fcf0c74e0e472df0b8237618e9da681564953061c3e17b6"
     },
     "tests/test_workflow_preflight.py": {
       "cases": [

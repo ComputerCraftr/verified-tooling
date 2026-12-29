@@ -132,6 +132,69 @@ class ProcessCoverageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "paths do not match"):
                 process_checks.verify_inventory(root)
 
+    def test_historical_gitlink_needs_no_checked_out_submodule(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            for argv in (
+                ("init", "-q"),
+                ("config", "user.email", "a@example.invalid"),
+                ("config", "user.name", "A"),
+            ):
+                process.run(["git", *argv], cwd=root, check=True)
+            (root / "test_a.py").write_text("x = 1\n")
+            process.run(["git", "add", "test_a.py"], cwd=root, check=True)
+            process.run(["git", "commit", "-qm", "base"], cwd=root, check=True)
+            oid = process.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=root, text=True
+            ).strip()
+            process.run(
+                [
+                    "git",
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    f"160000,{oid},nested/other",
+                ],
+                cwd=root,
+                check=True,
+            )
+            process.run(["git", "commit", "-qm", "link"], cwd=root, check=True)
+            actual = test_inventory.snapshot_git(root, "HEAD", suffixes=(".py",))
+            self.assertEqual(
+                [link.path for link in actual.excluded_gitlinks], ["nested/other"]
+            )
+            self.assertEqual([file.entry.path for file in actual.files], ["test_a.py"])
+
+    def test_reviewed_retirement_is_exact_source_case_and_revision(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        reference = test_inventory.RETIREMENT_REFERENCE
+        snapshot = test_inventory.snapshot_git(root, reference, suffixes=(".py",))
+        sources = {item.entry.path: item.data for item in snapshot.files}
+        self.assertEqual(len(snapshot.excluded_gitlinks), 1)
+        for path in (
+            "clients/tests/test_clients.py",
+            "tests/test_scratch_retirement.py",
+        ):
+            raw = sources[path]
+            names = set(test_inventory.cases(path, raw))
+            self.assertTrue(
+                test_inventory.reviewed_retirement(reference, path, raw, names)
+            )
+            self.assertFalse(
+                test_inventory.reviewed_retirement("a" * 40, path, raw, names)
+            )
+            self.assertFalse(
+                test_inventory.reviewed_retirement(reference, path, raw + b" ", names)
+            )
+            self.assertFalse(
+                test_inventory.reviewed_retirement(
+                    reference, path, raw, names | {"unreviewed"}
+                )
+            )
+            self.assertFalse(
+                test_inventory.reviewed_retirement(reference, "unknown.py", raw, names)
+            )
+
     def test_critical_skipped_case_is_refused(self) -> None:
         from unittest.mock import Mock
 
