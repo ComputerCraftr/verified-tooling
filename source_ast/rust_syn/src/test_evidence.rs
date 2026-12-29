@@ -7,7 +7,7 @@ use quote::ToTokens;
 use serde::Serialize;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn::{Attribute, Expr, ExprIf, Item, ItemFn, ItemMod, Lit, Macro};
+use syn::{Attribute, Expr, ExprIf, Item, ItemFn, Lit, Macro};
 
 #[derive(Serialize)]
 struct CallableFact {
@@ -37,7 +37,8 @@ pub(super) struct Report {
 #[derive(Default)]
 struct BodyFacts<'a> {
     nested: BTreeMap<String, &'a ItemFn>,
-    active: BTreeSet<String>,
+    scheduled: BTreeSet<String>,
+    pending: Vec<&'a ItemFn>,
     shadowed: BTreeSet<String>,
     identifiers: BTreeSet<String>,
     macro_identifiers: BTreeSet<String>,
@@ -46,18 +47,21 @@ struct BodyFacts<'a> {
 }
 
 impl BodyFacts<'_> {
-    fn tokens(&mut self, stream: TokenStream, depth: usize) {
-        if depth > 64 {
-            self.diagnostics.insert("macro-token-depth-exceeded".into());
-            return;
-        }
-        for token in stream {
-            match token {
-                TokenTree::Ident(id) => {
-                    self.macro_identifiers.insert(id.to_string());
+    fn tokens(&mut self, stream: TokenStream) {
+        let mut pending = vec![(stream, 0_usize)];
+        while let Some((stream, depth)) = pending.pop() {
+            if depth > 64 {
+                self.diagnostics.insert("macro-token-depth-exceeded".into());
+                continue;
+            }
+            for token in stream {
+                match token {
+                    TokenTree::Ident(id) => {
+                        self.macro_identifiers.insert(id.to_string());
+                    }
+                    TokenTree::Group(group) => pending.push((group.stream(), depth + 1)),
+                    TokenTree::Punct(_) | TokenTree::Literal(_) => (),
                 }
-                TokenTree::Group(group) => self.tokens(group.stream(), depth + 1),
-                TokenTree::Punct(_) | TokenTree::Literal(_) => (),
             }
         }
     }
@@ -135,14 +139,13 @@ impl<'ast> Visit<'ast> for BodyFacts<'ast> {
         if self.shadowed.contains(&name) {
             self.diagnostics
                 .insert(format!("nested-call-shadowed:{name}"));
-        } else if !self.active.insert(name.clone()) {
+        } else if !self.scheduled.insert(name.clone()) {
+            // Repeated calls may be recursive or simply share a helper. We do
+            // not assert which; the body has already been queued or visited.
             self.diagnostics
-                .insert(format!("nested-call-recursive:{name}"));
+                .insert(format!("nested-call-revisited:{name}"));
         } else {
-            let (_, _, attrs) = attributes(&function.attrs);
-            self.diagnostics.extend(attrs);
-            self.visit_block(&function.block);
-            self.active.remove(&name);
+            self.pending.push(function);
         }
     }
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
@@ -159,7 +162,7 @@ impl<'ast> Visit<'ast> for BodyFacts<'ast> {
             .collect::<Vec<_>>()
             .join("::");
         self.macros.insert(name);
-        self.tokens(mac.tokens.clone(), 0);
+        self.tokens(mac.tokens.clone());
         self.diagnostics.insert("macro-expansion-unresolved".into());
     }
 }
@@ -209,29 +212,40 @@ fn walk(
     callables: &mut Vec<CallableFact>,
     diagnostics: &mut BTreeSet<String>,
 ) -> Result<(), String> {
-    for item in items {
+    let mut pending = items
+        .iter()
+        .rev()
+        .map(|item| (item, prefix.to_string(), inherited.to_vec()))
+        .collect::<Vec<_>>();
+    while let Some((item, prefix, inherited)) = pending.pop() {
         match item {
             Item::Fn(function) => function_fact(
                 function,
-                prefix,
-                inherited,
+                &prefix,
+                &inherited,
                 source,
                 lines,
                 callables,
                 diagnostics,
             )?,
-            Item::Mod(module) => module_fact(
-                module,
-                prefix,
-                inherited,
-                source,
-                lines,
-                callables,
-                diagnostics,
-            )?,
+            Item::Mod(module) => {
+                let name = format!("{prefix}{}::", module.ident);
+                let (_, _, mut attrs) = attributes(&module.attrs);
+                attrs.extend_from_slice(&inherited);
+                if let Some((_, children)) = &module.content {
+                    pending.extend(
+                        children
+                            .iter()
+                            .rev()
+                            .map(|child| (child, name.clone(), attrs.clone())),
+                    );
+                } else {
+                    diagnostics.insert(format!("{name}external-module-unresolved"));
+                }
+            }
             Item::Impl(imp) => {
                 let (_, _, mut context) = attributes(&imp.attrs);
-                context.extend_from_slice(inherited);
+                context.extend_from_slice(&inherited);
                 context.push("method-dispatch-unresolved".into());
                 for item in &imp.items {
                     if let syn::ImplItem::Fn(method) = item {
@@ -239,7 +253,7 @@ fn walk(
                             &method.sig,
                             &method.attrs,
                             &method.block,
-                            prefix,
+                            &prefix,
                             &context,
                             (source, lines),
                             (callables, diagnostics),
@@ -302,7 +316,7 @@ fn record_callable(
     let (source, lines) = origin;
     let (callables, diagnostics) = output;
     let name = format!("{prefix}{}", sig.ident);
-    let (declared_test, attributes, mut ambiguities) = attributes(attrs);
+    let (declared_test, callable_attributes, mut ambiguities) = attributes(attrs);
     let test = declared_test && !inherited.iter().any(|x| x == "method-dispatch-unresolved");
     if !test {
         if attrs.iter().any(|a| a.path().is_ident("should_panic")) {
@@ -327,6 +341,11 @@ fn record_callable(
     bindings.visit_block(block);
     body.shadowed.extend(bindings.0);
     body.visit_block(block);
+    while let Some(function) = body.pending.pop() {
+        let (_, _, attrs) = attributes(&function.attrs);
+        body.diagnostics.extend(attrs);
+        body.visit_block(&function.block);
+    }
     ambiguities.extend(body.diagnostics);
     ambiguities.sort();
     ambiguities.dedup();
@@ -337,33 +356,13 @@ fn record_callable(
         is_test: test,
         ignored: attrs.iter().any(|a| a.path().is_ident("ignore")),
         negative_control: attrs.iter().any(|a| a.path().is_ident("should_panic")),
-        attributes,
+        attributes: callable_attributes,
         identifiers: body.identifiers.into_iter().collect(),
         macro_identifiers: body.macro_identifiers.into_iter().collect(),
         macros: body.macros.into_iter().collect(),
         diagnostics: ambiguities,
     });
     Ok(())
-}
-
-fn module_fact(
-    m: &ItemMod,
-    prefix: &str,
-    inherited: &[String],
-    source: &str,
-    lines: &[usize],
-    callables: &mut Vec<CallableFact>,
-    diagnostics: &mut BTreeSet<String>,
-) -> Result<(), String> {
-    let name = format!("{prefix}{}::", m.ident);
-    let (_, _, mut attrs) = attributes(&m.attrs);
-    attrs.extend_from_slice(inherited);
-    if let Some((_, items)) = &m.content {
-        walk(items, &name, &attrs, source, lines, callables, diagnostics)
-    } else {
-        diagnostics.insert(format!("{name}external-module-unresolved"));
-        Ok(())
-    }
 }
 
 #[derive(Default)]
@@ -533,6 +532,28 @@ fn sample() {
             .identifiers
             .iter()
             .any(|s| s == "method_marker"));
+        Ok(())
+    }
+
+    #[test]
+    fn nested_calls_are_visited_once_with_revisit_diagnostics() -> Result<(), String> {
+        let source = r#"
+#[test] fn check() {
+    fn first() { first_marker(); second(); second(); }
+    fn second() { second_marker(); first(); }
+    first(); first();
+}
+"#;
+        let report = analyze(source, "tests/example.rs")?;
+        let row = &report.callables[0];
+        for marker in ["first_marker", "second_marker"] {
+            assert!(row.identifiers.iter().any(|v| v == marker));
+        }
+        for name in ["first", "second"] {
+            assert!(row
+                .diagnostics
+                .contains(&format!("nested-call-revisited:{name}")));
+        }
         Ok(())
     }
 
