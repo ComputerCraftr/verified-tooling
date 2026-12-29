@@ -1,6 +1,6 @@
 # Documentation
 
-Choose a route based on the task:
+Choose a guide for your task.
 
 - [Usage and CLI](cli.md): standalone and pinned-submodule commands, options,
   failure behavior.
@@ -16,4 +16,9 @@ Choose a route based on the task:
 - [Provenance](provenance.md): source pins and what receipts authenticate.
 - [Support and limits](support.md): explicit coverage and assumptions.
 
-The Rust syntax adapter has its own [guide](../source_ast/rust_syn/README.md).
+## Integration examples
+
+The [ASimpleLife scalar workflow](life-focused-adapter.md) shows how to bind a
+reusable CI job to a pinned submodule and verify every selected result. The
+[Rust syntax adapter](../source_ast/rust_syn/README.md) describes its input and
+report format.

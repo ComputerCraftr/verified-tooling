@@ -1,10 +1,10 @@
 # ASimpleLife scalar adapter
 
-The reusable Rust-focused workflow can replace Life's existing Linux
+ASimpleLife uses the reusable Rust-focused workflow for its Linux
 `scalar-fallback` job. Other platform, quality and release jobs remain
 independent and keep their current obligations.
 
-At the Life candidate commit, track `.github/plans/rust-focused.json` with schema
+Life tracks `.github/plans/rust-focused.json` with schema
 `rust-focused-plan-v1`, profile `release`, and the existing scalar job's four
 selectors: `hashlife::kernels::`, `hashlife::node::packed_leaf::tests::`,
 `eight_distinct_admitted_tiles_use_one_real_h1_wave`, and
@@ -14,9 +14,9 @@ selectors: `hashlife::kernels::`, `hashlife::node::packed_leaf::tests::`,
 that compiled selectors are positive and disjoint, and requires a passing result
 for each. No command text or arbitrary environment comes from the plan.
 
-Change the existing `scalar-fallback` job to call the literal
+The `scalar-fallback` job calls the literal
 `ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@<SHA>` and
-pass only `caller-job: scalar-fallback`. `<SHA>` is the complete commit recorded
+passes only `caller-job: scalar-fallback`. `<SHA>` is the complete commit recorded
 by the caller's `verified_tooling` gitlink. Update the ref and gitlink together.
 The workflow validates the plan against the caller's exact committed bytes.
 

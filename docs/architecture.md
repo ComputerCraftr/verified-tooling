@@ -13,8 +13,9 @@ unchanged installer scripts invoking the former root script and reinstall
 using the command in [development](development.md#commit-policy). Preserve
 any custom or chained hooks.
 
-The Python components use the standard library at runtime. Native source
-adapters and checks also need their documented external tools.
+The base wheel uses the Python standard library. Workflow preflight imports
+PyYAML from the `yaml` extra. Native adapters and checks also need the
+external tools listed in their guides.
 
 `process/python_process.py` supplies `python_argv` modes for source, isolated, remote and intentional controls; environment normalization; `run`, `Popen`, `check_output` and `check_call`; and an optional observer interface. An observer is responsible for its own lifetime, descriptor and process-tree policy. The wrappers do not by themselves prove that descendants have exited. In particular, inherited advisory leases cannot follow a child that closes its descriptors. Windows has no POSIX lease guarantee from this module.
 
