@@ -232,6 +232,18 @@
       ],
       "sha256": "f99f86249b27dc98446a0082a33f121e9816fca0d3a746ef375657df636d5c10"
     },
+    "tests/test_container_lifecycle.py": {
+      "cases": [
+        "test_container_lifecycle.DockerLifecycleTests.test_created_and_running_are_not_terminal",
+        "test_container_lifecycle.DockerLifecycleTests.test_engine_identity_change_after_active_is_unverified",
+        "test_container_lifecycle.DockerLifecycleTests.test_expected_label_is_explicit_and_not_scheduler_specific",
+        "test_container_lifecycle.DockerLifecycleTests.test_only_bound_scheduler_run_can_be_stopped",
+        "test_container_lifecycle.DockerLifecycleTests.test_terminal_and_absent_require_same_engine_twice",
+        "test_container_lifecycle.DockerLifecycleTests.test_terminal_exit_and_ambiguous_listing_are_unverified",
+        "test_container_lifecycle.DockerLifecycleTests.test_wrong_label_missing_engine_and_lost_cid_fail_closed"
+      ],
+      "sha256": "28ff00e60b31e62f54e01e964320e14f04700c0612b00332b64a8aa8891a46c5"
+    },
     "tests/test_dynamic_fixtures.py": {
       "cases": [
         "test_dynamic_fixtures.DynamicFixtureTests.test_expected_cases_and_diagnostics",

@@ -30,3 +30,14 @@ Consult the run for the exact commit before claiming platform coverage.
 `ci_plan.guest_cache_retirement.locked_crate` verifies a regular file against
 the authenticated checkout, target and lockfile. The receipt does not grant
 permission to delete the file. The caller owns storage and resource limits.
+
+
+For an explicitly owned Docker run, `process.container_lifecycle` provides
+`ContainerIdentity`, `observe`, and `stop_owned`. The identity includes the
+full container ID, context, engine ID and exact ownership label. The caller
+must durably record that identity, supervise the client process separately,
+and control clients that could restart a stopped container. Observation
+returns `unknown` when identity or terminal state cannot be verified.
+`stop_owned(identity, expected_label_key=...)` requires the caller's trusted
+label key and a verified active observation; it requests stop but never
+removes a container or proves termination. Re-observe before release.
