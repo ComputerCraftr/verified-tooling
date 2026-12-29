@@ -109,6 +109,27 @@ def select(root: Path, source: str, declaration: str) -> Selection:
         not re.fullmatch(r"(?:[\w-]+/)+test_[\w-]+\.py", p, re.ASCII) for p in selectors
     ) or len(set(selectors)) != len(selectors):
         raise ValueError("invalid test selector")
+    _verify_tree(root, source, driver, selectors, data)
+    python, interpreter = data["python"], data["interpreter"]
+    if (
+        not isinstance(python, str)
+        or not isinstance(interpreter, str)
+        or not re.fullmatch("[0-9a-f]{64}", interpreter)
+    ):
+        raise ValueError("missing interpreter authority")
+    _matrix.Platform("linux", "host", python, "python", "unit").row()
+    return Selection(
+        driver, selectors, count, python, interpreter, digest(declaration.encode())
+    )
+
+
+def _verify_tree(
+    root: Path,
+    source: str,
+    driver: str,
+    selectors: tuple[str, ...],
+    data: dict[str, object],
+) -> None:
     entry = driver.replace(".", "/") + ".py"
     required = frozenset((*selectors, entry, "pyproject.toml"))
     snapshot = _inventory.snapshot_git(
@@ -136,17 +157,6 @@ def select(root: Path, source: str, declaration: str) -> Selection:
         for p in selectors
     ):
         raise ValueError("selection outside declared test roots")
-    python, interpreter = data["python"], data["interpreter"]
-    if (
-        not isinstance(python, str)
-        or not isinstance(interpreter, str)
-        or not re.fullmatch("[0-9a-f]{64}", interpreter)
-    ):
-        raise ValueError("missing interpreter authority")
-    _matrix.Platform("linux", "host", python, "python", "unit").row()
-    return Selection(
-        driver, selectors, count, python, interpreter, digest(declaration.encode())
-    )
 
 
 def _checkout(cache: Path, root: Path, source: str) -> None:
