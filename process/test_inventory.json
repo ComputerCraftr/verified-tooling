@@ -112,9 +112,10 @@
         "test_ci_landing.LandingTests.test_known_empty_branch_rules_are_distinct_from_unknown",
         "test_ci_landing.LandingTests.test_local_or_other_run_preserves_hosted_failure",
         "test_ci_landing.LandingTests.test_never_substitute_a_started_cancelled_or_unrelated_job",
+        "test_ci_landing.LandingTests.test_queued_mac_is_scheduling_advice_only_and_reuses_local_receipt",
         "test_ci_landing.LandingTests.test_required_and_other_checks_are_mandatory"
       ],
-      "sha256": "ce463f73e43c6c8ed8eabef1206560b56d678c482031b1d3b7b1da373ae302b4"
+      "sha256": "b38256ba371297e4c70c543c1e185b78be363cdb93d1f8c56c6c3a7aeef9970d"
     },
     "tests/test_ci_plan.py": {
       "cases": [

@@ -17,6 +17,18 @@ removals. Its caller must independently authenticate hosted CI results and
 refresh `origin/main`; bytes supplied by an untrusted caller are not proof of
 CI origin. A scoped or documentation-only plan does not close this gate.
 
+### Scheduling while a macOS lane is queued
+
+`ci_plan.landing.queued_macos_acquisition` gives scheduling advice for one
+exact selected macOS lane while its authenticated job is queued with no runner
+or steps. The caller authenticates the run and observation and checks for an
+existing authenticated local execution. A matching existing execution prevents
+a duplicate. An unknown lookup must raise rather than report absence.
+
+This advice is not a cancellation, a hosted verdict, or permission to bypass
+branch protection. Landing still requires `assess_landing` and its independently
+authenticated cancellation, coverage and branch-rule checks.
+
 ### Local landing after runner acquisition failure
 
 Use `ci_plan.landing.assess_landing` only outside the hosted verdict. Supply the

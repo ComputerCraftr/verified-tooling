@@ -50,7 +50,7 @@ class TargetReceipt:
     job: str
     target: str
     job_id: int
-    status: Literal["success", "failure", "cancelled", "skipped"]
+    status: Literal["success", "failure", "cancelled", "skipped", "queued"]
     run_id: int
     head_sha: str
     plan_sha256: str

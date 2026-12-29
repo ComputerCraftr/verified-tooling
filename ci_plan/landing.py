@@ -43,6 +43,19 @@ class Landing:
     substitutions: tuple[tuple[int, Execution], ...]
 
 
+@dataclass(frozen=True)
+class AcquisitionEligibility:
+    """Scheduling advice only, never an authenticated cancellation or verdict."""
+
+    job_id: int
+    lane: Lane
+    existing: Execution | None
+
+    @property
+    def should_schedule(self) -> bool:
+        return self.existing is None
+
+
 def _inventory(names: tuple[str, ...]) -> None:
     if (
         not names
@@ -127,6 +140,49 @@ def _validate_matrix(plan: SelectedPlan, run: CIRun, lanes: dict[Key, Lane]) -> 
         raise ValueError("incomplete platform selection")
     targets = {name: tuple(t for job, t in lanes if job == name) for name in selected}
     validate_target_inventory(run, _source(plan, lanes), plan.plan_sha256, targets)
+
+
+def queued_macos_acquisition(
+    plan: SelectedPlan,
+    run: CIRun,
+    lanes: dict[Key, Lane],
+    key: Key,
+    *,
+    observe: Callable[[TargetReceipt], Observation],
+    existing: Callable[[TargetReceipt, Lane], Execution | None],
+) -> AcquisitionEligibility:
+    """Advise scheduling only for an authenticated, unassigned queued Mac lane.
+
+    Caller authenticates the plan, run, scheduler observation and any existing
+    local result. A positive result is not a cancellation or a landing decision.
+    Callback failure is not evidence of absence and must propagate.
+    """
+    _validate_matrix(plan, run, lanes)
+    if key not in lanes:
+        raise ValueError("unknown selected lane")
+    lane = lanes[key]
+    if lane.identity.platform not in ("macos", "darwin"):
+        raise ValueError("expected a macOS lane")
+    _inventory(lane.tests)
+    _inventory(lane.targets)
+    original = next(r for r in run.targets if (r.job, r.target) == key)
+    observation = observe(original)
+    if (
+        original.status != "queued"
+        or observation.receipt != original
+        or observation.reason != "queued_unassigned"
+        or type(observation.runner_id) is not int
+        or observation.runner_id != 0
+        or type(observation.steps) is not int
+        or observation.steps != 0
+    ):
+        raise ValueError("not an unassigned queued runner")
+    prior = existing(original, lane)
+    if prior is not None:
+        if prior.origin != "local":
+            raise ValueError("expected an authenticated local execution")
+        _check_execution(original, lane, prior)
+    return AcquisitionEligibility(original.job_id, lane, prior)
 
 
 def _check_other_jobs(plan: SelectedPlan, results: dict[str, str], run: CIRun) -> None:

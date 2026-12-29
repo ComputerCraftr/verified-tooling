@@ -6,7 +6,14 @@ import hashlib
 import unittest
 
 from ci_plan.acceptance import CIRun, TargetReceipt, validate_targets
-from ci_plan.landing import Execution, Lane, Observation, Landing, assess_landing
+from ci_plan.landing import (
+    Execution,
+    Lane,
+    Observation,
+    Landing,
+    assess_landing,
+    queued_macos_acquisition,
+)
 from ci_plan.plan import Identity
 from ci_plan.verdict import JobSpec, selected_plan
 
@@ -82,6 +89,91 @@ class LandingTests(unittest.TestCase):
             observe=lambda _: observation or self.observation,
             resolve=lambda _, _lane: proof,
         )
+
+    def test_queued_mac_is_scheduling_advice_only_and_reuses_local_receipt(
+        self,
+    ) -> None:
+        queued = replace(self.job, status="queued")
+        observation = Observation(queued, 0, 0, "queued_unassigned")
+        run = CIRun(12, self.source.revision, (queued, self.other))
+        lanes = {("cross", "mac"): self.lane, ("cross", "other"): self.lane}
+
+        def select(item: Observation, prior: Execution | None = None) -> object:
+            return queued_macos_acquisition(
+                self.plan,
+                run,
+                lanes,
+                ("cross", "mac"),
+                observe=lambda _: item,
+                existing=lambda _, _lane: prior,
+            )
+
+        ready = queued_macos_acquisition(
+            self.plan,
+            run,
+            lanes,
+            ("cross", "mac"),
+            observe=lambda _: observation,
+            existing=lambda _, _lane: None,
+        )
+        self.assertTrue(ready.should_schedule)
+        reused = queued_macos_acquisition(
+            self.plan,
+            run,
+            lanes,
+            ("cross", "mac"),
+            observe=lambda _: observation,
+            existing=lambda _, _lane: self.good,
+        )
+        self.assertFalse(reused.should_schedule)
+        self.assertEqual(reused.existing, self.good)
+        for bad in (
+            replace(observation, runner_id=1),
+            replace(observation, steps=1),
+            replace(observation, reason="runner_not_acquired"),
+            replace(observation, receipt=self.other),
+        ):
+            with self.assertRaises(ValueError):
+                select(bad)
+        for prior in (
+            replace(self.good, origin="hosted"),
+            replace(self.good, receipt=replace(self.good.receipt, evidence=b"bad")),
+        ):
+            with self.assertRaises(ValueError):
+                select(observation, prior)
+
+        def unknown(_receipt: TargetReceipt, _lane: Lane) -> Execution | None:
+            raise RuntimeError("receipt store unavailable")
+
+        with self.assertRaisesRegex(RuntimeError, "receipt store unavailable"):
+            queued_macos_acquisition(
+                self.plan,
+                run,
+                lanes,
+                ("cross", "mac"),
+                observe=lambda _: observation,
+                existing=unknown,
+            )
+        nonmac = replace(self.lane, identity=replace(self.source, platform="linux"))
+        with self.assertRaises(ValueError):
+            queued_macos_acquisition(
+                self.plan,
+                run,
+                {("cross", "mac"): nonmac, ("cross", "other"): self.lane},
+                ("cross", "mac"),
+                observe=lambda _: observation,
+                existing=lambda _, _lane: None,
+            )
+        with self.assertRaises(ValueError):
+            assess_landing(
+                self.plan,
+                self.results,
+                run,
+                lanes,
+                required_checks={"quality": "success"},
+                observe=lambda _: observation,
+                resolve=lambda _, _lane: self.good,
+            )
 
     def test_local_or_other_run_preserves_hosted_failure(self) -> None:
         for execution in (self.good, replace(self.good, origin="hosted")):
