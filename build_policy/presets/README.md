@@ -17,3 +17,11 @@ its cognitive-complexity threshold is 25. An explicit config path prevents
 caller-local tidy configuration from silently changing these checks. This is a
 new shared policy and is not an assertion of equivalence to a consumer's prior
 preset.
+
+Select `profile="llvm80"` in `build_policy.clang_format.check_snapshot` or
+`format_source` for LLVM formatting with four-space indentation, four-column
+tab stops and an 80-column limit. `format_preset("llvm80")` provides the same
+absolute path for native CLI adapters. The default profile keeps the existing
+unlimited line width. Both use the same tracked inventory and suppression
+checks. The shared tidy preset also checks single-character variable and
+parameter names without the default loop counter or name exclusions.

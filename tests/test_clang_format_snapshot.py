@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from typing import TypedDict
 
-from build_policy.clang_format import check_snapshot
+from build_policy.clang_format import check_snapshot, format_preset, format_source
 from process import python_process as process
 
 
@@ -49,6 +49,20 @@ class ClangSnapshotTests(unittest.TestCase):
             result = check_snapshot(root, **opts)
             self.assertEqual(result.paths, ("a.c.in", "b.h.in"))
             self.assertEqual(len(result.source_sha256), 64)
+            wrapped = check_snapshot(root, profile="llvm80", **opts)
+            self.assertNotEqual(wrapped.preset_sha256, result.preset_sha256)
+            self.assertEqual(wrapped.source_sha256, result.source_sha256)
+            source = b"void named_function(int first_argument, int second_argument, int third_argument, int fourth_argument);\n"
+            self.assertEqual(
+                format_source("a.cpp", source, clang_format=Path(binary)), source
+            )
+            shorter = format_source(
+                "a.cpp", source, clang_format=Path(binary), profile="llvm80"
+            )
+            self.assertGreater(len(shorter.splitlines()), 1)
+            self.assertLessEqual(max(map(len, shorter.splitlines())), 80)
+            with self.assertRaisesRegex(ValueError, "unknown"):
+                format_preset("../local")
             wrong: Options = opts.copy()
             wrong["expected_version"] = "wrong"
             with self.assertRaises(ValueError):

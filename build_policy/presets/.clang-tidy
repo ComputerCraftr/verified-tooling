@@ -2,3 +2,8 @@ Checks: '-*,google-build-using-namespace,clang-analyzer-*,bugprone-*,performance
 WarningsAsErrors: '*'
 CheckOptions:
   readability-function-cognitive-complexity.Threshold: '25'
+  readability-identifier-length.MinimumParameterNameLength: '2'
+  readability-identifier-length.MinimumVariableNameLength: '2'
+  readability-identifier-length.IgnoredLoopCounterNames: '^$'
+  readability-identifier-length.IgnoredParameterNames: '^$'
+  readability-identifier-length.IgnoredVariableNames: '^$'

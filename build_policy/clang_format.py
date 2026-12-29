@@ -50,11 +50,26 @@ def _hash(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def format_source(path: str, data: bytes, *, clang_format: Path) -> bytes:
+def format_preset(profile: str = "default") -> Path:
+    """Return an absolute repository preset. Profiles never accept a user path."""
+    directory = Path(__file__).resolve().parent / "presets"
+    if profile == "llvm80":
+        directory /= "llvm80"
+    elif profile != "default":
+        raise ValueError("unknown clang-format profile")
+    path = directory / ".clang-format"
+    if path.resolve(strict=True) != path:
+        raise ValueError("linked clang-format preset")
+    return path
+
+
+def format_source(
+    path: str, data: bytes, *, clang_format: Path, profile: str = "default"
+) -> bytes:
     """Format bytes with the pinned repository preset, ignoring local styles."""
     name = _source_name(path)
     executable = clang_format.resolve(strict=True)
-    style = Path(__file__).resolve().parent / "presets" / ".clang-format"
+    style = format_preset(profile)
     result = process.run(
         [str(executable), f"--style=file:{style}", f"--assume-filename={name}"],
         input=data,
@@ -101,6 +116,7 @@ def check_snapshot(
     excluded_gitlinks: frozenset[str],
     clang_format: Path,
     expected_version: str,
+    profile: str = "default",
 ) -> FormatReceipt:
     """Check every tracked selected Git blob and its exact checkout bytes."""
     prefix = (__package__ or "").rpartition(".")[0]
@@ -109,7 +125,7 @@ def check_snapshot(
     )
     root = root.resolve(strict=True)
     executable = clang_format.resolve(strict=True)
-    preset = Path(__file__).resolve().parent / "presets" / ".clang-format"
+    preset = format_preset(profile)
     formatter_hash, preset_hash = _hash(executable), _hash(preset)
     version: str = process.check_output(
         [str(executable), "--version"], text=True, timeout=30
@@ -143,7 +159,10 @@ def check_snapshot(
             or path.read_bytes() != item.data
         ):
             raise ValueError(f"missing, linked or changed tracked C source: {name}")
-        if format_source(name, item.data, clang_format=executable) != item.data:
+        if (
+            format_source(name, item.data, clang_format=executable, profile=profile)
+            != item.data
+        ):
             raise ValueError(f"C formatting differs: {name}")
         encoded = name.encode("utf-8")
         aggregate.update(len(encoded).to_bytes(8, "big"))
