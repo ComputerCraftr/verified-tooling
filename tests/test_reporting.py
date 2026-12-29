@@ -2,6 +2,8 @@
 from contextlib import redirect_stdout
 from io import StringIO
 import os
+import re
+from types import FunctionType
 from pathlib import Path
 import tempfile
 import unittest
@@ -40,6 +42,93 @@ class Reporting(unittest.TestCase):
             stream.getvalue().splitlines(),
             ["::group::a%0A::endgroup::", "::endgroup::"],
         )
+
+    def test_failure_site_only_reports_approved_innermost_basename(self) -> None:
+        def inner() -> None:
+            raise ValueError("private command and path")
+
+        try:
+            inner()
+        except ValueError as error:
+            self.assertEqual(
+                reporting.failure_site(
+                    error, allowed_sources=frozenset({"test_reporting.py"})
+                ),
+                f" at test_reporting.py:{inner.__code__.co_firstlineno + 1}",
+            )
+            self.assertEqual(
+                reporting.failure_site(error, allowed_sources=frozenset({"other.py"})),
+                "",
+            )
+            for invalid in (
+                "../secret.py",
+                "workspace.py\n::error::oops",
+                "\x1b[31mworkspace.py",
+            ):
+                with self.assertRaises(ValueError):
+                    reporting.failure_site(error, allowed_sources=frozenset({invalid}))
+        else:
+            self.fail("fixture did not raise")
+        colored = FunctionType(
+            inner.__code__.replace(co_filename="\x1b[31mworkspace.py"), globals()
+        )
+        try:
+            colored()
+        except ValueError as error:
+            self.assertEqual(
+                reporting.failure_site(
+                    error, allowed_sources=frozenset({"workspace.py"})
+                ),
+                "",
+            )
+        else:
+            self.fail("colored fixture did not raise")
+
+    def test_first_failure_selection_is_bounded_and_inert(self) -> None:
+        def identify(line: str) -> str | None:
+            match = re.fullmatch(
+                r"test ([A-Za-z0-9_][A-Za-z0-9_:/.[\]-]*) \.\.\. FAILED", line
+            )
+            return match[1] if match else None
+
+        failure = reporting.select_failure(
+            "header\n::error::injected\ntest suite/case[1]::part-2 ... FAILED\n"
+            + "after\n"
+            + "z" * 70000
+            + "\ntest later::case ... FAILED\n",
+            identify,
+        )
+        self.assertIsNotNone(failure)
+        assert failure is not None
+        self.assertEqual(failure.line_number, 3)
+        self.assertEqual(failure.identifier, "suite/case[1]::part-2")
+        self.assertEqual(failure.context[:2], ("header", "%3A%3Aerror%3A%3Ainjected"))
+        self.assertTrue(
+            all(len(line) <= 768 and "::" not in line for line in failure.context)
+        )
+        duplicate = "test first::name ... FAILED\ntest first::name ... FAILED\n"
+        repeated = reporting.select_failure(duplicate, identify)
+        assert repeated is not None
+        self.assertEqual(repeated.identifier, "first::name")
+        for text in (
+            "test \x1b[31mbad ... FAILED",
+            "test ::error::oops ... FAILED",
+            "test bad%0A ... FAILED",
+            "test no-result ... ok",
+        ):
+            self.assertIsNone(reporting.select_failure(text, identify))
+        for invalid in (
+            "",
+            "::error::oops",
+            "<script>",
+            "name\n::error::oops",
+            "\x1b[31mname",
+        ):
+            with self.assertRaises(ValueError):
+                reporting.select_failure("line", lambda _: invalid)
+        for before in (-1, 9, True):
+            with self.assertRaises(ValueError):
+                reporting.select_failure("line", identify, before=before)
 
     def test_action_files_reject_extra_records(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Render diagnostics only. Producers retain exit status and validate coverage."""
 
-from collections.abc import Generator
+from collections import deque
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 import os
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -40,6 +42,87 @@ def emit(item: Diagnostic) -> None:
         fields.append(f"line={item.line}")
     suffix = " " + ",".join(fields) if fields else ""
     print(f"::{item.level}{suffix}::{_encode(item.message[:2048])}", flush=True)
+
+
+@dataclass(frozen=True)
+class FailureSelection:
+    """First identified failure with bounded, inert plain-text context."""
+
+    line_number: int
+    identifier: str
+    context: tuple[str, ...]
+
+
+def _context_line(line: str) -> str:
+    clean = "".join(char if char.isprintable() else "?" for char in line[:256])
+    return clean.replace("::", "%3A%3A").replace("##[", "%23%23[")
+
+
+def select_failure(
+    text: str,
+    identify: Callable[[str], str | None],
+    *,
+    before: int = 2,
+    after: int = 2,
+) -> FailureSelection | None:
+    """Select the earliest recognized line, without interpreting child output.
+
+    `identify` must be a trusted recognizer. Lines longer than 4096 characters
+    are not passed to it. Context is bounded, not HTML, and never a verdict.
+    """
+    if not isinstance(text, str) or len(text) > 32 * 1024 * 1024:
+        raise ValueError("invalid diagnostic output")
+    if not callable(identify) or any(
+        type(v) is not int or not 0 <= v <= 8 for v in (before, after)
+    ):
+        raise ValueError("invalid diagnostic selection")
+    previous: deque[str] = deque(maxlen=before)
+    lines = iter(text.splitlines())
+    for number, line in enumerate(lines, 1):
+        identifier = identify(line) if len(line) <= 4096 else None
+        if identifier is None:
+            previous.append(_context_line(line))
+            continue
+        if (
+            type(identifier) is not str
+            or re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_:/.[\]-]{0,239}", identifier)
+            is None
+        ):
+            raise ValueError("invalid diagnostic identifier")
+        context = [*previous, _context_line(line)]
+        for _ in range(after):
+            following = next(lines, None)
+            if following is None:
+                break
+            context.append(_context_line(following))
+        return FailureSelection(number, identifier, tuple(context))
+    return None
+
+
+def failure_site(error: BaseException, *, allowed_sources: frozenset[str]) -> str:
+    """Return only the innermost explicitly approved traceback basename and line.
+
+    This is a bounded diagnostic, not provenance or authorization evidence.
+    Full paths and messages are intentionally omitted.
+    """
+    if type(allowed_sources) is not frozenset or any(
+        not isinstance(name, str)
+        or re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*[.]py", name) is None
+        for name in allowed_sources
+    ):
+        raise ValueError("invalid diagnostic source allowlist")
+    trace = error.__traceback__
+    site = ""
+    count = 0
+    while trace is not None:
+        count += 1
+        if count > 256:
+            return ""
+        name = Path(trace.tb_frame.f_code.co_filename).name
+        if name in allowed_sources:
+            site = f" at {name}:{trace.tb_lineno}"
+        trace = trace.tb_next
+    return site
 
 
 def error(title: str, message: str) -> None:

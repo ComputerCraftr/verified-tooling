@@ -607,10 +607,12 @@
     "tests/test_reporting.py": {
       "cases": [
         "test_reporting.Reporting.test_action_files_reject_extra_records",
+        "test_reporting.Reporting.test_failure_site_only_reports_approved_innermost_basename",
+        "test_reporting.Reporting.test_first_failure_selection_is_bounded_and_inert",
         "test_reporting.Reporting.test_group_closes_without_swallowing_failure",
         "test_reporting.Reporting.test_injected_commands_and_property_delimiters"
       ],
-      "sha256": "c9ccc7f51e288503dadf22197061dcf7633523c1d513af6d78396916c742a99f"
+      "sha256": "66d67063c4b8903fa4c306515d621aa10343890587ceb8b76bc076e8c5fbbec3"
     },
     "tests/test_reusable_targets.py": {
       "cases": [
