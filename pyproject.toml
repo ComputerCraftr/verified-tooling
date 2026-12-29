@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "verified-tooling"
+version = "0.1.0"
+description = "Reusable source, process, and verification tooling"
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+
+[project.optional-dependencies]
+quality = ["ruff==0.17.8", "mypy==2.5.0", "pyright==1.1.414"]
+yaml = ["PyYAML==6.0.3"]
+
+[tool.setuptools]
+packages = [
+  "verified_tooling", "verified_tooling.algorithms", "verified_tooling.build_policy",
+  "verified_tooling.ci_plan", "verified_tooling.git_support", "verified_tooling.host_lease",
+  "verified_tooling.isabelle_format", "verified_tooling.process", "verified_tooling.proof_import",
+  "verified_tooling.quality", "verified_tooling.source_ast",
+  "verified_tooling.build_policy.presets", "verified_tooling.build_policy.presets.llvm80",
+  "verified_tooling.source_ast.rust_syn", "verified_tooling.source_ast.rust_syn.src",
+]
+
+[tool.setuptools.package-dir]
+verified_tooling = "."
+
+[tool.setuptools.package-data]
+verified_tooling = ["ruff.toml", "mypy.ini", "pyrightconfig.json", "requirements-quality.txt"]
+"verified_tooling.build_policy" = ["rust_quality.toml", "presets/.clang-format", "presets/.clang-tidy", "presets/clippy.toml", "presets/llvm80/.clang-format"]
+"verified_tooling.isabelle_format" = ["*.scala", "*.ML"]
+"verified_tooling.process" = ["test_inventory.json"]
+"verified_tooling.quality" = ["baseline.json"]
+"verified_tooling.source_ast" = ["rust_syn/Cargo.toml", "rust_syn/Cargo.lock", "rust_syn/src/*.rs"]

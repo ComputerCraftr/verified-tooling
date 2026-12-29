@@ -296,6 +296,13 @@
       ],
       "sha256": "78aa033801f0dc8e19b25bec942b0eef50a6f81ea9753cd4f8c0b9997e1011ef"
     },
+    "tests/test_installed_package.py": {
+      "cases": [
+        "test_installed_package.InstalledPackageTests.test_modified_or_missing_resource_is_rejected",
+        "test_installed_package.InstalledPackageTests.test_offline_pinned_git_wheel_and_isolated_process"
+      ],
+      "sha256": "14292009444e07e8621e328a7019b77a76c88b38dad57eda8db7916efb3e4389"
+    },
     "tests/test_isabelle_checker.py": {
       "cases": [
         "test_isabelle_checker.CheckerTests.test_bounded_read_retry_and_persistent_instability",

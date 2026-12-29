@@ -30,3 +30,11 @@ checkout instructions and examples.
 Read the [documentation index](docs/index.md) for architecture, scheduling,
 source checks, development and support boundaries. Imported-source pins are in
 [ORIGIN.md](ORIGIN.md); the license is [BSD-3-Clause](LICENSE).
+
+The checkout can also be built as the `verified-tooling` Python distribution.
+The base package has no required runtime dependencies; `verified_tooling.process`
+can be imported without extras. The `quality` extra pins Ruff, mypy and Pyright,
+and the separate `yaml` extra supplies PyYAML for features that parse YAML. An
+installed wheel is not a Git checkout: source-authenticated CI inventory and
+native tests still require their original checkout and toolchains. A source
+revision must be pinned and verified separately from the distribution version.

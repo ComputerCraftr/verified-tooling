@@ -38,6 +38,9 @@ jobs:
       - if: matrix.lane == 'full'
         run: python -B -m process.quality_bootstrap
       - if: matrix.lane == 'full'
+        name: Install pinned offline wheel build backend
+        run: python -B -m pip install --no-compile setuptools==84.2.1
+      - if: matrix.lane == 'full'
         name: Install pinned Rust quality toolchain
         run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
       - if: matrix.lane == 'full'
