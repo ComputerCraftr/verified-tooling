@@ -83,7 +83,8 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(result.returncode, expected)
         config = steps[1]["with"]
         self.assertIn("313-bash", config["cache-after-prepare-key-suffix"])
-        self.assertIn("python313 py313-pip bash", config["prepare"])
+        self.assertIn("python313 bash", config["prepare"])
+        self.assertNotIn("py313-pip", config["prepare"])
         self.assertIn("python312 py312-pip", config["prepare"])
         self.assertNotIn("${{ inputs.python }}", config["prepare"])
 

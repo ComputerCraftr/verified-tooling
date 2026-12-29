@@ -56,7 +56,7 @@ runs:
         prepare: |
           set -eu
           test -z "${GITHUB_TOKEN:-}"
-          env ASSUME_ALWAYS_YES=yes pkg install -y git rust rsync ${{ inputs.python == '3.13' && 'python313 py313-pip bash' || 'python312 py312-pip' }}
+          env ASSUME_ALWAYS_YES=yes pkg install -y git rust rsync ${{ inputs.python == '3.13' && 'python313 bash' || 'python312 py312-pip' }}
           /usr/local/bin/python${{ inputs.python == '3.13' && '3.13' || '3.12' }} -c 'import sys; assert sys.version_info[:2] == (3, ${{ inputs.python == '3.13' && '13' || '12' }})'
           if ! command -v python3 >/dev/null; then
             ln -s /usr/local/bin/python${{ inputs.python == '3.13' && '3.13' || '3.12' }} /usr/local/bin/python3

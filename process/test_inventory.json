@@ -450,7 +450,7 @@
         "test_platform_matrix.PlatformTests.test_prepared_cache_writer_requires_reviewed_repository",
         "test_platform_matrix.PlatformTests.test_published_matrix_distinguishes_guest_from_host"
       ],
-      "sha256": "53def9a4bd892b6387b1f74b059538aee5be60f92727ada6341dcbf5f040f21c"
+      "sha256": "d36902a0a5906f077cd7339142868592b3f8e3dba62317fcf22bf6b12d6570be"
     },
     "tests/test_process_coverage.py": {
       "cases": [
