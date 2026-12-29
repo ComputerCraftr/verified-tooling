@@ -1,3 +1,6 @@
 # Authenticated Python test sources and their inventory must match Git bytes.
 *.py text eol=lf
 process/test_inventory.json text eol=lf
+
+# Consumers authenticate the complete source-free guest bootstrap.
+/.github/actions/freebsd/action.yml text eol=lf
