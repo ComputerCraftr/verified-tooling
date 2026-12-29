@@ -635,7 +635,7 @@
         "test_review.ReviewTests.test_unsupported_platform_refuses_before_read",
         "test_review.ReviewTests.test_wrong_identity_scope_and_bad_file"
       ],
-      "sha256": "4e129edbf73b0fb29166cd6278583f8623d669bfe19f7780ac920177933e7512"
+      "sha256": "df30ff6457e3bb408651f9edb00bee780dd7c53b8dcf690011841f042fcc720b"
     },
     "tests/test_rust_effects.py": {
       "cases": [
