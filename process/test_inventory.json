@@ -426,7 +426,7 @@
         "test_platform_matrix.PlatformTests.test_only_exact_locked_archives_round_trip",
         "test_platform_matrix.PlatformTests.test_published_matrix_distinguishes_guest_from_host"
       ],
-      "sha256": "4f89fab4cda01c897d90e561e39bb3e3c6983b205cb81bc9bf141365ce2e950f"
+      "sha256": "1c7031eb73dd2a2a8383d31da2e3012900df0da8d17d5225b19e6ea53347cac5"
     },
     "tests/test_process_coverage.py": {
       "cases": [

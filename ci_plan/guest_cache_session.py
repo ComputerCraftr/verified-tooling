@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Explicit guest dependency-cache session over caller-owned private paths."""
 
+from dataclasses import replace
 from pathlib import Path
+import tempfile
 from typing import Literal
 
+from .guest_cache import archive_identity
 from .guest_identity import observe_guest
 from .platform_matrix import ArchiveReceipt, Platform, archive_key, transfer_archives
 
@@ -53,3 +56,41 @@ def transfer(
         matched_key=None if collect else key,
         trusted_success=collect,
     )
+
+
+def verify_copyback(
+    platform: Platform,
+    lock: Path,
+    exchange: Path,
+    *,
+    scope: str,
+    dependency_sha256: str,
+    expected_key: str,
+    build_flags_sha256: str,
+) -> ArchiveReceipt:
+    """Reopen only locked archives under the original host-authorized key before save."""
+    if exchange.is_symlink() or exchange.resolve(strict=True) != exchange:
+        raise ValueError("indirect archive exchange")
+    manifest = exchange / "manifest.json"
+    if (
+        manifest.is_symlink()
+        or not manifest.is_file()
+        or manifest.stat().st_size > 1024 * 1024
+    ):
+        raise ValueError("invalid archive exchange manifest")
+    identity = replace(
+        archive_identity(exchange), build_flags_sha256=build_flags_sha256
+    )
+    if archive_key(platform, identity, scope, dependency_sha256) != expected_key:
+        raise ValueError("guest archive copyback differs from staged key")
+    with tempfile.TemporaryDirectory(prefix="verified-guest-copyback-") as tmp:
+        return transfer_archives(
+            platform,
+            identity,
+            lock,
+            exchange,
+            Path(tmp).resolve() / "verified",
+            scope=scope,
+            dependency_sha256=dependency_sha256,
+            matched_key=expected_key,
+        )

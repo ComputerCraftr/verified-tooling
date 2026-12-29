@@ -232,9 +232,7 @@ def create_bundle(
     return len(files), used
 
 
-def _manifest(
-    path: Path, identity: GuestIdentity, trusted_compiled: bool
-) -> list[dict[str, object]]:
+def _read_manifest(path: Path) -> dict[str, object]:
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 4 * 1024 * 1024:
         raise ValueError("invalid cache manifest")
 
@@ -247,7 +245,27 @@ def _manifest(
     data: object = json.loads(path.read_bytes(), object_pairs_hook=unique)
     if not isinstance(data, dict):
         raise ValueError("invalid cache manifest")
-    doc = cast(dict[str, object], data)
+    return cast(dict[str, object], data)
+
+
+def archive_identity(source: Path) -> GuestIdentity:
+    """Read the claimed identity only. Verify against the independently staged key."""
+    raw = _read_manifest(source / "manifest.json").get("identity")
+    if not isinstance(raw, dict):
+        raise ValueError("missing archive identity")
+    fields = dict(cast(dict[str, object], raw))
+    if fields.pop("schema", None) != "verified-guest-cache-identity-v1":
+        raise ValueError("invalid archive identity")
+    try:
+        return GuestIdentity(**cast(dict[str, str], fields))
+    except TypeError as error:
+        raise ValueError("invalid archive identity fields") from error
+
+
+def _manifest(
+    path: Path, identity: GuestIdentity, trusted_compiled: bool
+) -> list[dict[str, object]]:
+    doc = _read_manifest(path)
     if (
         set(doc) != {"schema", "identity", "compiled", "files"}
         or doc["schema"] != "verified-guest-dependencies-v1"

@@ -7,6 +7,7 @@ from typing import Any, cast
 import unittest
 
 from ci_plan.guest_cache import REGISTRY
+from ci_plan.guest_cache_session import verify_copyback
 from ci_plan.guest_identity import GuestIdentity, lock_digest
 from ci_plan.matrix_targets import workflow_targets
 from ci_plan.platform_matrix import Platform, archive_key, matrix, transfer_archives
@@ -104,6 +105,38 @@ class PlatformTests(unittest.TestCase):
                 trusted_success=True,
             )
             self.assertEqual(saved.files, 1)
+            copied = verify_copyback(
+                GUEST,
+                lock,
+                bundle.resolve(),
+                scope="main",
+                dependency_sha256=digest,
+                build_flags_sha256=guest.build_flags_sha256,
+                expected_key=saved.key,
+            )
+            self.assertEqual((copied.files, copied.size), (1, len(b"example")))
+            for key_scope in ("validation", "main"):
+                key = saved.key if key_scope == "validation" else saved.key[:-1]
+                with self.assertRaises(ValueError):
+                    verify_copyback(
+                        GUEST,
+                        lock,
+                        bundle.resolve(),
+                        scope=key_scope,
+                        dependency_sha256=digest,
+                        build_flags_sha256=guest.build_flags_sha256,
+                        expected_key=key,
+                    )
+            with self.assertRaises(ValueError):
+                verify_copyback(
+                    GUEST,
+                    lock,
+                    bundle.resolve(),
+                    scope="main",
+                    dependency_sha256="c" * 64,
+                    build_flags_sha256=guest.build_flags_sha256,
+                    expected_key=saved.key,
+                )
             for key in (
                 saved.key[:-2],
                 archive_key(GUEST, guest, "validation", digest),
