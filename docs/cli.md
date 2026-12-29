@@ -110,3 +110,24 @@ python3 -B isabelle_format/dynamic_fixtures.py --isabelle /path/to/isabelle
 path with `verified_tooling/`. The checks fail on missing or untrusted inputs,
 unresolved sessions or changed snapshots. Their lexical and session-structure
 limits are described in [Isabelle source comparisons](isabelle.md).
+
+## Published source audit
+
+Use `python -IB -m verified_tooling.git_support.source_revision` from an
+installed base wheel. Set `--repo` to a full local repository, `--origin` to
+the approved public GitHub HTTPS URL and `--anchor` to the earliest approved
+ancestor on main. Use an operator-owned cache on the executor. Keep its Git
+configuration trusted and credentials out of the environment.
+
+* `current` requires a clean checkout of the published main tip and the
+  exact clean `verified_tooling` gitlink. It emits the commit, tree, pin and
+  SHA-256 of a canonical Git tree manifest. The digest covers Git identities,
+  not a compressed transfer archive.
+* `verify COMMIT` reproduces that identity from published history even after
+  the checkout advances. It does not authorize uncommitted inputs.
+* `--input-env NAME audit` reads the canonical source envelope from the file
+  named by the local environment variable, fetches the fixed main ref and
+  checks Git object connectivity. `--input-env NAME validate OUTPUT` checks
+  the result against the immutable request and inventory. The envelope also
+  binds positive integer cpu, memory, disk and timeout limits. The executor
+  must enforce its own budget. Neither command executes checkout code.

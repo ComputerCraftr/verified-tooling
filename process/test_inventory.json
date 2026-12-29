@@ -615,6 +615,13 @@
       ],
       "sha256": "df6fd3dae19376871ff51865d8a21e9ab55074aa9f85829c6e6a1070663e38f6"
     },
+    "tests/test_source_revision.py": {
+      "cases": [
+        "test_source_revision.SourceRevisionTests.test_connectivity_and_tampered_evidence",
+        "test_source_revision.SourceRevisionTests.test_real_history_and_clean_checkout"
+      ],
+      "sha256": "a2a2060ab8ca2aafe336e9b2c9ac06b9dcb98097f7885262a57d6ff20c6c35a2"
+    },
     "tests/test_structural_catalog.py": {
       "cases": [
         "test_structural_catalog.StructuralCatalogTests.test_git_targets_and_exclusions_are_explicit",
