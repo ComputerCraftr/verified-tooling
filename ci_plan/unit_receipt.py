@@ -300,23 +300,14 @@ def _node(case: ET.Element, files: dict[str, str], key: str) -> tuple[str, str, 
     return node, file, name
 
 
-def parse_suite(
-    data: bytes,
-    selectors: tuple[str, ...] | None,
-    node_property: str,
+def _collection(
+    suite: ET.Element,
+    manifest_property: str | None,
     expected_nodes: tuple[str, ...] | None,
-    *,
-    manifest_property: str | None = None,
-    require_wrapper: bool = False,
-    required: tuple[str, ...] = (),
-) -> PassedSuite:
-    """Require one passing worker report covering the independent exact collection."""
-    root, suites = _suites(data)
-    wrapped = root.tag == "testsuites"
-    if len(suites) != 1 or (require_wrapper and not wrapped):
-        raise ValueError("expected one wrapped worker suite")
+) -> tuple[str, ...]:
+    """Validate collection identity before deriving any selector paths."""
     if manifest_property is not None:
-        raw: object = json.loads(_property(suites[0], manifest_property))
+        raw: object = json.loads(_property(suite, manifest_property))
         if not isinstance(raw, list) or not all(
             isinstance(n, str) and n for n in cast(list[object], raw)
         ):
@@ -333,6 +324,25 @@ def parse_suite(
         or len(set(expected_nodes)) != len(expected_nodes)
     ):
         raise ValueError("one complete collection required")
+    return expected_nodes
+
+
+def parse_suite(
+    data: bytes,
+    selectors: tuple[str, ...] | None,
+    node_property: str,
+    expected_nodes: tuple[str, ...] | None,
+    *,
+    manifest_property: str | None = None,
+    require_wrapper: bool = False,
+    required: tuple[str, ...] = (),
+) -> PassedSuite:
+    """Require one passing worker report covering the independent exact collection."""
+    root, suites = _suites(data)
+    wrapped = root.tag == "testsuites"
+    if len(suites) != 1 or (require_wrapper and not wrapped):
+        raise ValueError("expected one wrapped worker suite")
+    expected_nodes = _collection(suites[0], manifest_property, expected_nodes)
     if selectors is None:
         if manifest_property is None:
             raise ValueError("manifest required to derive selectors")
