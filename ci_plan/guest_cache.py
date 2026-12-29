@@ -9,6 +9,7 @@ forgery. Cargo remains responsible for deciding whether a restored unit is fresh
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -23,12 +24,12 @@ LIMIT = 256 * 1024 * 1024
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 
 
-def archive_digest(path: Path) -> str:
+def _digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def archive_regular(root: Path, path: Path) -> bool:
+def _regular(root: Path, path: Path) -> bool:
     return (
         path.is_relative_to(root)
         and path.is_file()
@@ -38,6 +39,19 @@ def archive_regular(root: Path, path: Path) -> bool:
             if item.is_relative_to(root)
         )
     )
+
+
+def verify_archive(archive: Path, expected: str) -> os.stat_result:
+    """Authenticate one unlinked regular archive and return its observed identity."""
+    before = archive.lstat()
+    if (
+        not _regular(archive.parent, archive)
+        or before.st_nlink != 1
+        or not 0 < before.st_size <= LIMIT
+        or _digest(archive) != expected
+    ):
+        raise ValueError("archive differs from locked source")
+    return before
 
 
 def _roots(source: Path, destination: Path) -> tuple[Path, Path]:
@@ -114,9 +128,9 @@ def _groups(
             re.fullmatch(r"index\.crates\.io-[a-f0-9]{16}", path.parent.name)
             and path.name in archives
         ):
-            if not archive_regular(root, path) or path.stat().st_size > limit:
+            if not _regular(root, path) or path.stat().st_size > limit:
                 raise ValueError(f"invalid locked archive: {path.name}")
-            if archive_digest(path) != archives[path.name]:
+            if _digest(path) != archives[path.name]:
                 raise ValueError(f"invalid locked archive: {path.name}")
             groups.append([path])
     if not compiled:
@@ -148,7 +162,7 @@ def _groups(
             outputs / item
             for item in (f"lib{stem}.rlib", f"lib{stem}.rmeta", f"{stem}.d")
         ]
-        if all(archive_regular(root, path) for path in files):
+        if all(_regular(root, path) for path in files):
             groups.append(files)
     return groups
 
@@ -185,12 +199,12 @@ def create_bundle(
                 rel = path.relative_to(source)
                 output = stage / rel
                 output.parent.mkdir(parents=True, exist_ok=True)
-                digest = archive_digest(path)
+                digest = _digest(path)
                 shutil.copy2(path, output)
                 if (
-                    not archive_regular(stage, output)
+                    not _regular(stage, output)
                     or output.stat().st_size != expected_size
-                    or archive_digest(output) != digest
+                    or _digest(output) != digest
                 ):
                     raise ValueError("dependency changed while copying")
                 files.append(
@@ -297,9 +311,9 @@ def restore_bundle(
         used += size
         if (
             used > limit
-            or not archive_regular(source, path)
+            or not _regular(source, path)
             or path.stat().st_size != size
-            or archive_digest(path) != row["sha256"]
+            or _digest(path) != row["sha256"]
         ):
             raise ValueError("cache file mismatch")
         names[name] = row
@@ -326,7 +340,7 @@ def restore_bundle(
             output = stage / name
             output.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source / name, output)
-            if archive_digest(output) != row["sha256"]:
+            if _digest(output) != row["sha256"]:
                 raise ValueError("cache changed while restoring")
         if destination.exists() or destination.is_symlink():
             raise ValueError("cache destination appeared during transfer")

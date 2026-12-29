@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from .guest import authenticate_checkout
-from .guest_cache import LIMIT, archive_digest, archive_regular, locked_archives
+from .guest_cache import locked_archives, verify_archive
 from .guest_identity import GuestIdentity
 from .plan import Identity
 
@@ -20,14 +20,7 @@ def locked_crate(
     checksums = locked_archives(root / "Cargo.lock", guest)
     if archive.name not in checksums or archive.resolve(strict=True) != archive:
         raise ValueError("archive outside authenticated lock or indirect path")
-    before = archive.lstat()
-    if (
-        not archive_regular(archive.parent, archive)
-        or before.st_nlink != 1
-        or not 0 < before.st_size <= LIMIT
-        or archive_digest(archive) != checksums[archive.name]
-    ):
-        raise ValueError("archive differs from locked source")
+    before = verify_archive(archive, checksums[archive.name])
     authenticate_checkout(root, source)
     after = archive.lstat()
     if (before.st_dev, before.st_ino, before.st_mtime_ns, before.st_ctime_ns) != (
