@@ -12,7 +12,9 @@ from typing import cast
 
 from . import python_process as process
 
-BOOTSTRAP = "34e6b3559304c4215952709ed21ffd26f9c779b4"
+# First pushes have no parent event. Anchor them at a qualified main that
+# includes the reviewed transfer of scheduler controls to Dispatch Core.
+BOOTSTRAP = "257afbe8018ec9e9b5ad412a0e33a8229ab97c6e"
 BUNDLE = "process-coverage.bundle"
 CONTEXT = "process-coverage.json"
 
