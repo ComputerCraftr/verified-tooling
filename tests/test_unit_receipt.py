@@ -5,7 +5,7 @@ import hashlib
 import json
 import unittest
 
-from ci_plan.unit_receipt import verify
+from ci_plan.unit_receipt import Collection, verify, verify_collection
 
 
 class UnitReceiptTests(unittest.TestCase):
@@ -116,3 +116,50 @@ class UnitReceiptTests(unittest.TestCase):
                 self.assertRaises(ValueError),
             ):
                 verify(data, selectors, count)
+
+    def test_source_bound_collection_and_anchor(self) -> None:
+        from xml.etree import ElementTree as xml
+
+        paths = ("tests/alpha.py",)
+        names = ["test_old", "test_new[1/2]"]
+        nodes = [paths[0] + "::" + n for n in names]
+        source, tree = "a" * 40, "b" * 40
+        suite = xml.Element(
+            "testsuite", tests="2", failures="0", skipped="0", errors="0"
+        )
+        props = xml.SubElement(suite, "properties")
+        for stage in ("before", "after"):
+            for key, value in (("commit", source), ("tree", tree), ("dirty", "false")):
+                xml.SubElement(
+                    props, "property", name=f"pkg_git_{key}_{stage}", value=value
+                )
+        xml.SubElement(
+            props, "property", name="pkg_test_manifest", value=json.dumps(nodes)
+        )
+        for name, node in zip(names, nodes, strict=True):
+            case = xml.SubElement(suite, "testcase", classname="tests.alpha", name=name)
+            xml.SubElement(
+                xml.SubElement(case, "properties"),
+                "property",
+                name="pkg_nodeid",
+                value=node,
+            )
+        data = xml.tostring(suite)
+        baseline = hashlib.sha256(b'[["tests.alpha","test_old"]]').hexdigest()
+        policy = Collection("pkg", "f" * 64, baseline)
+        anchor = {(paths[0], names[0])}
+        self.assertEqual(
+            verify_collection(data, paths, policy, source, tree, anchor)[2], 2
+        )
+        for bad in (
+            data.replace(b"test_old", b"test_removed"),
+            data.replace(b"test_new[1/2]", b"unexpected", 1),
+            data.replace(b"test_new[1/2]", b"test_old"),
+            data.replace(b"false", b"true"),
+            data.replace(tree.encode(), source.encode(), 1),
+            data.replace(b"pkg_nodeid", b"missing"),
+            data.replace(b'skipped="0"', b'skipped="1"'),
+            data.replace(b'tests="2"', b'tests="0"'),
+        ):
+            with self.assertRaises(ValueError):
+                verify_collection(bad, paths, policy, source, tree, anchor)

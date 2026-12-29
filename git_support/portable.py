@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ast
 import hashlib
 import importlib
 import json
@@ -65,10 +66,46 @@ def digest(data: bytes) -> str:
 class Selection:
     driver: str
     selectors: tuple[str, ...]
-    expected: int
+    expected: int | None
+    collection: str | None
     python: str
     interpreter: str
     declaration: str
+
+
+def _collection(raw: str) -> tuple[str, str, str]:
+    data = json.loads(raw)
+    if set(data) != {"prefix", "collector_sha256", "anchor_cases"}:
+        raise ValueError("unexpected collection authority")
+    prefix, collector, cases = (
+        data["prefix"],
+        data["collector_sha256"],
+        data["anchor_cases"],
+    )
+    if not isinstance(prefix, str) or not re.fullmatch("[a-z_]{1,64}", prefix):
+        raise ValueError("invalid property namespace")
+    if not all(
+        isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
+        for v in (collector, cases)
+    ):
+        raise ValueError("invalid collector or anchor digest")
+    return prefix, collector, cases
+
+
+def _anchor_names(repo: Repository, selectors: tuple[str, ...]) -> set[tuple[str, str]]:
+    snapshot = _inventory.snapshot_git(
+        repo.root,
+        repo.anchor,
+        targets=frozenset(selectors),
+        excluded_gitlinks=frozenset({"verified_tooling"}),
+    )
+    return {
+        (f.entry.path, node.name)
+        for f in snapshot.files
+        for node in ast.parse(f.data).body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name.startswith("test_")
+    }
 
 
 def select(root: Path, source: str, declaration: str) -> Selection:
@@ -91,16 +128,20 @@ def select(root: Path, source: str, declaration: str) -> Selection:
     }:
         raise ValueError("unexpected unit authority")
     driver, paths, count = data["driver"], data["selectors"], data["expected"]
+    collection = None
+    if isinstance(count, dict):
+        collection = json.dumps(count, sort_keys=True, separators=(",", ":"))
+        _, collector, _ = _collection(collection)
+        if digest(git_bytes(root, "show", source + ":tests/conftest.py")) != collector:
+            raise ValueError("unapproved collection harness")
+        count = None
+    elif type(count) is not int or count <= 0:
+        raise ValueError("missing unit targets")
     if not isinstance(driver, str) or not re.fullmatch(
         r"[a-z_]\w*(?:\.[a-z_]\w*)+", driver, re.ASCII
     ):
         raise ValueError("invalid unit adapter")
-    if (
-        not isinstance(paths, list)
-        or not 1 <= len(cast(list[object], paths)) <= 32
-        or type(count) is not int
-        or count <= 0
-    ):
+    if not isinstance(paths, list) or not 1 <= len(cast(list[object], paths)) <= 32:
         raise ValueError("missing unit targets")
     if not all(isinstance(p, str) for p in cast(list[object], paths)):
         raise ValueError("test paths must be strings")
@@ -119,7 +160,13 @@ def select(root: Path, source: str, declaration: str) -> Selection:
         raise ValueError("missing interpreter authority")
     _matrix.Platform("linux", "host", python, "python", "unit").row()
     return Selection(
-        driver, selectors, count, python, interpreter, digest(declaration.encode())
+        driver,
+        selectors,
+        count,
+        collection,
+        python,
+        interpreter,
+        digest(declaration.encode()),
     )
 
 
@@ -294,16 +341,31 @@ def execute(
         or not 0 < report.stat().st_size <= 8388608
     ):
         raise ValueError("invalid unit receipt")
-    cases = _receipt.verify(report.read_bytes(), policy.selectors, policy.expected)
+    data = report.read_bytes()
+    manifest = None
+    if policy.collection is not None:
+        cases, manifest, passed = _receipt.verify_collection(
+            data,
+            policy.selectors,
+            _receipt.Collection(*_collection(policy.collection)),
+            ids["source"],
+            ids["tree"],
+            _anchor_names(repo, policy.selectors),
+        )
+    else:
+        cases = _receipt.verify(data, policy.selectors, policy.expected)
+        passed = policy.expected
     result: dict[str, object] = dict(
         schema="portable-unit-v1",
         **ids,
         request=digest(raw),
         declaration=policy.declaration,
         cases=cases,
-        passed=policy.expected,
+        passed=passed,
         python=policy.python,
     )
+    if manifest is not None:
+        result.update(schema="portable-unit-v2", collection=manifest)
     if output is not None and output.read_bytes() != wire(result):
         raise ValueError("unit validation disagreement")
     return result

@@ -669,11 +669,12 @@
     "tests/test_source_revision.py": {
       "cases": [
         "test_source_revision.SourceRevisionTests.test_connectivity_and_tampered_evidence",
+        "test_source_revision.SourceRevisionTests.test_pinned_collection_rejects_harness_drift",
         "test_source_revision.SourceRevisionTests.test_real_history_and_clean_checkout",
         "test_source_revision.SourceRevisionTests.test_real_isolated_execution_and_validation",
         "test_source_revision.SourceRevisionTests.test_tracked_unit_roots_restrict_operator_policy"
       ],
-      "sha256": "e5a39cbf6c202686050ccfc0daccd9e7361de484288d69ce2f3cbf1e6d3a67eb"
+      "sha256": "e076d0e5bfb6be1d81550c553dc4ce3ea6304e2e809f78fb9b422814185bbb15"
     },
     "tests/test_structural_catalog.py": {
       "cases": [
@@ -697,10 +698,11 @@
       "cases": [
         "test_unit_receipt.UnitReceiptTests.test_rejects_bad_selection_and_wrong_expected",
         "test_unit_receipt.UnitReceiptTests.test_rejects_missing_duplicate_extra_and_inconsistent_results",
+        "test_unit_receipt.UnitReceiptTests.test_source_bound_collection_and_anchor",
         "test_unit_receipt.UnitReceiptTests.test_suite_and_case_properties_cannot_hide_status",
         "test_unit_receipt.UnitReceiptTests.test_valid_pytest_and_order_independent_digest"
       ],
-      "sha256": "078dfa6e106aea7514284f4ca5ccb3aefe1198eb6130e4d9551385de56fde226"
+      "sha256": "4d28c84248d8d33ff70b675864868cc70b40ae494fb57058668aa1836d2ca2e9"
     },
     "tests/test_windows_job.py": {
       "cases": [

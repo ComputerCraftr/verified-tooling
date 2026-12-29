@@ -129,6 +129,24 @@ class SourceRevisionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 select(self.root, self.tip, wire(policy | {name: bad}).decode().strip())
 
+    def test_pinned_collection_rejects_harness_drift(self) -> None:
+        policy = self.prepare_unit()
+        harness = self.root / "tests/conftest.py"
+        harness.write_bytes(b"# trusted collection")
+        git_bytes(self.root, "add", "tests/conftest.py")
+        commit = self.commit("collector")
+        policy["expected"] = dict(
+            prefix="pkg",
+            collector_sha256=digest(harness.read_bytes()),
+            anchor_cases="a" * 64,
+        )
+        declaration = wire(policy).decode().strip()
+        self.assertIsNone(select(self.root, commit, declaration).expected)
+        harness.write_bytes(b"# changed collection")
+        git_bytes(self.root, "add", "tests/conftest.py")
+        with self.assertRaisesRegex(ValueError, "unapproved collection"):
+            select(self.root, self.commit("changed"), declaration)
+
     @unittest.skipUnless(
         sys.platform == "linux" and platform.machine() == "x86_64",
         "native Linux x86_64 unit capability",

@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import json
 import re
+from typing import cast
 import xml.etree.ElementTree as ET
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -94,15 +96,7 @@ def _suite(suite: ET.Element, modules: tuple[str, ...]) -> list[tuple[str, str, 
     return cases
 
 
-def verify(data: bytes, selectors: tuple[str, ...], expected: int) -> str:
-    """Verify every selected pytest file has only successful, unique cases.
-
-    The caller independently authenticates the selected source inventory and
-    expected test count. The digest is over sorted JSON pairs, not test output.
-    """
-    modules = _selectors(selectors)
-    if type(expected) is not int or not 0 < expected <= MAX_CASES:
-        raise ValueError("invalid expected case count")
+def _suites(data: bytes) -> tuple[ET.Element, list[ET.Element]]:
     if type(data) is not bytes or len(data) > MAX_BYTES or b"<!" in data:
         raise ValueError("invalid or unsafe JUnit XML")
     try:
@@ -115,6 +109,29 @@ def verify(data: bytes, selectors: tuple[str, ...], expected: int) -> str:
         suites = list(root)
     else:
         raise ValueError("missing JUnit suites")
+    return root, suites
+
+
+def _identity_digest(identities: list[tuple[str, str]]) -> str:
+    canonical = json.dumps(sorted(identities), ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("ascii")).hexdigest()
+
+
+def verify(data: bytes, selectors: tuple[str, ...], expected: int) -> str:
+    """Verify the exact fixed case count and all selected modules."""
+    if type(expected) is not int or not 0 < expected <= MAX_CASES:
+        raise ValueError("invalid expected case count")
+    root, suites = _suites(data)
+    return _verify(root, suites, selectors, expected)
+
+
+def _verify(
+    root: ET.Element,
+    suites: list[ET.Element],
+    selectors: tuple[str, ...],
+    expected: int,
+) -> str:
+    modules = _selectors(selectors)
     cases = [case for suite in suites for case in _suite(suite, modules)]
     identities = [(cls, name) for cls, name, _ in cases]
     if len(cases) != expected or len(set(identities)) != len(cases):
@@ -131,5 +148,74 @@ def verify(data: bytes, selectors: tuple[str, ...], expected: int) -> str:
             value = _count(root, key, required=False)
             if value is not None and value != actual:
                 raise ValueError("JUnit aggregate count mismatch")
-    canonical = json.dumps(sorted(identities), ensure_ascii=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("ascii")).hexdigest()
+    return _identity_digest(identities)
+
+
+@dataclass(frozen=True)
+class Collection:
+    prefix: str
+    collector_sha256: str
+    anchor_cases: str
+
+
+def _property(element: ET.Element, name: str) -> str:
+    values = [
+        p.get("value")
+        for p in element.findall("./properties/property")
+        if p.get("name") == name
+    ]
+    if len(values) != 1 or not values[0]:
+        raise ValueError(f"missing or duplicate collection property {name}")
+    return values[0]
+
+
+def _manifest(suite: ET.Element, prefix: str, source: str, tree: str) -> set[str]:
+    for stage in ("before", "after"):
+        for key, value in (("commit", source), ("tree", tree), ("dirty", "false")):
+            if _property(suite, f"{prefix}_git_{key}_{stage}") != value:
+                raise ValueError("stale or dirty collection")
+    raw: object = json.loads(_property(suite, prefix + "_test_manifest"))
+    if not isinstance(raw, list) or not 0 < len(cast(list[object], raw)) <= MAX_CASES:
+        raise ValueError("empty or invalid collection")
+    nodes = cast(list[str], raw)
+    if any(type(node) is not str or not node for node in nodes) or len(
+        set(nodes)
+    ) != len(nodes):
+        raise ValueError("duplicate or invalid collection identity")
+    return set(nodes)
+
+
+def verify_collection(
+    data: bytes,
+    selectors: tuple[str, ...],
+    policy: Collection,
+    source: str,
+    tree: str,
+    anchor: set[tuple[str, str]],
+) -> tuple[str, str, int]:
+    """Bind the pre-execution collection and every individual terminal identity."""
+    root, suites = _suites(data)
+    if len(suites) != 1:
+        raise ValueError("expected one authoritative collection")
+    suite = suites[0]
+    nodes = _manifest(suite, policy.prefix, source, tree)
+    cases = _verify(root, suites, selectors, len(nodes))
+    files = dict(zip(_selectors(selectors), selectors, strict=True))
+    retained: list[tuple[str, str]] = []
+    remaining = nodes.copy()
+    for case in suite.findall("testcase"):
+        module, name = case.attrib["classname"], case.attrib["name"]
+        node = _property(case, policy.prefix + "_nodeid")
+        if (
+            module not in files
+            or node != files[module] + "::" + name
+            or node not in remaining
+        ):
+            raise ValueError("unexpected or duplicate node identity")
+        remaining.remove(node)
+        if (files[module], name.partition("[")[0]) in anchor:
+            retained.append((module, name))
+    if remaining or not retained or _identity_digest(retained) != policy.anchor_cases:
+        raise ValueError("missing or changed baseline cases require review")
+    canonical = json.dumps(sorted(nodes), separators=(",", ":")).encode("ascii")
+    return cases, hashlib.sha256(canonical).hexdigest(), len(nodes)
