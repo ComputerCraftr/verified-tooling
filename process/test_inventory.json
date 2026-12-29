@@ -315,9 +315,10 @@
         "test_guardian_portable.PortableGuardianTests.test_peer_credentials_refuse_non_linux",
         "test_guardian_portable.PortableGuardianTests.test_permit_refuses_changed_owner_request_or_deadline",
         "test_guardian_portable.PortableGuardianTests.test_sealed_mount_requires_exact_read_only_unsubmounted_root",
+        "test_guardian_portable.PortableGuardianTests.test_tree_digest_keeps_sorted_postorder_and_refuses_aliases",
         "test_guardian_portable.PortableGuardianTests.test_unprivileged_process_cannot_issue_permit"
       ],
-      "sha256": "6bb1428f97d01f45fdaace7f9ae51a64ef0382fe39b83819eb53b41f1517e060"
+      "sha256": "078859ec986ff63a790870e46eb19df412fcceddc63f554bd3b4c6cc5cb4a94c"
     },
     "tests/test_guardian_proof.py": {
       "cases": [

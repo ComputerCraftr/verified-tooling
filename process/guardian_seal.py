@@ -17,8 +17,15 @@ def measure(root: Path) -> str:
     result = sha256()
     device = root.stat().st_dev
 
-    def visit(folder: Path) -> None:
-        for item in sorted(folder.iterdir()):
+    pending: list[tuple[Path, os.stat_result | None]] = [
+        (item, None) for item in reversed(sorted(root.iterdir()))
+    ]
+    while pending:
+        item, recorded = pending.pop()
+        if recorded is not None:
+            meta = recorded
+            content = ""
+        else:
             meta = item.lstat()
             if not _owned(meta) or meta.st_dev != device or meta.st_mode & 0o6022:
                 raise ValueError("mutable or privileged snapshot node")
@@ -30,17 +37,18 @@ def measure(root: Path) -> str:
                         digest.update(chunk)
                 content = digest.hexdigest()
             elif stat.S_ISDIR(meta.st_mode):
-                visit(item)
+                pending.append((item, meta))
+                pending.extend(
+                    (child, None) for child in reversed(sorted(item.iterdir()))
+                )
+                continue
             else:
                 raise ValueError("unsupported snapshot node")
-            result.update(
-                json.dumps(
-                    [str(item.relative_to(root)), meta.st_mode, content]
-                ).encode()
-                + b"\n"
-            )
+        result.update(
+            json.dumps([str(item.relative_to(root)), meta.st_mode, content]).encode()
+            + b"\n"
+        )
 
-    visit(root)
     return result.hexdigest()
 
 

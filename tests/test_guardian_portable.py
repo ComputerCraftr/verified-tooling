@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Unprivileged, host-independent guardian parsing and authority checks."""
 
+import hashlib
+import json
 import os
 import socket
 import sys
+import tempfile
 import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from process import guardian_seal, guardian_service
 
@@ -24,6 +28,30 @@ class PortableGuardianTests(unittest.TestCase):
         ):
             with self.subTest(mount=bad), self.assertRaises(ValueError):
                 guardian_seal.runtime_mount(root, bad)
+
+    def test_tree_digest_keeps_sorted_postorder_and_refuses_aliases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            nested = root / "a"
+            nested.mkdir()
+            leaf = nested / "item"
+            leaf.write_bytes(b"payload")
+            sibling = root / "z"
+            sibling.write_bytes(b"other")
+            entries = [
+                ["a/item", leaf.stat().st_mode, hashlib.sha256(b"payload").hexdigest()],
+                ["a", nested.stat().st_mode, ""],
+                ["z", sibling.stat().st_mode, hashlib.sha256(b"other").hexdigest()],
+            ]
+            expected = hashlib.sha256(
+                b"".join(json.dumps(row).encode() + b"\n" for row in entries)
+            ).hexdigest()
+            with patch.object(guardian_seal, "_owned", return_value=True):
+                self.assertEqual(guardian_seal.measure(root), expected)
+                alias = root / "link"
+                alias.symlink_to(leaf)
+                with self.assertRaises(ValueError):
+                    guardian_seal.measure(root)
 
     def test_permit_refuses_changed_owner_request_or_deadline(self) -> None:
         item = guardian_service.Permit(
