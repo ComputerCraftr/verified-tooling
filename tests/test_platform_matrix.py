@@ -67,22 +67,85 @@ class PlatformTests(unittest.TestCase):
             ("15.2", "x86_64", "3.12", 1),
             ("15.1", "arm64", "3.12", 1),
         ):
-            result = process.run(
-                ["bash", "-c", script],
-                env=os.environ
-                | {
-                    "GUEST_RELEASE": release,
-                    "GUEST_ARCH": arch,
-                    "GUEST_PYTHON": python,
-                },
-                capture_output=True,
-            )
+            with tempfile.NamedTemporaryFile() as output:
+                result = process.run(
+                    ["bash", "-c", script],
+                    env=os.environ
+                    | {
+                        "GUEST_RELEASE": release,
+                        "GUEST_ARCH": arch,
+                        "GUEST_PYTHON": python,
+                        "CACHE_WRITER_REPOSITORY": "",
+                        "GITHUB_OUTPUT": output.name,
+                    },
+                    capture_output=True,
+                )
             self.assertEqual(result.returncode, expected)
         config = steps[1]["with"]
         self.assertIn("313-bash", config["cache-after-prepare-key-suffix"])
         self.assertIn("python313 py313-pip bash", config["prepare"])
         self.assertIn("python312 py312-pip", config["prepare"])
         self.assertNotIn("${{ inputs.python }}", config["prepare"])
+
+    def test_prepared_cache_writer_requires_reviewed_repository(self) -> None:
+        path = (
+            Path(__file__).resolve().parents[1] / ".github/actions/freebsd/action.yml"
+        )
+        action = cast(
+            dict[str, Any], yaml.load(path.read_bytes(), Loader=yaml.BaseLoader)
+        )
+        steps = action["runs"]["steps"]
+        self.assertEqual(action["inputs"]["cache-writer-repository"]["default"], "")
+        self.assertEqual(
+            steps[1]["with"]["cache-after-prepare"],
+            "${{ steps.profile.outputs.cache-write == 'true' }}",
+        )
+        self.assertEqual(
+            steps[1]["with"]["disable-cache"],
+            "${{ steps.profile.outputs.cache-write != 'true' }}",
+        )
+        for trusted, repository, event, ref, status, expected in (
+            ("", "Org/Life", "push", "refs/heads/main", 0, "false"),
+            ("Org/Life", "Org/Life", "push", "refs/heads/main", 0, "true"),
+            (
+                "Org/Life",
+                "Org/Life",
+                "push",
+                "refs/heads/codex/validate-marked-default",
+                0,
+                "true",
+            ),
+            ("Org/Life", "Fork/Life", "push", "refs/heads/main", 0, "false"),
+            ("Org/Life", "Org/Life", "pull_request", "refs/heads/main", 0, "false"),
+            ("Org/Life", "Org/Life", "push", "refs/heads/topic", 0, "false"),
+            ("Org/Life;id", "Org/Life;id", "push", "refs/heads/main", 1, ""),
+        ):
+            with (
+                self.subTest(
+                    trusted=trusted, repository=repository, event=event, ref=ref
+                ),
+                tempfile.NamedTemporaryFile() as output,
+            ):
+                result = process.run(
+                    ["bash", "-c", steps[0]["run"]],
+                    env=os.environ
+                    | {
+                        "GUEST_RELEASE": "15.1",
+                        "GUEST_ARCH": "x86_64",
+                        "GUEST_PYTHON": "3.12",
+                        "CACHE_WRITER_REPOSITORY": trusted,
+                        "GITHUB_REPOSITORY": repository,
+                        "GITHUB_EVENT_NAME": event,
+                        "GITHUB_REF": ref,
+                        "GITHUB_OUTPUT": output.name,
+                    },
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, status)
+                self.assertEqual(
+                    Path(output.name).read_text(),
+                    f"cache-write={expected}\n" if expected else "",
+                )
 
     def test_only_exact_locked_archives_round_trip(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

@@ -436,9 +436,10 @@
       "cases": [
         "test_platform_matrix.PlatformTests.test_action_profile_validation_and_fixed_commands",
         "test_platform_matrix.PlatformTests.test_only_exact_locked_archives_round_trip",
+        "test_platform_matrix.PlatformTests.test_prepared_cache_writer_requires_reviewed_repository",
         "test_platform_matrix.PlatformTests.test_published_matrix_distinguishes_guest_from_host"
       ],
-      "sha256": "e2e430473a271a38bddd639ea1795548e315eead752f7b680527ce395dbd662c"
+      "sha256": "53def9a4bd892b6387b1f74b059538aee5be60f92727ada6341dcbf5f040f21c"
     },
     "tests/test_process_coverage.py": {
       "cases": [

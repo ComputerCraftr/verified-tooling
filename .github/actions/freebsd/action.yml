@@ -11,6 +11,10 @@ inputs:
     required: false
     default: "3.12"
     description: Reviewed guest Python profile (3.12 or 3.13 with bash)
+  cache-writer-repository:
+    required: false
+    default: ""
+    description: Reviewed owner/repository allowed to write prepared caches
 outputs:
   prepared-hit:
     description: Exact vmactions prepared image cache result
@@ -19,16 +23,26 @@ runs:
   using: composite
   steps:
     - name: Validate guest profile
+      id: profile
       shell: bash
       env:
         GUEST_RELEASE: ${{ inputs.release }}
         GUEST_ARCH: ${{ inputs.arch }}
         GUEST_PYTHON: ${{ inputs.python }}
+        CACHE_WRITER_REPOSITORY: ${{ inputs.cache-writer-repository }}
       run: |
         set -eu
         case "$GUEST_RELEASE" in 14.4|15.1) ;; *) exit 1 ;; esac
         case "$GUEST_ARCH" in x86_64) ;; *) exit 1 ;; esac
         case "$GUEST_PYTHON" in 3.12|3.13) ;; *) exit 1 ;; esac
+        if [[ -n "$CACHE_WRITER_REPOSITORY" && ! "$CACHE_WRITER_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+          exit 1
+        fi
+        write=false
+        if [[ -n "$CACHE_WRITER_REPOSITORY" && "${GITHUB_REPOSITORY:-}" == "$CACHE_WRITER_REPOSITORY" && "${GITHUB_EVENT_NAME:-}" == push ]]; then
+          case "${GITHUB_REF:-}" in refs/heads/main|refs/heads/codex/validate-marked-default) write=true ;; esac
+        fi
+        printf 'cache-write=%s\n' "$write" >> "$GITHUB_OUTPUT"
     - id: vm
       uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
       with:
@@ -36,8 +50,8 @@ runs:
         arch: ${{ inputs.arch }}
         sync: "no"
         copyback: "false"
-        disable-cache: ${{ github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/codex/validate-marked-default') }}
-        cache-after-prepare: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/validate-marked-default') }}
+        disable-cache: ${{ steps.profile.outputs.cache-write != 'true' }}
+        cache-after-prepare: ${{ steps.profile.outputs.cache-write == 'true' }}
         cache-after-prepare-key-suffix: freebsd-${{ inputs.release }}-${{ inputs.arch }}-rust-git-rsync-py${{ inputs.python == '3.13' && '313-bash' || '312' }}-v4-${{ github.ref == 'refs/heads/main' && 'main' || 'validation' }}
         prepare: |
           set -eu
