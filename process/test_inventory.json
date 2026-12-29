@@ -296,6 +296,13 @@
       ],
       "sha256": "a87f4312b791f2f2fa379739acbbe0f3617ba32cccf9efbee7b13e2ec16575ff"
     },
+    "tests/test_guest_cache_control.py": {
+      "cases": [
+        "test_guest_cache_control.ControlTests.test_missing_archive_is_not_a_hit",
+        "test_guest_cache_control.ControlTests.test_roundtrip_and_corrupt_archive_refusal"
+      ],
+      "sha256": "1fa0982c3f939fd3edc9b62a47918cc576183d0d378239be8ba1f25534ff033f"
+    },
     "tests/test_guest_cache_retirement.py": {
       "cases": [
         "test_guest_cache_retirement.GuestRetirementTests.test_authenticated_locked_crate_and_dirty_or_tampered_refusal"

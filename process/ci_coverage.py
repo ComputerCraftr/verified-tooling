@@ -198,6 +198,20 @@ def guest(root: Path, *, verify_native: bool = False) -> None:
                 cwd=checkout,
                 check=True,
             )
+            process.run(
+                process.python_argv(
+                    "source",
+                    "-m",
+                    "ci_plan.guest_cache_control",
+                    "--root",
+                    str(checkout),
+                    "--revision",
+                    head,
+                ),
+                cwd=checkout,
+                check=True,
+                timeout=240,
+            )
         process.run(
             process.python_argv(
                 "source", "-m", "process.process_checks", "--reference", base

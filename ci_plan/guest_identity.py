@@ -85,6 +85,32 @@ def observe_guest(
     )
 
 
+def _check_inputs(
+    required: frozenset[str],
+    exact: frozenset[str],
+    suffixes: tuple[str, ...],
+    basenames: tuple[str, ...],
+    prefix_suffixes: tuple[tuple[str, str], ...],
+) -> None:
+    if not required:
+        raise ValueError("required dependency inputs are missing")
+    if not (exact or suffixes or basenames or prefix_suffixes):
+        raise ValueError("empty dependency input selection")
+    if any(not s.startswith(".") or "/" in s for s in suffixes):
+        raise ValueError("invalid dependency suffix")
+    if any(not name or "/" in name or not Path(name).suffix for name in basenames):
+        raise ValueError("invalid dependency basename")
+    for prefix, suffix in prefix_suffixes:
+        if (
+            not prefix
+            or prefix.startswith("/")
+            or ".." in Path(prefix).parts
+            or not suffix.startswith(".")
+            or "/" in suffix
+        ):
+            raise ValueError("invalid dependency prefix")
+
+
 def dependency_input_digest(
     root: Path,
     source: "Identity",
@@ -104,23 +130,7 @@ def dependency_input_digest(
     """
     from .guest import authenticate_checkout, inventory
 
-    if not required:
-        raise ValueError("required dependency inputs are missing")
-    if not (exact or suffixes or basenames or prefix_suffixes):
-        raise ValueError("empty dependency input selection")
-    if any(not s.startswith(".") or "/" in s for s in suffixes):
-        raise ValueError("invalid dependency suffix")
-    if any(not name or "/" in name or not Path(name).suffix for name in basenames):
-        raise ValueError("invalid dependency basename")
-    for prefix, suffix in prefix_suffixes:
-        if (
-            not prefix
-            or prefix.startswith("/")
-            or ".." in Path(prefix).parts
-            or not suffix.startswith(".")
-            or "/" in suffix
-        ):
-            raise ValueError("invalid dependency prefix")
+    _check_inputs(required, exact, suffixes, basenames, prefix_suffixes)
     root = root.resolve(strict=True)
     authenticate_checkout(root, source)
     selected_suffixes = tuple(
