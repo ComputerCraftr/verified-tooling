@@ -621,6 +621,22 @@
       ],
       "sha256": "b97ceed587b306d5ffa9e2310a8fa826dd3312b322e8c63dd7c4c8487e1bcda5"
     },
+    "tests/test_review.py": {
+      "cases": [
+        "test_review.ReviewTests.test_binary_delta_is_refused",
+        "test_review.ReviewTests.test_extra_heads_and_prerequisites_are_rejected",
+        "test_review.ReviewTests.test_extra_path_is_refused",
+        "test_review.ReviewTests.test_missing_packed_tree_is_not_hidden_by_owner_objects",
+        "test_review.ReviewTests.test_preflight_rejects_inflation_and_truncation",
+        "test_review.ReviewTests.test_real_bundle_and_owner_remains_unchanged",
+        "test_review.ReviewTests.test_symlink_delta_is_refused",
+        "test_review.ReviewTests.test_two_commit_prefix_scope",
+        "test_review.ReviewTests.test_unreferenced_packed_object_is_rejected",
+        "test_review.ReviewTests.test_unsupported_platform_refuses_before_read",
+        "test_review.ReviewTests.test_wrong_identity_scope_and_bad_file"
+      ],
+      "sha256": "4e129edbf73b0fb29166cd6278583f8623d669bfe19f7780ac920177933e7512"
+    },
     "tests/test_rust_effects.py": {
       "cases": [
         "test_rust_effects.RustEffectReportTests.test_cycle_policy_accepts_uniform_v4_and_v5",

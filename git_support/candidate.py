@@ -15,6 +15,70 @@ from .source_revision import Repository, oid, wire
 LIMIT = 20 * 1024
 
 
+def validate_paths(paths: tuple[str, ...]) -> None:
+    """Validate the existing candidate path scope."""
+    if not paths or any(
+        not re.fullmatch("[A-Za-z0-9_][A-Za-z0-9_./-]*", p)
+        or ".." in p
+        or "//" in p
+        or "/." in p
+        for p in paths
+    ):
+        raise ValueError("invalid approved source scope")
+
+
+def _allows_path(path: str, paths: tuple[str, ...]) -> bool:
+    return any(path == p or (p.endswith("/") and path.startswith(p)) for p in paths)
+
+
+def approved_history(
+    root: Path, base: str, source: str, paths: tuple[str, ...]
+) -> tuple[str, tuple[tuple[str, str, str, str, str], ...]]:
+    """Validate the existing bounded linear source history and return raw changes."""
+    base, source = oid(base), oid(source)
+    commits = git_bytes(
+        root, "rev-list", "--parents", "--reverse", base + ".." + source
+    )
+    parent = base
+    if not 1 <= len(commits.splitlines()) <= 64:
+        raise ValueError("invalid candidate history length")
+    result: list[tuple[str, str, str, str, str]] = []
+    for row in commits.decode("ascii").splitlines():
+        parts = row.split()
+        if len(parts) != 2:
+            raise ValueError("candidate history is not linear")
+        commit, previous = parts
+        if previous != parent:
+            raise ValueError("candidate outside approved ancestry")
+        changes = git_bytes(
+            root,
+            "diff-tree",
+            "--no-renames",
+            "--no-abbrev",
+            "-r",
+            "-z",
+            "--raw",
+            parent,
+            commit,
+        ).split(b"\0")
+        if changes[-1:] != [b""] or len(changes) % 2 != 1:
+            raise ValueError("invalid candidate changes")
+        for header, raw_path in zip(changes[:-1:2], changes[1::2], strict=True):
+            fields = header.decode("ascii").split()
+            path = raw_path.decode("ascii")
+            if len(fields) != 5 or not fields[0].startswith(":"):
+                raise ValueError("invalid candidate change")
+            old_mode, new_mode = fields[0][1:], fields[1]
+            if new_mode != "100644" or not _allows_path(path, paths):
+                raise ValueError("unapproved source path or mode")
+            result.append((old_mode, new_mode, fields[2], fields[3], path))
+        parent = commit
+    if parent != source:
+        raise ValueError("wrong candidate tip")
+    tree = oid(git_bytes(root, "rev-parse", source + "^{tree}").decode().strip())
+    return tree, tuple(result)
+
+
 @dataclass(frozen=True)
 class Candidate:
     repo: Repository
@@ -24,44 +88,13 @@ class Candidate:
     def __post_init__(self) -> None:
         if not re.fullmatch("[a-z][a-z0-9-]{1,63}", self.role):
             raise ValueError("invalid candidate role")
-        if not self.paths or any(
-            not re.fullmatch("[A-Za-z0-9_][A-Za-z0-9_./-]*", p)
-            or ".." in p
-            or "//" in p
-            or "/." in p
-            for p in self.paths
-        ):
-            raise ValueError("invalid approved source scope")
+        validate_paths(self.paths)
 
     def _history(self, root: Path, source: str) -> str:
-        base = self.repo.anchor
-        commits = git_bytes(
-            root, "rev-list", "--parents", "--reverse", base + ".." + oid(source)
-        )
-        parent = base
-        if not 1 <= len(commits.splitlines()) <= 64:
-            raise ValueError("invalid candidate history length")
-        for row in commits.decode("ascii").splitlines():
-            commit, previous = row.split()
-            if previous != parent:
-                raise ValueError("candidate outside approved ancestry")
-            changes = git_bytes(
-                root, "diff-tree", "--no-renames", "-r", "-z", "--raw", parent, commit
-            ).split(b"\0")
-            for header, path in zip(changes[:-1:2], changes[1::2], strict=True):
-                if header.split()[1] != b"100644" or not self._allows(
-                    path.decode("ascii")
-                ):
-                    raise ValueError("unapproved source path or mode")
-            parent = commit
-        if parent != source:
-            raise ValueError("wrong candidate tip")
-        return oid(git_bytes(root, "rev-parse", source + "^{tree}").decode().strip())
+        return approved_history(root, self.repo.anchor, source, self.paths)[0]
 
     def _allows(self, path: str) -> bool:
-        return any(
-            path == p or (p.endswith("/") and path.startswith(p)) for p in self.paths
-        )
+        return _allows_path(path, self.paths)
 
     def produce(self, expected: str | None = None) -> dict[str, str]:
         """Only a separate local approval ref may authorize the clean candidate."""
