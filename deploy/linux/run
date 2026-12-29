@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+set -eu
+umask 077
+cd /
+exec /usr/bin/env -i PATH=/usr/bin:/bin HOME=/nonexistent /opt/dispatch-guardian/venv/bin/python -I -B -m verified_tooling.process.guardian_service serve </dev/null >/dev/null 2>&1

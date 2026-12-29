@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+set -eu
+umask 077
+[ "$#" -eq 1 ] || exit 2
+case "$1" in run|validate) ;; *) exit 2 ;; esac
+cd /
+exec /usr/bin/env -i PATH=/usr/bin:/bin HOME=/nonexistent /opt/dispatch-guardian/venv/bin/python -I -B -m verified_tooling.git_support.guardian_receipt "$1"
