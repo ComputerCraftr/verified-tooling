@@ -584,7 +584,7 @@
         "test_quality_receipt.QualityReceiptTests.test_real_cli_stdin_and_file",
         "test_quality_receipt.QualityReceiptTests.test_rust_and_clang_scopes_are_explicit_and_nonempty"
       ],
-      "sha256": "8394939080e4d6b7282856a453064ba47f4177e1620c8b27006d806cd81d6a19"
+      "sha256": "a17bedab941d7a1344a1cb81d5c397fc9da343a87efbfbf18c8965598fdda95f"
     },
     "tests/test_quality_rust_plan.py": {
       "cases": [

@@ -50,6 +50,9 @@ class QualityReceiptTests(unittest.TestCase):
         return raw, Expected(
             hashlib.sha256(raw).hexdigest(),
             "a" * 40,
+            "d" * 40,
+            215,
+            180,
             "b" * 64,
             "c" * 64,
             {"ruff": "0.17.8", "mypy": "2.5.0", "pyright": "1.1.414"},
@@ -62,6 +65,12 @@ class QualityReceiptTests(unittest.TestCase):
         for bad in (
             replace(expected, receipt_sha256="f" * 64),
             replace(expected, revision="f" * 40),
+            replace(expected, tree="f" * 40),
+            replace(expected, tree="not-a-tree"),
+            replace(expected, total_entries=216),
+            replace(expected, total_entries=True),
+            replace(expected, python_files=179),
+            replace(expected, python_files=0),
             replace(expected, inventory_sha256="f" * 64),
             replace(expected, ast_sha256="f" * 64),
             replace(expected, tools={"ruff": "changed"}),
@@ -73,6 +82,16 @@ class QualityReceiptTests(unittest.TestCase):
     def test_empty_missing_duplicate_and_pending_fail(self) -> None:
         for field, value in (
             ("audit", dict(self.item["audit"], included=179, deferred=1)),
+            ("audit", dict(self.item["audit"], tree="e" * 40)),
+            ("audit", dict(self.item["audit"], tree="bad")),
+            (
+                "audit",
+                dict(
+                    self.item["audit"],
+                    excluded=36,
+                    reasons=dict(non_python=36, separate_gitlink=0),
+                ),
+            ),
             ("selected", 0),
             ("selected", True),
             ("python_files", 0),
@@ -162,6 +181,12 @@ class QualityReceiptTests(unittest.TestCase):
             expected.receipt_sha256,
             "--revision",
             expected.revision,
+            "--tree",
+            expected.tree,
+            "--total-entries",
+            str(expected.total_entries),
+            "--python-files",
+            str(expected.python_files),
             "--inventory-sha256",
             expected.inventory_sha256,
             "--ast-sha256",
@@ -183,10 +208,16 @@ class QualityReceiptTests(unittest.TestCase):
                 timeout=10,
             )
             self.assertEqual(json.loads(two.stdout), json.loads(one.stdout))
-            wrong = subprocess.run(
-                [*args, "--file", str(path), "--revision", "f" * 40],
-                capture_output=True,
-                timeout=10,
-            )
-            self.assertNotEqual(wrong.returncode, 0)
-            self.assertEqual(wrong.stdout, b"")
+            for flag, value in (
+                ("--revision", "f" * 40),
+                ("--tree", "e" * 40),
+                ("--total-entries", "216"),
+                ("--python-files", "179"),
+            ):
+                wrong = subprocess.run(
+                    [*args, "--file", str(path), flag, value],
+                    capture_output=True,
+                    timeout=10,
+                )
+                self.assertNotEqual(wrong.returncode, 0)
+                self.assertEqual(wrong.stdout, b"")

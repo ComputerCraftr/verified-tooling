@@ -3,6 +3,8 @@
 
 Input is the JSON receipt itself, not a log. The expected digest, source,
 inventory and tool versions must come from an independent trusted authority.
+The expected tree and total and Python entry counts must be derived independently
+from the named Git revision; total entries includes separately listed Gitlinks.
 This validates receipt structure and binding; it does not authenticate the
 producer or establish that the reported checks actually ran.
 """
@@ -43,6 +45,9 @@ _FIELDS = {
 class Expected:
     receipt_sha256: str
     revision: str
+    tree: str
+    total_entries: int
+    python_files: int
     inventory_sha256: str
     ast_sha256: str
     tools: dict[str, str]
@@ -148,7 +153,7 @@ def _clang(value: object, expected: Expected) -> None:
         raise ValueError("Clang plan or selected targets mismatch")
 
 
-def _audit(raw: object, count: int, links: int) -> None:
+def _audit(raw: object, count: int, expected: Expected) -> None:
     if not isinstance(raw, dict):
         raise ValueError("missing audit")
     data = cast(dict[str, Any], raw)
@@ -173,9 +178,11 @@ def _audit(raw: object, count: int, links: int) -> None:
     if any(type(v) is not int or v < 0 for v in [*values, *totals.values()]):
         raise ValueError("invalid audit counts")
     if (
-        not _digest(data["tree"], 40)
+        data["tree"] != expected.tree
         or data["scope"] != "tracked-python-and-stubs"
-        or totals["separate_gitlink"] != links
+        or totals["separate_gitlink"] != len(expected.links)
+        or count != expected.python_files
+        or count + data["excluded"] != expected.total_entries
         or values != [count, count, sum(totals.values()), 0]
     ):
         raise ValueError("incomplete audit")
@@ -192,6 +199,10 @@ def validate(raw: bytes, expected: Expected) -> dict[str, object]:
         raise ValueError("receipt digest mismatch or invalid size")
     if (
         not _digest(expected.revision, 40)
+        or not _digest(expected.tree, 40)
+        or type(expected.total_entries) is not int
+        or type(expected.python_files) is not int
+        or not 0 < expected.python_files <= expected.total_entries
         or not _digest(expected.inventory_sha256, 64)
         or not _digest(expected.ast_sha256, 64)
     ):
@@ -229,7 +240,7 @@ def validate(raw: bytes, expected: Expected) -> dict[str, object]:
             raise ValueError("invalid quality coverage count")
     if item["python_files"] > item["selected"]:
         raise ValueError("Python coverage exceeds selected inventory")
-    _audit(item["audit"], item["python_files"], len(expected.links))
+    _audit(item["audit"], item["python_files"], expected)
     _rust(item["rust"], expected)
     _clang(item["clang"], expected)
     return {
@@ -246,6 +257,9 @@ def main() -> None:
     parser.add_argument("--file", type=Path)
     parser.add_argument("--receipt-sha256", required=True)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--tree", required=True)
+    parser.add_argument("--total-entries", required=True, type=int)
+    parser.add_argument("--python-files", required=True, type=int)
     parser.add_argument("--inventory-sha256", required=True)
     parser.add_argument("--ast-sha256", required=True)
     parser.add_argument("--tools-json", required=True)
@@ -265,6 +279,9 @@ def main() -> None:
     expected = Expected(
         args.receipt_sha256,
         args.revision,
+        args.tree,
+        args.total_entries,
+        args.python_files,
         args.inventory_sha256,
         args.ast_sha256,
         json.loads(args.tools_json, object_pairs_hook=_pairs),
