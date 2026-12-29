@@ -317,7 +317,7 @@
         "test_guest_transport.GuestTransportTests.test_transport_failure_propagates_and_stops_publication",
         "test_guest_transport.GuestTransportTests.test_verify_pin_requires_exact_tree_and_links"
       ],
-      "sha256": "24f653ea34326bd85dddd3f85a1b41bb85e324fac62d5cee9aaf0cd6ef740937"
+      "sha256": "aefb46e0ff7ac7aff614d96eeb3a6011f574dc1d7c51d7bb49cd62afbf966ccf"
     },
     "tests/test_host_platforms.py": {
       "cases": [

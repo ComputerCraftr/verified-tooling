@@ -188,7 +188,12 @@ class GuestTransportTests(unittest.TestCase):
             (root / ".git").mkdir()
             pin = root / ".git/pin.json"
             expected = identity()
-            pin.write_bytes(transport._pin(expected))
+            document = json.dumps(
+                dict(
+                    revision=expected.revision, tree=expected.tree, links=expected.links
+                )
+            ).encode()
+            pin.write_bytes(document)
             with patch.object(guest, "source_identity", return_value=expected):
                 self.assertEqual(
                     transport.verify_staged_source(
@@ -209,7 +214,7 @@ class GuestTransportTests(unittest.TestCase):
                     transport.verify_staged_source(
                         root, "pin.json", frozenset({"verified_tooling"})
                     )
-                pin.write_bytes(transport._pin(expected).replace(b"b" * 40, b"e" * 40))
+                pin.write_bytes(document.replace(b"b" * 40, b"e" * 40))
                 with self.assertRaises(ValueError):
                     transport.verify_staged_source(
                         root, "pin.json", frozenset({"verified_tooling"})

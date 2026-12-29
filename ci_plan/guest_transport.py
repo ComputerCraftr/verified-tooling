@@ -206,9 +206,13 @@ def collect(transport: Transport, local: str, run: Run) -> None:
 def report(wrapper: Path, hit: str, label: str, append: Append) -> None:
     if not wrapper.is_file() or not os.access(wrapper, os.X_OK):
         raise RuntimeError("guest shell wrapper is missing or not executable")
-    if hit not in ("true", "false") or not label or any(c in label for c in "\r\n\0"):
+    if (
+        hit not in ("", "true", "false")
+        or not label
+        or any(c in label for c in "\r\n\0")
+    ):
         raise ValueError("invalid guest report")
     append("GITHUB_PATH", str(wrapper.parent))
-    message = f"{label}: {hit}"
+    message = f"{label}: {hit or 'unavailable'}"
     print(message, flush=True)
     append("GITHUB_STEP_SUMMARY", message)
