@@ -163,7 +163,7 @@ def _audit(raw: object, count: int, links: int) -> None:
     }:
         raise ValueError("invalid audit fields")
     reasons = data["reasons"]
-    if not isinstance(reasons, dict) or set(reasons) != {
+    if not isinstance(reasons, dict) or set(cast(dict[str, object], reasons)) != {
         "non_python",
         "separate_gitlink",
     }:
