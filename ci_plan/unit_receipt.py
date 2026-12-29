@@ -302,7 +302,7 @@ def _node(case: ET.Element, files: dict[str, str], key: str) -> tuple[str, str, 
 
 def parse_suite(
     data: bytes,
-    selectors: tuple[str, ...],
+    selectors: tuple[str, ...] | None,
     node_property: str,
     expected_nodes: tuple[str, ...] | None,
     *,
@@ -333,6 +333,12 @@ def parse_suite(
         or len(set(expected_nodes)) != len(expected_nodes)
     ):
         raise ValueError("one complete collection required")
+    if selectors is None:
+        if manifest_property is None:
+            raise ValueError("manifest required to derive selectors")
+        selectors = tuple(
+            dict.fromkeys(node.partition("::")[0] for node in expected_nodes)
+        )
     suite = suites[0]
     identity = _verify(root, suites, selectors, len(expected_nodes))
     files = dict(zip(selectors, _selectors(selectors), strict=True))

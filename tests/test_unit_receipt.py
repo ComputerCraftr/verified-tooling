@@ -253,3 +253,43 @@ class UnitReceiptTests(unittest.TestCase):
                 manifest_property="inventory",
                 required=("missing",),
             )
+
+    def test_manifest_derives_selectors_without_weakening_explicit_checks(self) -> None:
+        from ci_plan.unit_receipt import parse_suite
+
+        nodes = ("tests/beta.py::test_second", "tests/alpha.py::test_first")
+        manifest = json.dumps(nodes).replace('"', "&quot;")
+        props = (
+            f'<properties><property name="inventory" value="{manifest}"/></properties>'
+        )
+        cases = "".join(
+            f'<testcase classname="{module}" name="{name}" time="0">'
+            f'<properties><property name="id" value="{node}"/></properties></testcase>'
+            for node, module, name in (
+                (nodes[0], "tests.beta", "test_second"),
+                (nodes[1], "tests.alpha", "test_first"),
+            )
+        )
+        raw = self.document(props + cases)
+        report = parse_suite(raw, None, "id", None, manifest_property="inventory")
+        self.assertEqual(report.manifest, nodes)
+        self.assertEqual(tuple(case.node_id for case in report.cases), nodes)
+        for replacement in (
+            [],
+            [nodes[0], nodes[0]],
+            ["../bad.py::test_bad"],
+            ["tests/beta.py"],
+            [1],
+        ):
+            bad_manifest = json.dumps(replacement).replace('"', "&quot;")
+            bad = raw.replace(manifest.encode(), bad_manifest.encode())
+            with self.subTest(replacement=replacement), self.assertRaises(ValueError):
+                parse_suite(bad, None, "id", None, manifest_property="inventory")
+        with self.assertRaises(ValueError):
+            parse_suite(raw, None, "id", nodes)
+        with self.assertRaises(ValueError):
+            parse_suite(
+                raw, ("tests/alpha.py",), "id", None, manifest_property="inventory"
+            )
+        with self.assertRaises(ValueError):
+            parse_suite(raw, None, "id", (nodes[0],), manifest_property="inventory")
