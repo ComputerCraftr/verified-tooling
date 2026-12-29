@@ -131,15 +131,22 @@ def check_message(root: Path, message: bytes) -> None:
         raise ValueError("expected a Conventional Commit subject")
 
 
-def install(root: Path) -> None:
-    """Opt in only for repositories using the standard verified_tooling path."""
+def install(root: Path, *, standalone: bool = False) -> None:
+    """Opt in for a pinned consumer or explicitly for the tooling checkout itself."""
     if (
         _git(root, "config", "--list", "--name-only", "-z")
         .split(b"\0")
         .count(b"core.hookspath")
     ):
         raise ValueError("custom hooks path already configured")
-    if not (root / "verified_tooling/git_support/commit_policy.py").is_file():
+    module = "verified_tooling.git_support.commit_policy"
+    if standalone:
+        if (root / "git_support/commit_policy.py").resolve() != Path(
+            __file__
+        ).resolve():
+            raise ValueError("self-install requires the tooling checkout")
+        module = "git_support.commit_policy"
+    elif not (root / "verified_tooling/git_support/commit_policy.py").is_file():
         raise ValueError("initialize verified_tooling first")
     common = Path(
         os.fsdecode(
@@ -155,7 +162,7 @@ def install(root: Path) -> None:
     missing: dict[Path, bytes] = {}
     for kind in ("commit-msg", "pre-push"):
         path = hooks / kind
-        data = f'#!/bin/sh\nexec python3 -B -m verified_tooling.git_support.commit_policy {kind} "$@"\n'.encode()
+        data = f'#!/bin/sh\nexec python3 -B -m {module} {kind} "$@"\n'.encode()
         if path.is_symlink() or (
             path.exists()
             and (
@@ -182,6 +189,8 @@ def main(args: list[str]) -> None:
             check_message(root, Path(file).read_bytes())
         case ["pre-push", _, _]:
             check_push(root, sys.stdin.buffer)
+        case ["install", "--self"]:
+            install(root, standalone=True)
         case ["install"]:
             install(root)
         case ["check", old, new]:

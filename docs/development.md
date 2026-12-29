@@ -22,6 +22,7 @@ of body text into the subject occurs. Ranges exceeding 10,000 new commits,
 
 On POSIX, explicitly opt in with
 `python3 -B -m verified_tooling.git_support.commit_policy install` at the consumer root.
+For Verified Tooling itself run `python3 -B -m git_support.commit_policy install --self` from its checkout.
 This installs commit-msg and pre-push in the Git common directory, shared
 by linked worktrees. Each worktree needs the initialized gitlink. Custom
 hook directories and conflicting hooks are refused. For an existing hook

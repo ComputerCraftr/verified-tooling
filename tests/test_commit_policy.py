@@ -124,6 +124,31 @@ class CommitTests(unittest.TestCase):
             policy.violations(self.root, a, b)
 
     @unittest.skipUnless(os.name == "posix", "POSIX hook scripts")
+    def test_self_install_from_tooling_checkout(self) -> None:
+        self.history([b"legacy"])
+        with self.assertRaisesRegex(ValueError, "self-install"):
+            policy.install(self.root, standalone=True)
+        for name in ("git_support", "process"):
+            shutil.copytree(Path(policy.__file__).parents[1] / name, self.root / name)
+        command = [
+            sys.executable,
+            "-B",
+            "-m",
+            "git_support.commit_policy",
+            "install",
+            "--self",
+        ]
+        for _ in range(2):
+            process.check_output(command, cwd=self.root)
+        msg = self.root / "message"
+        hook = self.root / ".git/hooks/commit-msg"
+        msg.write_text("fix: valid")
+        process.check_output([hook, msg], cwd=self.root)
+        msg.write_text("invalid")
+        with self.assertRaises(subprocess.CalledProcessError):
+            process.check_output([hook, msg], cwd=self.root, stderr=subprocess.PIPE)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX hook scripts")
     def test_installed_hooks(self) -> None:
         a, b = self.history([b"legacy", b"fix: newer"])
         tools = self.root / "verified_tooling"
