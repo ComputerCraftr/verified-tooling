@@ -36,7 +36,14 @@ class RustQualityTests(unittest.TestCase):
                 self.assertIn("--workspace", command)
                 self.assertIn("--all-targets", command)
                 self.assertIn("--all-features", command)
-                self.assertIn("unused_must_use", command)
+                for lint in (
+                    "unused_must_use",
+                    "let_underscore_drop",
+                    "clippy::let_underscore_must_use",
+                    "clippy::mem_forget",
+                ):
+                    self.assertEqual(command.count(lint), 1)
+                    self.assertEqual(command[command.index(lint) - 1], "-D")
                 self.assertIn("clippy::cast_possible_truncation", command)
                 self.assertEqual(command[command.index("dead_code") - 1], "-F")
                 self.assertEqual(
