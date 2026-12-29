@@ -5,7 +5,7 @@ import hashlib
 import json
 import unittest
 
-from ci_plan.unit_receipt import Collection, verify, verify_collection
+from ci_plan.unit_receipt import Collection, failure_site, verify, verify_collection
 
 
 class UnitReceiptTests(unittest.TestCase):
@@ -22,6 +22,25 @@ class UnitReceiptTests(unittest.TestCase):
             f'tests="{tests}" errors="0" failures="{failures}" skipped="0" time="1.0">'
             f"{cases}</testsuite></testsuites>"
         ).encode()
+
+    def test_failure_site_is_diagnostic_only(self) -> None:
+        case = '<testcase classname="tests.alpha" name="test_a[::error::]"><failure>private</failure></testcase>'
+        report = self.document(case, tests=1, failures=1)
+        self.assertEqual(
+            failure_site(report, self.selectors), "failure in tests.alpha.test_a"
+        )
+        with self.assertRaises(ValueError):
+            verify(report, self.selectors, 1)
+        for changed in (
+            case.replace("tests.alpha", "tests.other"),
+            case.replace("test_a", "test::error"),
+        ):
+            self.assertEqual(
+                failure_site(self.document(changed), self.selectors),
+                "no selected failed case reported",
+            )
+        with self.assertRaises(ValueError):
+            failure_site(b"<!DOCTYPE x><x/>", self.selectors)
 
     def test_valid_pytest_and_order_independent_digest(self) -> None:
         expected = hashlib.sha256(

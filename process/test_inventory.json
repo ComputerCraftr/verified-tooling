@@ -698,13 +698,14 @@
     },
     "tests/test_unit_receipt.py": {
       "cases": [
+        "test_unit_receipt.UnitReceiptTests.test_failure_site_is_diagnostic_only",
         "test_unit_receipt.UnitReceiptTests.test_rejects_bad_selection_and_wrong_expected",
         "test_unit_receipt.UnitReceiptTests.test_rejects_missing_duplicate_extra_and_inconsistent_results",
         "test_unit_receipt.UnitReceiptTests.test_source_bound_collection_and_anchor",
         "test_unit_receipt.UnitReceiptTests.test_suite_and_case_properties_cannot_hide_status",
         "test_unit_receipt.UnitReceiptTests.test_valid_pytest_and_order_independent_digest"
       ],
-      "sha256": "4d28c84248d8d33ff70b675864868cc70b40ae494fb57058668aa1836d2ca2e9"
+      "sha256": "645c1cec66bc78cf1b984f999f35cfef0cd2d1d4e23852df3c7427577d9cb05f"
     },
     "tests/test_windows_job.py": {
       "cases": [

@@ -112,6 +112,24 @@ def _suites(data: bytes) -> tuple[ET.Element, list[ET.Element]]:
     return root, suites
 
 
+def failure_site(data: bytes, selectors: tuple[str, ...]) -> str:
+    """Describe the first selected failure without echoing parameters or child logs."""
+    _, suites = _suites(data)
+    modules = _selectors(selectors)
+    for suite in suites:
+        for case in suite.findall("testcase"):
+            module = case.get("classname", "")
+            name = case.get("name", "").partition("[")[0]
+            if module not in modules or not re.fullmatch(
+                r"test[A-Za-z0-9_]{0,180}", name
+            ):
+                continue
+            for tag in ("failure", "error", "skipped"):
+                if case.find(tag) is not None:
+                    return f"{tag} in {module[:240]}.{name}"
+    return "no selected failed case reported"
+
+
 def _identity_digest(identities: list[tuple[str, str]]) -> str:
     canonical = json.dumps(sorted(identities), ensure_ascii=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()

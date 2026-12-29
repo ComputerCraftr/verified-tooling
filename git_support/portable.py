@@ -236,6 +236,17 @@ def _clean(root: Path, ids: dict[str, str]) -> None:
     require_clean(root / "verified_tooling", ids["pin"])
 
 
+def _report(scratch: Path) -> bytes:
+    report = scratch / "unit-output" / "unit.xml"
+    if (
+        report.resolve(strict=True) != report
+        or not report.is_file()
+        or not 0 < report.stat().st_size <= 8388608
+    ):
+        raise ValueError("invalid unit receipt")
+    return report.read_bytes()
+
+
 def _run(
     repo: Repository,
     ids: dict[str, str],
@@ -313,7 +324,11 @@ def _run(
             )
 
         if _plan.execute((step,), invoke)[0].status != "passed":
-            raise ValueError("unit suite failed")
+            try:
+                detail = _receipt.failure_site(_report(scratch), policy.selectors)
+            except (OSError, ValueError):
+                detail = "no readable JUnit receipt"
+            raise ValueError(f"unit suite failed: {detail}")
         _clean(root, ids)
     if root.exists():
         raise ValueError("unit source scratch survived")
@@ -334,14 +349,7 @@ def execute(
         raise ValueError("private leased scratch required")
     if output is None:
         _run(repo, ids, policy, scratch, json.loads(raw)["timeout"])
-    report = scratch / "unit-output" / "unit.xml"
-    if (
-        report.resolve(strict=True) != report
-        or not report.is_file()
-        or not 0 < report.stat().st_size <= 8388608
-    ):
-        raise ValueError("invalid unit receipt")
-    data = report.read_bytes()
+    data = _report(scratch)
     manifest = None
     if policy.collection is not None:
         cases, manifest, passed = _receipt.verify_collection(
