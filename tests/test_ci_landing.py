@@ -7,6 +7,7 @@ import unittest
 
 from ci_plan.acceptance import CIRun, TargetReceipt, validate_targets
 from ci_plan.landing import (
+    AcquisitionEligibility,
     Execution,
     Lane,
     Observation,
@@ -98,7 +99,12 @@ class LandingTests(unittest.TestCase):
         run = CIRun(12, self.source.revision, (queued, self.other))
         lanes = {("cross", "mac"): self.lane, ("cross", "other"): self.lane}
 
-        def select(item: Observation, prior: Execution | None = None) -> object:
+        def observe(_receipt: TargetReceipt) -> Observation:
+            return observation
+
+        def select(
+            item: Observation, prior: Execution | None = None
+        ) -> AcquisitionEligibility:
             return queued_macos_acquisition(
                 self.plan,
                 run,
@@ -108,23 +114,9 @@ class LandingTests(unittest.TestCase):
                 existing=lambda _, _lane: prior,
             )
 
-        ready = queued_macos_acquisition(
-            self.plan,
-            run,
-            lanes,
-            ("cross", "mac"),
-            observe=lambda _: observation,
-            existing=lambda _, _lane: None,
-        )
+        ready = select(observation)
         self.assertTrue(ready.should_schedule)
-        reused = queued_macos_acquisition(
-            self.plan,
-            run,
-            lanes,
-            ("cross", "mac"),
-            observe=lambda _: observation,
-            existing=lambda _, _lane: self.good,
-        )
+        reused = select(observation, self.good)
         self.assertFalse(reused.should_schedule)
         self.assertEqual(reused.existing, self.good)
         for bad in (
@@ -151,7 +143,7 @@ class LandingTests(unittest.TestCase):
                 run,
                 lanes,
                 ("cross", "mac"),
-                observe=lambda _: observation,
+                observe=observe,
                 existing=unknown,
             )
         nonmac = replace(self.lane, identity=replace(self.source, platform="linux"))
@@ -161,7 +153,7 @@ class LandingTests(unittest.TestCase):
                 run,
                 {("cross", "mac"): nonmac, ("cross", "other"): self.lane},
                 ("cross", "mac"),
-                observe=lambda _: observation,
+                observe=observe,
                 existing=lambda _, _lane: None,
             )
         with self.assertRaises(ValueError):
@@ -171,7 +163,7 @@ class LandingTests(unittest.TestCase):
                 run,
                 lanes,
                 required_checks={"quality": "success"},
-                observe=lambda _: observation,
+                observe=observe,
                 resolve=lambda _, _lane: self.good,
             )
 

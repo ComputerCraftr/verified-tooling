@@ -115,7 +115,7 @@
         "test_ci_landing.LandingTests.test_queued_mac_is_scheduling_advice_only_and_reuses_local_receipt",
         "test_ci_landing.LandingTests.test_required_and_other_checks_are_mandatory"
       ],
-      "sha256": "b38256ba371297e4c70c543c1e185b78be363cdb93d1f8c56c6c3a7aeef9970d"
+      "sha256": "f616a581bfb4cef3f5c579160109d2be349a58311f2655cd58aa3a2793b06c72"
     },
     "tests/test_ci_plan.py": {
       "cases": [
