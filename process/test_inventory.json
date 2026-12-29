@@ -792,6 +792,8 @@
         "test_work_queue.Dispatch.test_ecdh_mtls_loopback_and_stop",
         "test_work_queue.Dispatch.test_fifo_after_timeout_and_exact_once_ready",
         "test_work_queue.Dispatch.test_live_generation_cannot_be_displaced_by_recovery_hint",
+        "test_work_queue.Dispatch.test_notification_attempt_recovery_and_exact_ack",
+        "test_work_queue.Dispatch.test_notification_reconcile_and_legacy_qualified_recovery",
         "test_work_queue.Dispatch.test_process_recovery_fences_every_old_transition",
         "test_work_queue.Dispatch.test_receiver_and_ready_consumer_crash",
         "test_work_queue.Dispatch.test_remote_wait_is_durable_and_does_not_block_other_work",
@@ -800,7 +802,7 @@
         "test_work_queue.Dispatch.test_stale_coverage_and_changed_caps_do_not_qualify",
         "test_work_queue.Dispatch.test_wake_survives_lost_ack_after_commit"
       ],
-      "sha256": "f6755ba5dfae7a9269fbabb4c08eea4b89a6793ddd746d22ca62132ba59b7dd6"
+      "sha256": "565d61782b5e6d32575bbdee3c363aa289ae353ae310525d089a8f70ccf8cf2c"
     },
     "tests/test_workflow_preflight.py": {
       "cases": [

@@ -294,6 +294,63 @@ class Dispatch(unittest.TestCase):
             )
         queue.defer(new)
 
+    def test_notification_attempt_recovery_and_exact_ack(self) -> None:
+        from unittest.mock import patch
+
+        queue = Queue(self.root, (self.first,))
+        ticket = queue.take("mac", "d" * 32, capabilities=MAC, ttl=60)
+        assert ticket
+        payload = f"{ticket.task.key}/{ticket.generation}".encode()
+        queue.ingest(ticket, payload, authenticate=self.decode)
+        (pending,) = queue.notifications()
+        first = queue.notification_attempt(pending)
+        restarted = Queue(self.root, (self.first,))
+        self.assertEqual(restarted.notifications(), (first,))
+        with self.assertRaises(ValueError):
+            restarted.notification_attempt(first)
+        with self.assertRaises(ValueError):
+            restarted.notification_acknowledge(replace(first, evidence="f" * 64))
+        with patch("ci_plan.notifications.time.time_ns", return_value=100):
+            restarted.notification_refused(first, 1)
+            (delayed,) = restarted.notifications()
+            with self.assertRaises(ValueError):
+                restarted.notification_attempt(delayed)
+        with patch("ci_plan.notifications.time.time_ns", return_value=1_000_000_100):
+            second = restarted.notification_attempt(delayed)
+        with self.assertRaises(ValueError):
+            restarted.notification_acknowledge(first)
+        with self.assertRaises(ValueError):
+            restarted.notification_refused(first, 1)
+        restarted.notification_acknowledge(second)
+        restarted.notification_acknowledge(second)
+        (consumed,) = Queue(self.root, (self.first,)).notifications()
+        self.assertEqual(consumed.state, "consumed")
+        with self.assertRaises(ValueError):
+            restarted.notification_attempt(consumed)
+
+    def test_notification_reconcile_and_legacy_qualified_recovery(self) -> None:
+        queue = Queue(self.root, (self.first,))
+        ticket = queue.take("mac", "e" * 32, capabilities=MAC, ttl=60)
+        assert ticket
+        payload = f"{ticket.task.key}/{ticket.generation}".encode()
+        queue.ingest(ticket, payload, authenticate=self.decode)
+        from contextlib import closing
+
+        with closing(sqlite3.connect(self.root / "dispatch.sqlite")) as db:
+            with db:
+                db.execute("DELETE FROM notifications")
+        (pending,) = Queue(self.root, (self.first,)).notifications()
+        attempted = queue.notification_attempt(pending)
+        with self.assertRaises(ValueError):
+            queue.notification_attempt(pending)
+        queue.notification_reconcile(attempted, "not_consumed")
+        (recovered,) = queue.notifications()
+        retry = queue.notification_attempt(recovered)
+        with self.assertRaises(ValueError):
+            queue.notification_reconcile(attempted, "consumed")
+        queue.notification_reconcile(retry, "consumed")
+        self.assertEqual(queue.notifications()[0].state, "consumed")
+
     def test_stale_coverage_and_changed_caps_do_not_qualify(self) -> None:
         q = Queue(self.root, (self.first,))
         with self.assertRaises(ValueError):

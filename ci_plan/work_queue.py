@@ -20,6 +20,7 @@ from typing import Literal
 import os
 
 from . import claim
+from . import notifications as notice
 from .acceptance import CIRun, landed_removals, validate_target_inventory
 from .landing import Execution, Lane
 
@@ -409,6 +410,8 @@ class Queue:
             db.execute(
                 "UPDATE work SET phase=?,evidence=? WHERE id=?", (phase, digest, key)
             )
+            if phase == "qualified":
+                notice.create(db)
 
         # A rolled-back transaction must retain its owner and permit retry.
         claim.finish_receipt(
@@ -419,6 +422,33 @@ class Queue:
             claimant_parent,
             committed=True,
         )
+
+    def notifications(self) -> tuple[notice.Notification, ...]:
+        """Recover qualified notifications, including rows predating this journal."""
+        with self._transaction() as db:
+            return notice.all_items(db)
+
+    def notification_attempt(self, item: notice.Notification) -> notice.Notification:
+        with self._transaction() as db:
+            return notice.attempt(db, item)
+
+    def notification_acknowledge(self, item: notice.Notification) -> None:
+        with self._transaction() as db:
+            notice.acknowledge(db, item)
+
+    def notification_refused(
+        self, item: notice.Notification, delay_seconds: int
+    ) -> None:
+        with self._transaction() as db:
+            notice.refused(db, item, delay_seconds)
+
+    def notification_reconcile(
+        self,
+        item: notice.Notification,
+        outcome: Literal["consumed", "not_consumed"],
+    ) -> None:
+        with self._transaction() as db:
+            notice.reconcile(db, item, outcome)
 
     def ready(self, authorize: Callable[[str], bool]) -> str | None:
         """Emit once after fresh parent, exact CI and required-check assessment."""
