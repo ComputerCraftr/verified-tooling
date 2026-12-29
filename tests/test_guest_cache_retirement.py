@@ -1,30 +1,29 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Actual locked crate provenance and explicit leased retirement."""
+"""Actual locked crate provenance without modifying guest contents."""
 
 import hashlib
 import os
 import unittest
 from host_lease.platforms import supported
 from pathlib import Path
-from typing import cast
+import tempfile
 
 from ci_plan.guest import source_identity
-from ci_plan.guest_cache_retirement import checked_authority, locked_crate
+from ci_plan.guest_cache_retirement import locked_crate
 from ci_plan.guest_identity import GuestIdentity, lock_digest
-from host_lease.cache_enforcement import Authority, retire_attested_files
-from host_lease.cache_policy import Holds, Policy
 from process import python_process as process
-from tests.test_cache_inventory import ScratchFixture
-from tests.test_cache_policy import identity
 
 
 @unittest.skipUnless(
     os.name == "posix" and supported(__import__("sys").platform),
-    "POSIX scheduler scratch",
+    "POSIX archive paths",
 )
-class GuestRetirementTests(ScratchFixture, unittest.TestCase):
+class GuestRetirementTests(unittest.TestCase):
     def test_authenticated_locked_crate_and_dirty_or_tampered_refusal(self) -> None:
-        root = Path(self.temp.name) / "source"
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        directory = Path(temp.name).resolve()
+        root = directory / "source"
         root.mkdir()
 
         def git(*args: str) -> str:
@@ -60,72 +59,20 @@ class GuestRetirementTests(ScratchFixture, unittest.TestCase):
             lock_digest(lock),
         )
         filename = "unit-1.0.0.crate"
-        crate = self.paths.run_dir / filename
+        crate = directory / filename
         crate.write_bytes(content)
-        holds = Holds(False, False, False, False, False, False)
-        cache, artifact = locked_crate(
-            root,
-            source,
-            guest,
-            self.paths,
-            self.entry,
-            filename,
-            "unit",
-            holds,
-            last_used_ns=0,
-        )
-        claim = (
-            artifact.key,
-            str(self.paths.run_dir),
-            str(self.entry["generation"]),
-            filename,
-            digest,
-        )
-        authority = Authority("d" * 64, (cache,), identity("a"), True, (claim,))
-
-        def observe() -> Authority:
-            return authority
-
+        self.assertEqual(locked_crate(root, source, guest, crate)["sha256"], digest)
         lock.write_text(lock.read_text() + "# changed\n")
         with self.assertRaises(ValueError):
-            checked_authority(root, source, guest, artifact, observe)()
-        with self.assertRaises(ValueError):
-            locked_crate(
-                root,
-                source,
-                guest,
-                self.paths,
-                self.entry,
-                filename,
-                "unit",
-                holds,
-                last_used_ns=0,
-            )
+            locked_crate(root, source, guest, crate)
         git("checkout", "--", "Cargo.lock")
         crate.write_bytes(b"tampered")
         with self.assertRaises(ValueError):
-            locked_crate(
-                root,
-                source,
-                guest,
-                self.paths,
-                self.entry,
-                filename,
-                "unit",
-                holds,
-                last_used_ns=0,
-            )
+            locked_crate(root, source, guest, crate)
         crate.write_bytes(content)
-        result = retire_attested_files(
-            (artifact,),
-            checked_authority(root, source, guest, artifact, observe),
-            Policy(0, 0),
-            now_ns=1,
-            requested=1,
-            operation_id="7" * 64,
-        )
-        self.assertEqual(
-            cast(list[dict[str, object]], result["outcomes"])[0]["status"], "absent"
-        )
-        self.assertFalse(crate.exists())
+        crate.rename(directory / "other")
+        crate.symlink_to(directory / "other")
+        with self.assertRaises(ValueError):
+            locked_crate(root, source, guest, crate)
+        self.assertTrue(crate.exists())
         self.assertTrue(lock.exists())

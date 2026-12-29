@@ -6,7 +6,7 @@ Choose a route based on the task:
   failure behavior.
 - [Architecture](architecture.md): package ownership, Python AST provenance,
   call graphs, callable policies and structural catalog.
-- [Process coordination](coordination.md) covers child supervision and cache retention.
+- [Process coordination](coordination.md) covers child supervision and archive validation.
 - [Isabelle source comparisons](isabelle.md): lexical checks, dynamic session
   comparison and their boundaries.
 - [Native build policy](../build_policy/README.md): release inputs and

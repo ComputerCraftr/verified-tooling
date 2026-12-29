@@ -25,13 +25,8 @@ or skipped required suites fail. CI uses native macOS and Windows runners,
 a FreeBSD guest and the Linux full suite. The workflow defines the checks.
 Consult the run for the exact commit before claiming platform coverage.
 
-### Retiring attested cache files
+### Archive validation
 
-The cache policy considers age, allocated bytes, current source identity and
-explicit holds. The caller must supply fresh, complete observations and coordinate
-all writers under the same resource lock. The policy does not reserve disk space.
-
-`host_lease.cache_enforcement.retire_attested_files` acts only on explicitly
-identified regular files, one per completed run. It checks their identities and
-digests again before removal and records verified absence. No periodic purge
-runs automatically.
+`ci_plan.guest_cache_retirement.locked_crate` verifies a regular file against
+the authenticated checkout, target and lockfile. The receipt does not grant
+permission to delete the file. The caller owns storage and resource limits.
