@@ -60,6 +60,14 @@
       ],
       "sha256": "ae6e841a233630315bf4eef0eee8ebd68dc586e6ee7d3250e0d414c1cbe25635"
     },
+    "tests/test_candidate_stage.py": {
+      "cases": [
+        "test_candidate_stage.CandidateStageTests.test_identity_scope_and_private_scratch_refusals",
+        "test_candidate_stage.CandidateStageTests.test_isolated_installed_cli_stages_and_validates_without_execution",
+        "test_candidate_stage.CandidateStageTests.test_source_only_stage_and_independent_revalidation_retire_scratch"
+      ],
+      "sha256": "01033396cdb6167310b9d6c4c9c05b2da12508b9f6605daea5ac7341c24d7acb"
+    },
     "tests/test_cargo_events.py": {
       "cases": [
         "test_cargo_events.ArtifactChecks.test_green_terminal_alone_does_not_cover_targets"
