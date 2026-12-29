@@ -20,6 +20,7 @@ enum Mode {
     RawLiterals,
     FixtureIncludes,
     FixtureShape,
+    TestEvidence,
 }
 
 #[derive(Deserialize)]
@@ -126,6 +127,21 @@ fn render(data: &[u8], limit: usize) -> Result<Vec<u8>, String> {
             .map_err(|error| error.to_string())?;
             continue;
         }
+        if matches!(request.mode, Mode::TestEvidence) {
+            crate::validate_identity(&request.path, &request.scope)?;
+            let report = crate::test_evidence::analyze(&request.source, &request.path)?;
+            serde_json::to_writer(
+                &mut output,
+                &Output {
+                    path: &request.path,
+                    scope: &request.scope,
+                    mode: request.mode,
+                    report,
+                },
+            )
+            .map_err(|error| error.to_string())?;
+            continue;
+        }
         if matches!(request.mode, Mode::RawLiterals) {
             crate::validate_identity(&request.path, &request.scope)?;
             let report = crate::literals::analyze(&request.source, &request.path)?;
@@ -152,7 +168,7 @@ fn render(data: &[u8], limit: usize) -> Result<Vec<u8>, String> {
                     report,
                 },
             ),
-            Mode::RawLiterals | Mode::FixtureIncludes | Mode::FixtureShape => {
+            Mode::RawLiterals | Mode::FixtureIncludes | Mode::FixtureShape | Mode::TestEvidence => {
                 return Err("invalid mode dispatch".into())
             }
             Mode::Effects => {
@@ -225,6 +241,23 @@ mod tests {
             1
         );
         let bad = b"{\"path\":\"../a.rs\",\"scope\":\"test\",\"source\":\"fn a(){}\",\"mode\":\"raw-literals\"}\n";
+        assert!(render(bad, 1_000_000).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn test_evidence_mode_is_source_bound_and_rejects_invalid_input() -> Result<(), String> {
+        let input = b"{\"path\":\"tests/a.rs\",\"scope\":\"test\",\"source\":\"#[test] fn checks() { verify(); }\",\"mode\":\"test-evidence\"}\n";
+        let value: serde_json::Value =
+            serde_json::from_slice(&render(input, 1_000_000)?).map_err(|e| e.to_string())?;
+        let report = &value["records"][0]["report"];
+        assert_eq!(report["schema"], "rust-test-evidence-v1");
+        assert_eq!(report["callables"][0]["name"], "checks");
+        assert_eq!(
+            report["source_sha256"],
+            crate::digest_hex(b"#[test] fn checks() { verify(); }")
+        );
+        let bad = b"{\"path\":\"../bad.rs\",\"scope\":\"test\",\"source\":\"\",\"mode\":\"test-evidence\"}\n";
         assert!(render(bad, 1_000_000).is_err());
         Ok(())
     }

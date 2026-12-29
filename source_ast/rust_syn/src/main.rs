@@ -6,6 +6,7 @@ mod calls;
 mod effects;
 mod fixture_includes;
 mod literals;
+mod test_evidence;
 
 use proc_macro2::{LineColumn, Span};
 use quote::ToTokens;

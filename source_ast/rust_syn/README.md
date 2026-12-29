@@ -10,7 +10,8 @@ verified-tooling-rust-clone src/example.rs component-name < src/example.rs
 For multiple files, `verified-tooling-rust-clone --batch-jsonl` reads one JSON
 object per newline-terminated line. Each object must contain exactly `path`,
 `scope`, `source` and `mode`; the first three are strings and `mode` is either
-`callables`, `effects`, or `raw-literals`. Paths must be distinct, even across scopes. A batch
+`callables`, `effects`, `raw-literals`, `fixture-includes`, `fixture-shape`,
+or `test-evidence`. Paths must be distinct, even across scopes. A batch
 contains 1–128 records, at most 32 MiB of encoded input, at most 16 MiB per
 encoded line excluding its newline and at most 8 MiB of decoded UTF-8 source per record. The batch
 emits one JSON object with schema `rust-syn-batch-v1` and a `records` array in
@@ -95,3 +96,19 @@ not resolve macro shadowing or prove execution. `fixture-shape` reports whether
 Rust parses as a file and whether a top-level `fn main` is present; parseable
 negative importer fixtures remain allowed by the consumer's classification.
 Both reports bind the source path, byte length and SHA-256 to the input.
+
+
+The `test-evidence` mode emits `rust-test-evidence-v1`, bound to the input
+path, SHA-256 and byte length. Each named free function and implementation method has a qualified
+name and byte span; an `is_test` flag identifies direct `#[test]` functions; recognized test/ignore/should-panic attributes, including
+expected panic text, are retained, with ignored and negative-control flags
+separate. Direct identifiers, macro-token identifiers and macro paths are
+separate lists. Literal `if false` and `while false` bodies and uncalled
+nested declarations are excluded. A direct call may traverse an immediate
+non-shadowed nested function. Configuration, unresolved macros, deferred
+closures, nonliteral conditions and ambiguous nested calls are diagnostics.
+Trait bodies and macro-generated items remain unresolved; method dispatch is not inferred.
+These are conservative syntactic facts: neither test execution, semantic
+reachability, macro expansion nor the truth of a test assertion is established.
+Consumers must handle diagnostics and independently authenticate the input
+and adapter.
