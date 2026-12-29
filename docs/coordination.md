@@ -159,3 +159,14 @@ the expected ticket, sender key and a decoder of actual execution evidence.
 Return the authenticated acknowledgement only after the transaction commits.
 The sender calls `acknowledge` on that reply. On a lost reply, resend identical
 bytes. No background network service or credentials are included.
+
+## Dispatch Core
+
+Use `git submodule update --init --recursive` in the consumer checkout.
+The gitlink at `ci_plan/dispatch` pins Dispatch Core. The transport accepts
+locally registered `receipt_spool.handler` callbacks. The application binds
+the exact ticket, validation function and peer trust before opening a socket.
+The outbox retains compact ACK digests, so retire its private directory only
+after the replay window closes. Keep the acknowledgement of packet delivery
+separate from notification consumption. Register an attempt before sending
+and reconcile ambiguous attempts using independent consumer evidence.

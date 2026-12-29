@@ -130,7 +130,8 @@ class Dispatch(unittest.TestCase):
         import shutil
         import socket
         import ssl
-        from ci_plan import receipt_keys, receipt_service
+        from ci_plan import receipt_keys
+        from ci_plan.dispatch.dispatch_core import transport as receipt_service
         from process import python_process as process
 
         binary = shutil.which("openssl")
@@ -201,12 +202,13 @@ class Dispatch(unittest.TestCase):
         listener.bind(("127.0.0.1", 0))
         listener.listen(2)
         addr = listener.getsockname()
-        allowed = receipt_service.Allowed(
-            ticket, key, lambda data: self.decode(self.first, ticket.generation, data)
+        allowed = receipt_spool.handler(
+            queue,
+            ticket,
+            key,
+            lambda data: self.decode(self.first, ticket.generation, data),
         )
-        intake = receipt_service.Intake(
-            queue, server_ctx, listener, {client_pin: (allowed,)}
-        )
+        intake = receipt_service.Intake(server_ctx, listener, {client_pin: (allowed,)})
         intake.start()
         try:
             packet = spool.read_bytes()
@@ -228,7 +230,7 @@ class Dispatch(unittest.TestCase):
         import threading
         import ssl
         from typing import cast
-        from ci_plan import receipt_service
+        from ci_plan.dispatch.dispatch_core import transport as receipt_service
 
         queue = Queue(self.root, (self.first,))
         ticket = queue.take("mac", "e" * 32, capabilities=MAC, ttl=60)
@@ -255,13 +257,15 @@ class Dispatch(unittest.TestCase):
                 raise OSError("lost acknowledgement")
 
         pin = hashlib.sha256(b"fixture certificate").hexdigest()
-        allowed = receipt_service.Allowed(
-            ticket, key, lambda data: self.decode(self.first, ticket.generation, data)
+        allowed = receipt_spool.handler(
+            queue,
+            ticket,
+            key,
+            lambda data: self.decode(self.first, ticket.generation, data),
         )
         event = threading.Event()
         with self.assertRaises(OSError):
             receipt_service.serve_one(
-                queue,
                 cast(ssl.SSLSocket, BrokenConnection()),
                 {pin: (allowed,)},
                 wake=event,
@@ -310,12 +314,18 @@ class Dispatch(unittest.TestCase):
             restarted.notification_attempt(first)
         with self.assertRaises(ValueError):
             restarted.notification_acknowledge(replace(first, evidence="f" * 64))
-        with patch("ci_plan.notifications.time.time_ns", return_value=100):
+        with patch(
+            "ci_plan.dispatch.dispatch_core.notifications.time.time_ns",
+            return_value=100,
+        ):
             restarted.notification_refused(first, 1)
             (delayed,) = restarted.notifications()
             with self.assertRaises(ValueError):
                 restarted.notification_attempt(delayed)
-        with patch("ci_plan.notifications.time.time_ns", return_value=1_000_000_100):
+        with patch(
+            "ci_plan.dispatch.dispatch_core.notifications.time.time_ns",
+            return_value=1_000_000_100,
+        ):
             second = restarted.notification_attempt(delayed)
         with self.assertRaises(ValueError):
             restarted.notification_acknowledge(first)

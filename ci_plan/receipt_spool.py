@@ -8,11 +8,9 @@ from collections.abc import Callable
 import hashlib
 import hmac
 import json
-import os
 from pathlib import Path
-import time
 
-from . import claim
+from .dispatch.dispatch_core import outbox
 from .landing import Execution
 from .work_queue import Queue, Ticket
 
@@ -61,25 +59,7 @@ def _envelope(ticket: Ticket, payload: bytes, key: bytes) -> dict[str, object]:
 
 def stage(root: Path, ticket: Ticket, payload: bytes, key: bytes) -> Path:
     """Atomically publish one immutable message per attempt, retaining it until ACK."""
-    identity = claim.runtime.private_directory_identity(root)
-    path = root / (_id(ticket) + ".json")
-    body = _envelope(ticket, payload, key)
-    with claim.scheduler_lock.transaction(root, time.monotonic() + 5):
-        if (
-            identity != claim.runtime.private_directory_identity(root)
-            or path.is_symlink()
-        ):
-            raise ValueError("unsafe sender directory")
-        if path.exists():
-            if (
-                not path.is_file()
-                or path.stat().st_size > 1048576
-                or path.read_bytes() != _canonical(body)
-            ):
-                raise ValueError("conflicting staged message")
-        else:
-            claim.scheduler_storage.atomic(path, body)
-    return path
+    return outbox.stage(root, _id(ticket), _canonical(_envelope(ticket, payload, key)))
 
 
 def deliver(
@@ -111,22 +91,27 @@ def deliver(
 
 
 def acknowledge(root: Path, ticket: Ticket, key: bytes, ack: bytes) -> None:
-    identity = claim.runtime.private_directory_identity(root)
-    path = root / (_id(ticket) + ".json")
-    with claim.scheduler_lock.transaction(root, time.monotonic() + 5):
-        if (
-            identity != claim.runtime.private_directory_identity(root)
-            or path.is_symlink()
-            or not path.is_file()
-            or path.stat().st_size > 1048576
-        ):
-            raise ValueError("unsafe spool entry")
-        expected = hmac.digest(key, b"vt-ack-v1\x00" + path.read_bytes(), "sha256")
-        if not hmac.compare_digest(ack, expected):
-            raise ValueError("unverified ACK")
-        path.unlink()
-        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    if len(key) < 32:
+        raise ValueError("invalid sender key")
+    outbox.acknowledge(
+        root,
+        _id(ticket),
+        lambda packet: hmac.digest(key, b"vt-ack-v1\x00" + packet, "sha256"),
+        ack,
+    )
+
+
+def handler(
+    queue: Queue, ticket: Ticket, key: bytes, decode: Callable[[bytes], Execution]
+) -> Callable[[bytes], bytes]:
+    """Bind the approved decoder and ticket locally before accepting any frames."""
+
+    from . import claim
+
+    def commit(packet: bytes) -> bytes:
         try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+            return deliver(queue, ticket, packet, key, decode)
+        except claim.ClaimBusy as exc:
+            raise ValueError("stale receipt claim") from exc
+
+    return commit

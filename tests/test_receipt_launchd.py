@@ -5,7 +5,7 @@ from pathlib import Path
 import plistlib
 import unittest
 
-from ci_plan.receipt_launchd import template
+from ci_plan.dispatch.dispatch_core.launchd import template
 
 
 class ReceiptLaunchdTests(unittest.TestCase):

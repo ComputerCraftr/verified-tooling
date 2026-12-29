@@ -23,7 +23,7 @@ def _selected(name: str, modules: list[str], full: bool, *, clients: bool) -> bo
 
 def _emit_inventory(root: Path) -> None:
     """Generate the full cross-platform manifest from committed source on stdout."""
-    source = test_inventory.git_inventory.snapshot_git(root, "HEAD", suffixes=(".py",))
+    source = test_inventory.snapshot_git(root, "HEAD", suffixes=(".py",))
     files = {
         item.entry.path: item.data
         for item in source.files
@@ -34,7 +34,7 @@ def _emit_inventory(root: Path) -> None:
 
 def verify_inventory(root: Path) -> int:
     """Authenticate the complete committed inventory without running tests."""
-    snapshot = test_inventory.git_inventory.snapshot_git(
+    snapshot = test_inventory.snapshot_git(
         root, "HEAD", suffixes=(".py",), targets=frozenset({test_inventory.INVENTORY})
     )
     paths = {
@@ -102,7 +102,7 @@ def main() -> None:
             raise ValueError("inventory generation cannot attest a test run")
         _emit_inventory(root)
         return
-    snapshot = test_inventory.git_inventory.snapshot_git(
+    snapshot = test_inventory.snapshot_git(
         root, "HEAD", suffixes=(".py",), targets=frozenset({test_inventory.INVENTORY})
     )
     paths = {

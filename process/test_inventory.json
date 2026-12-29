@@ -663,7 +663,7 @@
       "cases": [
         "test_receipt_launchd.ReceiptLaunchdTests.test_explicit_program_and_stop_semantics"
       ],
-      "sha256": "064f0465d7c304b1191eb42df3306e539f1575111c252592d6d68d37d0beefd2"
+      "sha256": "254e26de5a63af0a4137ec00669852ae789d7b6e80c0bd6d9731e01ff2dda151"
     },
     "tests/test_reporting.py": {
       "cases": [
@@ -802,7 +802,7 @@
         "test_work_queue.Dispatch.test_stale_coverage_and_changed_caps_do_not_qualify",
         "test_work_queue.Dispatch.test_wake_survives_lost_ack_after_commit"
       ],
-      "sha256": "565d61782b5e6d32575bbdee3c363aa289ae353ae310525d089a8f70ccf8cf2c"
+      "sha256": "61bfb74dd1aedaea6fcf0c74e0e472df0b8237618e9da681564953061c3e17b6"
     },
     "tests/test_workflow_preflight.py": {
       "cases": [

@@ -20,7 +20,7 @@ from typing import Literal
 import os
 
 from . import claim
-from . import notifications as notice
+from .dispatch.dispatch_core import notifications as notice
 from .acceptance import CIRun, landed_removals, validate_target_inventory
 from .landing import Execution, Lane
 

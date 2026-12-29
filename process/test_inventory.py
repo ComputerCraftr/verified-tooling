@@ -12,12 +12,35 @@ from pathlib import Path
 import unittest
 from typing import Any, TypedDict, cast
 
+from .ci_coverage import git
+
 _prefix = (__package__ or "").rpartition(".")[0]
 git_inventory: Any = importlib.import_module(
     f"{_prefix}.source_ast.git_inventory" if _prefix else "source_ast.git_inventory"
 )
 
 INVENTORY = "process/test_inventory.json"
+
+
+def snapshot_git(
+    root: Path,
+    revision: str,
+    *,
+    targets: frozenset[str] = frozenset(),
+    suffixes: tuple[str, ...] = (),
+) -> Any:
+    """Only the pinned transport is external. Older reference trees lack it."""
+    path = "ci_plan/dispatch"
+    tree = git(
+        root, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}"
+    )
+    entry = git(root, "ls-tree", tree, "--", path)
+    links: frozenset[str] = (
+        frozenset({path}) if entry.startswith("160000 commit ") else frozenset()
+    )
+    return git_inventory.snapshot_git(
+        root, tree, targets=targets, suffixes=suffixes, excluded_gitlinks=links
+    )
 
 
 class FileInventory(TypedDict):
@@ -88,7 +111,7 @@ def _verified_inputs(
         }
     )
     if snapshot is None:
-        snapshot = git_inventory.snapshot_git(root, "HEAD", targets=sources)
+        snapshot = snapshot_git(root, "HEAD", targets=sources)
     if snapshot is None:
         raise ValueError("missing Git snapshot")
     data = {
@@ -135,7 +158,7 @@ def authenticate(
     if any(expected.get(name) != actual["files"][name] for name in paths):
         raise ValueError("test inventory does not match selected source")
     if reference is not None:
-        prior = git_inventory.snapshot_git(root, reference, suffixes=(".py",))
+        prior = snapshot_git(root, reference, suffixes=(".py",))
         old_sources = {
             item.entry.path: item.data
             for item in prior.files
