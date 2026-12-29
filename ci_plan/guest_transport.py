@@ -29,7 +29,7 @@ _LEAF = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 def _remote(value: str) -> str:
     path = PurePosixPath(value)
     if (
-        not isinstance(value, str)
+        type(value) is not str
         or not _SAFE.fullmatch(value)
         or not path.is_absolute()
         or value == "/"
@@ -49,7 +49,7 @@ class Transport:
     rsync: str = "/usr/local/bin/rsync"
 
     def __post_init__(self) -> None:
-        if not isinstance(self.peer, str) or not _PEER.fullmatch(self.peer):
+        if type(self.peer) is not str or not _PEER.fullmatch(self.peer):
             raise ValueError("unsafe guest peer")
         for value in (self.root, self.source, self.helper, self.rsync):
             _remote(value)
@@ -68,7 +68,7 @@ class Transport:
 
 
 def _marker(name: str) -> str:
-    if not isinstance(name, str) or not _LEAF.fullmatch(name) or name in {".", ".."}:
+    if type(name) is not str or not _LEAF.fullmatch(name) or name in {".", ".."}:
         raise ValueError("invalid guest marker name")
     return name
 
@@ -124,7 +124,7 @@ def stage(
         raise ValueError("conflicting or excessive guest markers")
     for key, value in markers.items():
         _marker(key)
-        if not isinstance(value, bytes) or len(value) > 65536:
+        if type(value) is not bytes or len(value) > 65536:
             raise ValueError("invalid guest marker content")
     source = source.resolve(strict=True)
     validate_inputs(source)

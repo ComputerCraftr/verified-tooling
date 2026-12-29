@@ -120,7 +120,7 @@ class GuestAdapterTests(unittest.TestCase):
             identity = source_identity(
                 root, git(root, "rev-parse", "HEAD"), frozenset()
             )
-            options: InputOptions = dict(
+            options = InputOptions(
                 required=frozenset({"Cargo.lock"}),
                 exact=frozenset({"Cargo.lock"}),
                 suffixes=(".toml",),

@@ -294,7 +294,7 @@
         "test_guest_adapter.GuestAdapterTests.test_real_bundle_identity_and_tampering",
         "test_guest_adapter.GuestAdapterTests.test_stages_gitlink_and_rejects_wrong_pin"
       ],
-      "sha256": "a87f4312b791f2f2fa379739acbbe0f3617ba32cccf9efbee7b13e2ec16575ff"
+      "sha256": "126832fd219730456d762cf3b128d8006924251605cac3ece0eff1506f7ca233"
     },
     "tests/test_guest_cache_control.py": {
       "cases": [
@@ -313,7 +313,7 @@
       "cases": [
         "test_guest_cache_session.SessionTests.test_marker_hit_miss_and_stale"
       ],
-      "sha256": "dda0c1a2db02afb8fe3d7257d6c0a2f986862cde3ece36bc26f2fceda807d4bb"
+      "sha256": "1b22c73c921998d14563194edd6a453bc819afecaac296cef54b052df63dad09"
     },
     "tests/test_guest_transport.py": {
       "cases": [

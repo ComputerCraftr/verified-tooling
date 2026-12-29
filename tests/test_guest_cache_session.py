@@ -37,7 +37,7 @@ class SessionTests(unittest.TestCase):
                 "b" * 64,
             )
             platform = Platform("freebsd", "15.1", "3.12", "pkg", "cross")
-            options: Options = dict(
+            options = Options(
                 target=guest.target,
                 profile="release",
                 scope="main",
