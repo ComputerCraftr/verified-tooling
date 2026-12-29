@@ -32,9 +32,7 @@ jobs:
           node-version: "26.15.1"
           package-manager-cache: false
       - if: matrix.lane == 'full' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: python -B -m git_support.commit_policy check "$BEFORE" "$GITHUB_SHA"
+        run: python -B -m git_support.commit_policy check-event
       - if: matrix.lane == 'full'
         run: python -B -m process.quality_bootstrap
       - if: matrix.lane == 'full'

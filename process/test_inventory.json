@@ -219,15 +219,17 @@
     "tests/test_commit_policy.py": {
       "cases": [
         "test_commit_policy.CommitTests.test_actual_initial_amend_and_duplicate_push",
+        "test_commit_policy.CommitTests.test_check_event_uses_real_push_history_and_rejects_mismatches",
         "test_commit_policy.CommitTests.test_constant_process_count",
         "test_commit_policy.CommitTests.test_installed_hooks",
         "test_commit_policy.CommitTests.test_interior_duplicate_and_unfolded_subject",
         "test_commit_policy.CommitTests.test_merge_and_shallow",
+        "test_commit_policy.CommitTests.test_pr_checks_proposed_subjects_without_synthetic_merge",
         "test_commit_policy.CommitTests.test_raw_boundary_and_replace",
         "test_commit_policy.CommitTests.test_self_install_from_tooling_checkout",
         "test_commit_policy.CommitTests.test_wide_oids"
       ],
-      "sha256": "4f8adb13e5063bb644047a47fefb9c1898ee33fb343343e204a3d15b0ef8f8b5"
+      "sha256": "f99f86249b27dc98446a0082a33f121e9816fca0d3a746ef375657df636d5c10"
     },
     "tests/test_dynamic_fixtures.py": {
       "cases": [

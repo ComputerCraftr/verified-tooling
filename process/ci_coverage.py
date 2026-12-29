@@ -35,8 +35,8 @@ def git(root: Path, *args: str) -> str:
     ).strip()
 
 
-def resolve(root: Path, env: dict[str, str]) -> tuple[str, str]:
-    """Use the actual checkout and event's before/base, with explicit bootstrap."""
+def verified_head(root: Path, env: dict[str, str]) -> str:
+    """Bind an Actions event to the checked-out commit without Git overrides."""
     if any(
         name in os.environ
         for name in (
@@ -52,6 +52,12 @@ def resolve(root: Path, env: dict[str, str]) -> tuple[str, str]:
     head = oid(env.get("GITHUB_SHA", ""))
     if git(root, "rev-parse", "--verify", "HEAD^{commit}") != head:
         raise ValueError("CI checkout does not match GITHUB_SHA")
+    return head
+
+
+def resolve(root: Path, env: dict[str, str]) -> tuple[str, str]:
+    """Use the actual checkout and event's before/base, with explicit bootstrap."""
+    head = verified_head(root, env)
     event = env.get("GITHUB_EVENT_NAME")
     if event == "push":
         before = oid(env.get("COVERAGE_PUSH_BEFORE", ""))

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Exercise the hook entry points and history using actual Git objects."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -33,6 +34,84 @@ class CommitTests(unittest.TestCase):
             )
         self.git("fast-import", "--quiet", data=bytes(stream))
         return self.git("rev-list", "--reverse", "HEAD").decode().splitlines()
+
+    def test_check_event_uses_real_push_history_and_rejects_mismatches(self) -> None:
+        base, bad, tip = self.history([b"legacy", b"Bad subject", b"fix: good"])
+        self.git("update-ref", "refs/remotes/origin/main", base)
+        path = self.root / "event.json"
+        env = dict(
+            GITHUB_SHA=tip,
+            GITHUB_EVENT_PATH=str(path),
+            GITHUB_EVENT_NAME="push",
+            GITHUB_REF="refs/heads/main",
+        )
+
+        def check(ref: str, before: str, after: str) -> tuple[str, str]:
+            path.write_text(json.dumps(dict(ref=ref, before=before, after=after)))
+            return policy.event_range(self.root, env)
+
+        self.assertEqual(check(env["GITHUB_REF"], bad, tip), (bad, tip))
+        with self.assertRaises(ValueError):
+            check(env["GITHUB_REF"], base, bad)
+        with self.assertRaises(ValueError):
+            check("refs/heads/other", bad, tip)
+        env["GITHUB_REF"] = "refs/heads/topic"
+        self.assertEqual(check(env["GITHUB_REF"], "0" * 40, tip), (base, tip))
+        self.assertEqual(
+            policy.violations(self.root, base, tip), [f"{bad[:12]} 'Bad subject'"]
+        )
+        for name in ("workflow_dispatch", "schedule"):
+            self.assertEqual(
+                policy.event_range(self.root, env | {"GITHUB_EVENT_NAME": name}),
+                (base, tip),
+            )
+        for change in ({"GITHUB_SHA": base}, {"GITHUB_EVENT_NAME": "unknown"}):
+            with self.assertRaises(ValueError):
+                policy.event_range(self.root, env | change)
+
+    def test_pr_checks_proposed_subjects_without_synthetic_merge(self) -> None:
+        base, tip = self.history([b"legacy", b"docs: update"])
+        merge = (
+            self.git(
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.org",
+                "commit-tree",
+                "HEAD^{tree}",
+                "-p",
+                base,
+                "-p",
+                tip,
+                "-m",
+                "Synthetic merge",
+            )
+            .decode()
+            .strip()
+        )
+        self.git("update-ref", "HEAD", merge)
+        path = self.root / "event.json"
+        env = dict(
+            GITHUB_EVENT_NAME="pull_request",
+            GITHUB_SHA=merge,
+            GITHUB_EVENT_PATH=str(path),
+        )
+        for head in (tip, base):
+            path.write_text(
+                json.dumps(
+                    {
+                        "pull_request": {
+                            "base": {"ref": "main", "sha": base},
+                            "head": {"sha": head},
+                        }
+                    }
+                )
+            )
+            if head == tip:
+                self.assertEqual(policy.event_range(self.root, env), (base, tip))
+            else:
+                with self.assertRaises(ValueError):
+                    policy.event_range(self.root, env)
 
     def test_constant_process_count(self) -> None:
         ids = self.history(

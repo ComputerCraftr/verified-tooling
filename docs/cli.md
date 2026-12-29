@@ -77,8 +77,14 @@ for clangd so compiler flags and language mode follow the actual target.
 
 ```sh
 python3 -B -m git_support.commit_policy check OLD_COMMIT NEW_COMMIT
+python3 -B -m verified_tooling.git_support.commit_policy check-event
 python3 -B -m verified_tooling.git_support.commit_policy install
 ```
+
+Use `check-event` in GitHub Actions with a full checkout. It verifies the
+checkout against `GITHUB_SHA`, uses the push boundary on main and checks
+the actual PR head for pull requests to main. Other branches, scheduled
+runs and manual runs use `origin/main` as the boundary.
 
 The `check` subcommand takes two commit IDs. `install` is for a consumer with
 the gitlink at `verified_tooling`; it installs opt-in hooks in the common Git

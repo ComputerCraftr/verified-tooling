@@ -3,6 +3,7 @@
 
 from collections.abc import Iterable, Sequence
 import importlib
+import json
 import os
 from pathlib import Path
 import re
@@ -182,6 +183,58 @@ def install(root: Path, *, standalone: bool = False) -> None:
             os.link(temp.name, path)
 
 
+def _field(data: object, key: str) -> str:
+    if isinstance(data, dict):
+        value = cast(dict[str, object], data).get(key)
+        if isinstance(value, str) and value:
+            return value
+    raise ValueError(f"missing event field {key}")
+
+
+def _pull_request(root: Path, checkout: str, request: object) -> tuple[str | None, str]:
+    if not isinstance(request, dict):
+        raise ValueError("missing pull request")
+    pr = cast(dict[str, object], request)
+    base = pr.get("base")
+    before = _field(base, "sha")
+    after = _field(pr.get("head"), "sha")
+    if checkout != after:
+        parents, _ = _commit(_messages(root, [checkout])[0])
+        if parents != [before.encode(), after.encode()]:
+            raise ValueError("checkout does not match pull request parents")
+    return (before if _field(base, "ref") == "main" else None), after
+
+
+def event_range(root: Path, env: dict[str, str]) -> tuple[str, str]:
+    """Check the proposed commits, excluding GitHub's synthetic merge."""
+    coverage = _module("process.ci_coverage")
+    head = str(getattr(coverage, "verified_head")(root, env))
+    event = env.get("GITHUB_EVENT_NAME")
+    before = None
+    if event in ("push", "pull_request"):
+        raw: object = json.loads(Path(_field(env, "GITHUB_EVENT_PATH")).read_bytes())
+        if not isinstance(raw, dict):
+            raise ValueError("expected GitHub event object")
+        payload = cast(dict[str, object], raw)
+        if event == "pull_request":
+            before, head = _pull_request(root, head, payload.get("pull_request"))
+        else:
+            ref = _field(payload, "ref")
+            if _field(payload, "after") != head or ref != env.get("GITHUB_REF"):
+                raise ValueError("push does not match checkout or ref")
+            if ref == "refs/heads/main":
+                before = _field(payload, "before")
+    elif event not in ("schedule", "workflow_dispatch"):
+        raise ValueError("unsupported GitHub event")
+    if before is None:
+        before = (
+            _git(root, "rev-parse", "--verify", "refs/remotes/origin/main")
+            .decode()
+            .strip()
+        )
+    return before, head
+
+
 def main(args: list[str]) -> None:
     root = Path.cwd()
     match args:
@@ -193,12 +246,19 @@ def main(args: list[str]) -> None:
             install(root, standalone=True)
         case ["install"]:
             install(root)
-        case ["check", old, new]:
+        case ["check-event"] | ["check", _, _]:
+            old, new = (
+                event_range(root, dict(os.environ))
+                if len(args) == 1
+                else (args[1], args[2])
+            )
             errors = violations(root, old, new)
             if errors:
                 raise ValueError("\n".join(errors))
         case _:
-            raise ValueError("expected install, commit-msg, pre-push or check OLD NEW")
+            raise ValueError(
+                "expected install, commit-msg, pre-push, check-event or check OLD NEW"
+            )
 
 
 if __name__ == "__main__":
