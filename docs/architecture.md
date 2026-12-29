@@ -105,3 +105,20 @@ Nested functions are scored separately. It counts explicit annotated class
 declarations as fields. Inherited and dynamically installed attributes fall
 outside that count. See the [adapter](../source_ast/python_structure.py) for the
 specific syntax covered and [boundary tests](../tests/test_python_structure.py).
+
+Tracked `.fixture` files require `fixture-policy.toml`, with directory-prefix and
+language-suffix rules assigning each file exactly once as a `snippet` or
+`negative`. Rules name `rust-include-str` evidence; the existing syn adapter
+collects literal inclusion sites from authenticated Rust source, including
+supported expression macros. Every fixture must have a matching source-linked
+site. Rust snippets containing a syntactically top-level `fn main` are rejected;
+parseable negative modules are allowed. These checks do not establish macro name
+resolution, test execution or general semantic equivalence, and they do not
+prove that a C, Python or Isabelle fragment is not a complete program. Use normal
+source suffixes and ordinary quality gates for standalone sources.
+
+The gate uses a temporary Cargo target unless the caller supplies an explicitly
+reserved `CARGO_TARGET_DIR`. Fixture files, `.c.in` templates and `.bf` sources
+are also subject to the existing physical-line limit. The source inventory comes
+from the authenticated Git tree, so removing the manifest does not hide tracked
+fixtures.

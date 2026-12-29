@@ -36,7 +36,7 @@ def _adapter(name: str) -> Any:
     return importlib.import_module(".".join(filter(None, (prefix, "source_ast", name))))
 
 
-_SUFFIXES = (
+SOURCE_SUFFIXES = (
     ".py",
     ".pyi",
     ".rs",
@@ -50,6 +50,9 @@ _SUFFIXES = (
     ".ML",
     ".thy",
     ".md",
+    ".fixture",
+    ".c.in",
+    ".bf",
 )
 _PINS = {"ruff": "0.17.8", "mypy": "2.5.0", "pyright": pyright_runtime.PYRIGHT}
 
@@ -212,11 +215,21 @@ def _quality_targets(
             targets.add("pyproject.toml")
     else:
         targets = {p.relative_to(root).as_posix() for p in quality.configs(root)}
+    if (root / "fixture-policy.toml").exists():
+        targets.add("fixture-policy.toml")
     if baseline:
         targets.add(baseline)
     if rust_manifest:
         targets.add(rust_manifest)
     return targets
+
+
+def require_fixture_policy(paths: set[str], targets: set[str]) -> None:
+    """Do not allow removing the fixture manifest to hide tracked fixtures."""
+    if "fixture-policy.toml" not in targets and any(
+        path.endswith(".fixture") for path in paths
+    ):
+        raise ValueError("tracked fixtures require fixture-policy.toml")
 
 
 def run(
@@ -241,16 +254,23 @@ def run(
         root,
         "HEAD",
         targets=frozenset(targets),
-        suffixes=_SUFFIXES,
+        suffixes=SOURCE_SUFFIXES,
         excluded_gitlinks=links,
     )
     verify_generation(root, snapshot)
+    require_fixture_policy({item.entry.path for item in snapshot.files}, targets)
     expected: set[str] = (
         baseline_entries((root / baseline).read_bytes()) if baseline else set()
     )
     names, counts = parse_selection(
         snapshot.files, expected, visit, teardown_exceptions
     )
+    if "fixture-policy.toml" in targets:
+        from . import fixture_policy
+
+        counts["fixture_count"] = fixture_policy.validate(
+            {item.entry.path: item.data for item in snapshot.files}
+        )
     pending = _check_python(
         root, snapshot, names, shared, clang_plan is None and rust_manifest is None
     )

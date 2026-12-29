@@ -236,6 +236,19 @@
       ],
       "sha256": "d62496e8f4169afb0750ad67e6fde6f5c013e5bea474fbdde738a3814918e91c"
     },
+    "tests/test_fixture_policy.py": {
+      "cases": [
+        "test_fixture_policy.FixturePolicyTests.test_actual_syn_literal_include_and_concat_controls",
+        "test_fixture_policy.FixturePolicyTests.test_cargo_target_is_temporary_unless_explicitly_supplied",
+        "test_fixture_policy.FixturePolicyTests.test_classified_snippets_and_negative_sources_need_consumer",
+        "test_fixture_policy.FixturePolicyTests.test_include_path_escape_and_forged_or_duplicate_facts_refused",
+        "test_fixture_policy.FixturePolicyTests.test_manifest_removal_cannot_hide_tracked_fixtures",
+        "test_fixture_policy.FixturePolicyTests.test_native_template_and_brainfuck_line_limits",
+        "test_fixture_policy.FixturePolicyTests.test_top_level_main_rejected_for_snippet_but_negative_allowed",
+        "test_fixture_policy.FixturePolicyTests.test_untyped_unclassified_overlapping_and_valid_source_refused"
+      ],
+      "sha256": "c129c723fdeee1af55c65d7a5267132404b6c61df3f64675c8bb04b5ba7e3ca4"
+    },
     "tests/test_git_snapshot.py": {
       "cases": [
         "test_git_snapshot.GitSnapshotTests.test_batched_counts_and_commit",

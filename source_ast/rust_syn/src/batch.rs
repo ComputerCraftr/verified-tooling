@@ -18,6 +18,8 @@ enum Mode {
     Callables,
     Effects,
     RawLiterals,
+    FixtureIncludes,
+    FixtureShape,
 }
 
 #[derive(Deserialize)]
@@ -94,6 +96,36 @@ fn render(data: &[u8], limit: usize) -> Result<Vec<u8>, String> {
         if index != 0 {
             output.write_all(b",").map_err(|error| error.to_string())?;
         }
+        if matches!(request.mode, Mode::FixtureShape) {
+            crate::validate_identity(&request.path, &request.scope)?;
+            let report = crate::fixture_includes::shape(&request.source, &request.path);
+            serde_json::to_writer(
+                &mut output,
+                &Output {
+                    path: &request.path,
+                    scope: &request.scope,
+                    mode: request.mode,
+                    report,
+                },
+            )
+            .map_err(|error| error.to_string())?;
+            continue;
+        }
+        if matches!(request.mode, Mode::FixtureIncludes) {
+            crate::validate_identity(&request.path, &request.scope)?;
+            let report = crate::fixture_includes::analyze(&request.source, &request.path)?;
+            serde_json::to_writer(
+                &mut output,
+                &Output {
+                    path: &request.path,
+                    scope: &request.scope,
+                    mode: request.mode,
+                    report,
+                },
+            )
+            .map_err(|error| error.to_string())?;
+            continue;
+        }
         if matches!(request.mode, Mode::RawLiterals) {
             crate::validate_identity(&request.path, &request.scope)?;
             let report = crate::literals::analyze(&request.source, &request.path)?;
@@ -120,7 +152,9 @@ fn render(data: &[u8], limit: usize) -> Result<Vec<u8>, String> {
                     report,
                 },
             ),
-            Mode::RawLiterals => return Err("invalid mode dispatch".into()),
+            Mode::RawLiterals | Mode::FixtureIncludes | Mode::FixtureShape => {
+                return Err("invalid mode dispatch".into())
+            }
             Mode::Effects => {
                 let effects = crate::effects::analyze(&request.source, report)?;
                 serde_json::to_writer(

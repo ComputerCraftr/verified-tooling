@@ -88,3 +88,10 @@ path of the debug binary and run
 `python3 -m unittest discover -s tests -p test_rust_syn_adapter.py -v` from the
 repository root. The test compiles a small independent Rust fixture with
 `rustc`; missing the environment variable skips those integration controls.
+
+The `fixture-includes` batch mode reports literal `include_str!` sites in Rust
+syntax, including bounded nesting through supported expression macros. It does
+not resolve macro shadowing or prove execution. `fixture-shape` reports whether
+Rust parses as a file and whether a top-level `fn main` is present; parseable
+negative importer fixtures remain allowed by the consumer's classification.
+Both reports bind the source path, byte length and SHA-256 to the input.
