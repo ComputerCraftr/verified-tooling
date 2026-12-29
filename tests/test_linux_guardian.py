@@ -83,6 +83,17 @@ def fixture(root: Path, owner: int) -> None:
         os.close(pidfd)
 
 
+class GuardianCapabilityTests(unittest.TestCase):
+    def test_waitid_must_confirm_child_retirement(self) -> None:
+        with patch.object(os, "waitid", None, create=True):
+            with self.assertRaisesRegex(guardian.GroupUnverified, "unavailable"):
+                guardian.no_waitable_children()
+        with patch.object(os, "waitid", side_effect=ChildProcessError, create=True):
+            self.assertTrue(guardian.no_waitable_children())
+        with patch.object(os, "waitid", return_value=None, create=True):
+            self.assertFalse(guardian.no_waitable_children())
+
+
 @unittest.skipUnless(sys.platform == "linux", "Linux cgroup v2 guardian")
 class GuardianTests(unittest.TestCase):
     def test_owner_crash_pipeline_session_and_parallel_sibling(self) -> None:

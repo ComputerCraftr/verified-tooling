@@ -89,6 +89,18 @@ def _fence(fd: int, claim: Claim) -> Fence:
     )
 
 
+def no_waitable_children() -> bool:
+    """Confirm the kernel has no children or fail closed if waitid is absent."""
+    waitid = getattr(os, "waitid", None)
+    if not callable(waitid):
+        raise GroupUnverified("child retirement check unavailable")
+    try:
+        waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except ChildProcessError:
+        return True
+    return False
+
+
 def _drain(fd: int, deadline: float, *, reap: bool) -> None:
     _write(fd, "cgroup.kill", "1")
     while True:
@@ -97,11 +109,8 @@ def _drain(fd: int, deadline: float, *, reap: bool) -> None:
         if _empty(fd):
             if not reap:
                 return
-            if not linux_reaper.has_children():
-                try:
-                    os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-                except ChildProcessError:
-                    return
+            if not linux_reaper.has_children() and no_waitable_children():
+                return
         if time.monotonic() >= deadline:
             raise GroupUnverified("job forest retirement unconfirmed")
         time.sleep(0.02)
