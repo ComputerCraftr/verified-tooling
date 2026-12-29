@@ -624,8 +624,11 @@
     "tests/test_review.py": {
       "cases": [
         "test_review.ReviewTests.test_binary_delta_is_refused",
+        "test_review.ReviewTests.test_executable_binary_is_refused_even_when_named",
+        "test_review.ReviewTests.test_executable_requires_exact_file_scope_and_text",
         "test_review.ReviewTests.test_extra_heads_and_prerequisites_are_rejected",
         "test_review.ReviewTests.test_extra_path_is_refused",
+        "test_review.ReviewTests.test_gitlink_is_refused_even_when_named",
         "test_review.ReviewTests.test_missing_packed_tree_is_not_hidden_by_owner_objects",
         "test_review.ReviewTests.test_preflight_rejects_inflation_and_truncation",
         "test_review.ReviewTests.test_real_bundle_and_owner_remains_unchanged",
@@ -635,7 +638,7 @@
         "test_review.ReviewTests.test_unsupported_platform_refuses_before_read",
         "test_review.ReviewTests.test_wrong_identity_scope_and_bad_file"
       ],
-      "sha256": "df30ff6457e3bb408651f9edb00bee780dd7c53b8dcf690011841f042fcc720b"
+      "sha256": "fc2400cc1393a8b5aebff4dda6f6f79c9627d41bbb4bb610897f7f1f38f4b5ae"
     },
     "tests/test_rust_effects.py": {
       "cases": [

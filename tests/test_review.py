@@ -8,6 +8,7 @@ import unittest
 import zlib
 from unittest.mock import patch
 
+from git_support.candidate import approved_history
 from git_support.checkout import git_bytes
 from process import python_process as process
 from git_support.review import (
@@ -127,6 +128,74 @@ class ReviewTests(unittest.TestCase):
             verify_review(
                 self.owner, self.bundle, self.base, source, tree, ("source.py",)
             )
+
+    def test_executable_requires_exact_file_scope_and_text(self) -> None:
+        if self.unsupported():
+            return
+        directory = self.producer / "deploy"
+        directory.mkdir()
+        script = directory / "launch"
+        script.write_bytes(b"#!/bin/sh\nexit 0\n")
+        git(self.producer, "add", "deploy/launch")
+        git(self.producer, "update-index", "--chmod=+x", "deploy/launch")
+        git(self.producer, "commit", "-qm", "approved executable")
+        source = git(self.producer, "rev-parse", "HEAD")
+        tree = git(self.producer, "rev-parse", "HEAD^{tree}")
+        git(
+            self.producer, "bundle", "create", str(self.bundle), "HEAD", "^" + self.base
+        )
+        with self.assertRaises(ValueError):
+            verify_review(
+                self.owner, self.bundle, self.base, source, tree, ("deploy/",)
+            )
+        verify_review(
+            self.owner,
+            self.bundle,
+            self.base,
+            source,
+            tree,
+            ("deploy/", "deploy/launch"),
+        )
+        self.assertTrue(
+            git(self.producer, "ls-tree", source, "deploy/launch").startswith("100755 ")
+        )
+        with self.assertRaises(ValueError):
+            approved_history(self.producer, self.base, source, ("deploy/launch",))
+
+    def test_executable_binary_is_refused_even_when_named(self) -> None:
+        if self.unsupported():
+            return
+        script = self.producer / "script"
+        script.write_bytes(b"#!/bin/sh\n\x00")
+        git(self.producer, "add", "script")
+        git(self.producer, "update-index", "--chmod=+x", "script")
+        git(self.producer, "commit", "-qm", "binary executable")
+        source = git(self.producer, "rev-parse", "HEAD")
+        tree = git(self.producer, "rev-parse", "HEAD^{tree}")
+        git(
+            self.producer, "bundle", "create", str(self.bundle), "HEAD", "^" + self.base
+        )
+        with self.assertRaises(ValueError):
+            verify_review(self.owner, self.bundle, self.base, source, tree, ("script",))
+
+    def test_gitlink_is_refused_even_when_named(self) -> None:
+        if self.unsupported():
+            return
+        git(
+            self.producer,
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            f"160000,{self.base},module",
+        )
+        git(self.producer, "commit", "-qm", "gitlink")
+        source = git(self.producer, "rev-parse", "HEAD")
+        tree = git(self.producer, "rev-parse", "HEAD^{tree}")
+        git(
+            self.producer, "bundle", "create", str(self.bundle), "HEAD", "^" + self.base
+        )
+        with self.assertRaises(ValueError):
+            verify_review(self.owner, self.bundle, self.base, source, tree, ("module",))
 
     def test_extra_path_is_refused(self) -> None:
         if self.unsupported():

@@ -300,14 +300,18 @@ def _read_blobs(root: Path, blobs: list[str]) -> list[bytes]:
 def _source_changes(
     root: Path, base: str, source: str, tree: str, paths: tuple[str, ...]
 ) -> None:
-    actual, changes = approved_history(root, base, source, paths)
+    actual, changes = approved_history(
+        root, base, source, paths, review_executable=True
+    )
     if actual != tree or not changes:
         raise ValueError("unexpected review tree or empty changes")
     blobs: set[str] = set()
-    for old_mode, new_mode, old, new, _ in changes:
-        if old_mode not in ("000000", "100644") or new_mode != "100644":
+    for old_mode, new_mode, old, new, path in changes:
+        executable = path in paths
+        allowed = ("100644", "100755") if executable else ("100644",)
+        if old_mode not in ("000000", *allowed) or new_mode not in allowed:
             raise ValueError("non-ordinary source mode")
-        if old_mode == "100644":
+        if old_mode != "000000":
             blobs.add(old)
         blobs.add(new)
     contents = _read_blobs(root, sorted(blobs))
@@ -325,7 +329,8 @@ def verify_review(
 ) -> None:
     """Verify owner-supplied source IDs and reviewed file paths or prefixes.
 
-    A trailing slash denotes a non-root directory prefix. SHA-1 Git repositories
+    Executable text requires an exact file path. A trailing slash denotes a
+    non-root directory prefix. SHA-1 Git repositories
     and POSIX safe-open are supported. This verifies object integrity and scope,
     not the owner's approval or code correctness.
     """

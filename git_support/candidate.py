@@ -32,7 +32,12 @@ def _allows_path(path: str, paths: tuple[str, ...]) -> bool:
 
 
 def approved_history(
-    root: Path, base: str, source: str, paths: tuple[str, ...]
+    root: Path,
+    base: str,
+    source: str,
+    paths: tuple[str, ...],
+    *,
+    review_executable: bool = False,
 ) -> tuple[str, tuple[tuple[str, str, str, str, str], ...]]:
     """Validate the existing bounded linear source history and return raw changes."""
     base, source = oid(base), oid(source)
@@ -69,7 +74,10 @@ def approved_history(
             if len(fields) != 5 or not fields[0].startswith(":"):
                 raise ValueError("invalid candidate change")
             old_mode, new_mode = fields[0][1:], fields[1]
-            if new_mode != "100644" or not _allows_path(path, paths):
+            executable = review_executable and path in paths and new_mode == "100755"
+            if (new_mode != "100644" and not executable) or not _allows_path(
+                path, paths
+            ):
                 raise ValueError("unapproved source path or mode")
             result.append((old_mode, new_mode, fields[2], fields[3], path))
         parent = commit
