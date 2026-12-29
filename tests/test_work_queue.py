@@ -103,6 +103,197 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(q.ready(lambda _: True), q.plan)
         self.assertIsNone(Queue(self.root, self.tasks).ready(lambda _: True))
 
+    def test_remote_wait_is_durable_and_does_not_block_other_work(self) -> None:
+        queue = Queue(self.root, self.tasks)
+        first = queue.take("mac", "a" * 32, capabilities=MAC, ttl=60)
+        assert first
+        queue.awaiting_remote(first)
+        with self.assertRaises(claim.ClaimBusy):
+            queue.launch(
+                first,
+                self.root / "profile.json",
+                ("not-executed",),
+                ("target:test",),
+                1,
+            )
+        self.assertEqual(
+            Queue(self.root, self.tasks).snapshot()[self.first.key], "awaiting_remote"
+        )
+        second = queue.take("mac", "b" * 32, capabilities=MAC, ttl=60)
+        assert second
+        self.assertEqual(second.task, self.second)
+        payload = f"{first.task.key}/{first.generation}".encode()
+        queue.ingest(first, payload, authenticate=self.decode)
+        self.assertEqual(queue.snapshot()[self.first.key], "qualified")
+
+    def test_ecdh_mtls_loopback_and_stop(self) -> None:
+        import shutil
+        import socket
+        import ssl
+        from ci_plan import receipt_keys, receipt_service
+        from process import python_process as process
+
+        binary = shutil.which("openssl")
+        if binary is None:
+            self.skipTest("OpenSSL is required")
+        openssl = Path(binary).resolve()
+        pairs: list[tuple[Path, Path]] = []
+        for name in ("server", "client"):
+            private_key, cert = self.root / (name + ".key"), self.root / (name + ".pem")
+            process.run(
+                [
+                    str(openssl),
+                    "req",
+                    "-x509",
+                    "-newkey",
+                    "ec",
+                    "-pkeyopt",
+                    "ec_paramgen_curve:prime256v1",
+                    "-nodes",
+                    "-keyout",
+                    str(private_key),
+                    "-out",
+                    str(cert),
+                    "-subj",
+                    "/CN=" + name,
+                    "-days",
+                    "1",
+                ],
+                check=True,
+                stdout=process.PIPE,
+                stderr=process.PIPE,
+                timeout=20,
+            )
+            private_key.chmod(0o600)
+            pairs.append((private_key, cert))
+        (server_key, server_cert), (client_key, client_cert) = pairs
+        server_pin, client_pin = (
+            receipt_keys.fingerprint(server_cert),
+            receipt_keys.fingerprint(client_cert),
+        )
+        key = receipt_keys.derive(
+            openssl, server_key, server_cert, client_cert, server_pin, client_pin
+        )
+        self.assertEqual(
+            key,
+            receipt_keys.derive(
+                openssl, client_key, client_cert, server_cert, client_pin, server_pin
+            ),
+        )
+        with self.assertRaises(ValueError):
+            receipt_keys.derive(
+                openssl, server_key, server_cert, client_cert, server_pin, "0" * 64
+            )
+        queue = Queue(self.root, (self.first,))
+        ticket = queue.take("mac", "f" * 32, capabilities=MAC, ttl=60)
+        assert ticket
+        queue.awaiting_remote(ticket)
+        payload = f"{ticket.task.key}/{ticket.generation}".encode()
+        spool = receipt_spool.stage(self.root, ticket, payload, key)
+        server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server_ctx.load_cert_chain(server_cert, server_key)
+        server_ctx.load_verify_locations(cafile=client_cert)
+        server_ctx.verify_mode = ssl.CERT_REQUIRED
+        client_ctx = ssl.create_default_context(cafile=server_cert)
+        client_ctx.check_hostname = False
+        client_ctx.load_cert_chain(client_cert, client_key)
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(2)
+        addr = listener.getsockname()
+        allowed = receipt_service.Allowed(
+            ticket, key, lambda data: self.decode(self.first, ticket.generation, data)
+        )
+        intake = receipt_service.Intake(
+            queue, server_ctx, listener, {client_pin: (allowed,)}
+        )
+        intake.start()
+        try:
+            packet = spool.read_bytes()
+            with self.assertRaises(ValueError):
+                receipt_service.transmit(addr, client_ctx, "server", "0" * 64, packet)
+            with self.assertRaises((OSError, ValueError)):
+                receipt_service.transmit(addr, client_ctx, "server", server_pin, b"[]")
+            ack = receipt_service.transmit(
+                addr, client_ctx, "server", server_pin, packet
+            )
+            self.assertTrue(intake.wake.wait(5))
+            receipt_spool.acknowledge(self.root, ticket, key, ack)
+            self.assertEqual(queue.snapshot()[ticket.task.key], "qualified")
+        finally:
+            intake.stop()
+
+    def test_wake_survives_lost_ack_after_commit(self) -> None:
+        import struct
+        import threading
+        import ssl
+        from typing import cast
+        from ci_plan import receipt_service
+
+        queue = Queue(self.root, (self.first,))
+        ticket = queue.take("mac", "e" * 32, capabilities=MAC, ttl=60)
+        assert ticket
+        queue.awaiting_remote(ticket)
+        key = os.urandom(32)
+        payload = f"{ticket.task.key}/{ticket.generation}".encode()
+        packet = receipt_spool.stage(self.root, ticket, payload, key).read_bytes()
+
+        class BrokenConnection:
+            def __init__(self) -> None:
+                self.input = bytearray(struct.pack("!I", len(packet)) + packet)
+
+            def getpeercert(self, *, binary_form: bool) -> bytes:
+                assert binary_form
+                return b"fixture certificate"
+
+            def recv(self, size: int) -> bytes:
+                data = bytes(self.input[:size])
+                del self.input[:size]
+                return data
+
+            def sendall(self, _: bytes) -> None:
+                raise OSError("lost acknowledgement")
+
+        pin = hashlib.sha256(b"fixture certificate").hexdigest()
+        allowed = receipt_service.Allowed(
+            ticket, key, lambda data: self.decode(self.first, ticket.generation, data)
+        )
+        event = threading.Event()
+        with self.assertRaises(OSError):
+            receipt_service.serve_one(
+                queue,
+                cast(ssl.SSLSocket, BrokenConnection()),
+                {pin: (allowed,)},
+                wake=event,
+            )
+        self.assertTrue(event.is_set())
+        self.assertEqual(queue.snapshot()[ticket.task.key], "qualified")
+
+    def test_remote_wait_recovery_fences_old_receipts(self) -> None:
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(
+            max_workers=1, mp_context=multiprocessing.get_context("spawn")
+        ) as pool:
+            old = pool.submit(_await_then_exit, self.root, self.first).result(20)
+        queue = Queue(self.root, (self.first,))
+        new = queue.take(
+            "replacement",
+            "b" * 32,
+            capabilities=MAC,
+            ttl=30,
+            retired=frozenset({old.generation}),
+        )
+        assert new
+        self.assertNotEqual(old.generation, new.generation)
+        with self.assertRaises(claim.ClaimBusy):
+            queue.ingest(
+                old,
+                f"{old.task.key}/{old.generation}".encode(),
+                authenticate=self.decode,
+            )
+        queue.defer(new)
+
     def test_stale_coverage_and_changed_caps_do_not_qualify(self) -> None:
         q = Queue(self.root, (self.first,))
         with self.assertRaises(ValueError):
@@ -301,6 +492,14 @@ class Dispatch(unittest.TestCase):
                 )
         receipt_spool.acknowledge(self.root, ticket, key, ack)
         self.assertFalse(path.exists())
+
+
+def _await_then_exit(root: Path, task: Task) -> Ticket:
+    queue = Queue(root, (task,))
+    ticket = queue.take("worker", "a" * 32, capabilities=MAC, ttl=0.000001)
+    assert ticket
+    queue.awaiting_remote(ticket, ttl=0.000001)
+    return ticket
 
 
 def _compete(root: Path, task: Task, gen: str) -> Ticket | None:

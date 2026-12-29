@@ -196,9 +196,13 @@ class Queue:
                 ).fetchone()
                 if previous and (old != generation or phase != "running"):
                     raise claim.ClaimBusy("generation already consumed")
-                if phase == "running" and old != generation and old not in retired:
+                if (
+                    phase in {"running", "awaiting_remote"}
+                    and old != generation
+                    and old not in retired
+                ):
                     continue
-                if phase not in {"waiting", "running"}:
+                if phase not in {"waiting", "running", "awaiting_remote"}:
                     continue
                 try:
                     claim.acquire(self.root, key, owner, generation, ttl=ttl)
@@ -251,6 +255,10 @@ class Queue:
         self.heartbeat(ticket, min(wait_seconds + task.timeout + 30, 86400))
         with self._transaction() as db:
             self._check(db, ticket)
+            if db.execute(
+                "SELECT phase FROM work WHERE id=?", (task.key,)
+            ).fetchone() != ("running",):
+                raise claim.ClaimBusy("task is not running")
             if not db.execute(
                 "UPDATE owners SET launched=1 WHERE generation=? AND launched=0",
                 (ticket.generation,),
@@ -292,6 +300,29 @@ class Queue:
                 )
             self._record(ticket, "waiting", None, admission_timeout=True)
         return result
+
+    def awaiting_remote(self, ticket: Ticket, *, ttl: float = 60) -> None:
+        """Persist a remote receipt wait without reserving a local scheduler slot."""
+        with self._transaction() as db:
+            self._check(db, ticket)
+            claim.renew(
+                self.root, ticket.task.key, ticket.owner, ticket.generation, ttl=ttl
+            )
+            current = db.execute(
+                "SELECT phase FROM work WHERE id=?", (ticket.task.key,)
+            ).fetchone()
+            launched = db.execute(
+                "SELECT launched FROM owners WHERE generation=?", (ticket.generation,)
+            ).fetchone()
+            if launched != (0,):
+                raise claim.ClaimBusy("scheduler launch already committed")
+            if current == ("awaiting_remote",):
+                return
+            if current != ("running",):
+                raise ValueError("cannot await from this state")
+            db.execute(
+                "UPDATE work SET phase='awaiting_remote' WHERE id=?", (ticket.task.key,)
+            )
 
     def defer(self, ticket: Ticket) -> None:
         """Admission deadline elapsed before launch. Keep original plan order."""
@@ -351,7 +382,9 @@ class Queue:
                 raise claim.ClaimBusy("stale generation")
             if (current, old) == (phase, digest):
                 return
-            if current != "running":
+            if current not in ("running", "awaiting_remote") or (
+                current == "awaiting_remote" and phase == "waiting"
+            ):
                 raise ValueError("conflicting terminal receipt")
             if (
                 phase == "waiting"
