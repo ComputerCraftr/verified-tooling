@@ -379,6 +379,16 @@
       ],
       "sha256": "6d37336e3c102ef897463e45445e4ed1dc67dd69edc4a2706d60da316f480a8e"
     },
+    "tests/test_linux_guardian.py": {
+      "cases": [
+        "test_linux_guardian.GuardianTests.test_expired_lease_prevents_launch",
+        "test_linux_guardian.GuardianTests.test_invalid_caps_and_untrusted_path_rejected",
+        "test_linux_guardian.GuardianTests.test_no_kill_control_no_child_or_release",
+        "test_linux_guardian.GuardianTests.test_owner_crash_pipeline_session_and_parallel_sibling",
+        "test_linux_guardian.GuardianTests.test_reconciliation_rejects_replaced_generation_and_holds_unknown_waits"
+      ],
+      "sha256": "8eb5fc336d3fec6c7cc4e5f662fdb6c577f558866fbe71e7fb7b5e7e512e92c3"
+    },
     "tests/test_manifest_lints.py": {
       "cases": [
         "test_manifest_lints.ManifestLevels.test_real_inheritance_and_mixed_packages"

@@ -280,6 +280,7 @@ def run_group(
     check: Callable[[], None] | None = None,
     on_spawn: Callable[[int], None] | None = None,
     on_tree_retired: Callable[[], None] | None = None,
+    pass_fds: tuple[int, ...] = (),
     stdout: int | None = None,
     stderr: int | None = None,
 ) -> int:
@@ -289,6 +290,8 @@ def run_group(
     has verified that no adopted descendants remain. Other platforms omit it.
     """
     if os.name == "nt":
+        if pass_fds:
+            raise ValueError("descriptor passing requires POSIX")
         prefix = f"{__package__}." if __package__ else ""
         backend = importlib.import_module(prefix + "process_group_windows")
         return cast(
@@ -326,6 +329,7 @@ def run_group(
             cwd=cwd,
             env=env,
             start_new_session=True,
+            pass_fds=pass_fds,
             stdout=stdout,
             stderr=stderr,
             text=True,
