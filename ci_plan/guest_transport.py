@@ -47,8 +47,11 @@ class Transport:
     source: str
     helper: str
     rsync: str = "/usr/local/bin/rsync"
+    python: str = "3.12"
 
     def __post_init__(self) -> None:
+        if type(self.python) is not str or self.python not in ("3.12", "3.13"):
+            raise ValueError("unsupported guest Python")
         if type(self.peer) is not str or not _PEER.fullmatch(self.peer):
             raise ValueError("unsafe guest peer")
         for value in (self.root, self.source, self.helper, self.rsync):
@@ -64,7 +67,14 @@ class Transport:
     def helper_command(self, action: str) -> list[str]:
         if action not in {"archive-key", "stage-cache"}:
             raise ValueError("unknown guest helper action")
-        return ["ssh", self.peer, "python3", "-B", self.helper, action]
+        return [
+            "ssh",
+            self.peer,
+            "/usr/local/bin/python" + self.python,
+            "-B",
+            self.helper,
+            action,
+        ]
 
 
 def _marker(name: str) -> str:

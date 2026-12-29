@@ -7,6 +7,10 @@ inputs:
   arch:
     required: true
     description: Guest architecture
+  python:
+    required: false
+    default: "3.12"
+    description: Reviewed guest Python profile (3.12 or 3.13 with bash)
 outputs:
   prepared-hit:
     description: Exact vmactions prepared image cache result
@@ -14,6 +18,17 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Validate guest profile
+      shell: bash
+      env:
+        GUEST_RELEASE: ${{ inputs.release }}
+        GUEST_ARCH: ${{ inputs.arch }}
+        GUEST_PYTHON: ${{ inputs.python }}
+      run: |
+        set -eu
+        case "$GUEST_RELEASE" in 14.4|15.1) ;; *) exit 1 ;; esac
+        case "$GUEST_ARCH" in x86_64) ;; *) exit 1 ;; esac
+        case "$GUEST_PYTHON" in 3.12|3.13) ;; *) exit 1 ;; esac
     - id: vm
       uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
       with:
@@ -23,11 +38,13 @@ runs:
         copyback: "false"
         disable-cache: ${{ github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/codex/validate-marked-default') }}
         cache-after-prepare: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/validate-marked-default') }}
-        cache-after-prepare-key-suffix: freebsd-${{ inputs.release }}-${{ inputs.arch }}-rust-git-rsync-py312-v3-${{ github.ref == 'refs/heads/main' && 'main' || 'validation' }}
+        cache-after-prepare-key-suffix: freebsd-${{ inputs.release }}-${{ inputs.arch }}-rust-git-rsync-py${{ inputs.python == '3.13' && '313-bash' || '312' }}-v4-${{ github.ref == 'refs/heads/main' && 'main' || 'validation' }}
         prepare: |
           set -eu
           test -z "${GITHUB_TOKEN:-}"
-          env ASSUME_ALWAYS_YES=yes pkg install -y git rust python312 py312-pip rsync
-          command -v python3 >/dev/null || ln -s /usr/local/bin/python3.12 /usr/local/bin/python3
-          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          env ASSUME_ALWAYS_YES=yes pkg install -y git rust rsync ${{ inputs.python == '3.13' && 'python313 py313-pip bash' || 'python312 py312-pip' }}
+          /usr/local/bin/python${{ inputs.python == '3.13' && '3.13' || '3.12' }} -c 'import sys; assert sys.version_info[:2] == (3, ${{ inputs.python == '3.13' && '13' || '12' }})'
+          if ! command -v python3 >/dev/null; then
+            ln -s /usr/local/bin/python${{ inputs.python == '3.13' && '3.13' || '3.12' }} /usr/local/bin/python3
+          fi
           pkg clean -ay

@@ -313,7 +313,7 @@
         "test_guest_cache_control.ControlTests.test_missing_archive_is_not_a_hit",
         "test_guest_cache_control.ControlTests.test_roundtrip_and_corrupt_archive_refusal"
       ],
-      "sha256": "1fa0982c3f939fd3edc9b62a47918cc576183d0d378239be8ba1f25534ff033f"
+      "sha256": "0b109ff331abe5acd51b17d7f3156210fee62a6c9f79a4db1ba556ef91f7ffb3"
     },
     "tests/test_guest_cache_retirement.py": {
       "cases": [
@@ -325,18 +325,19 @@
       "cases": [
         "test_guest_cache_session.SessionTests.test_marker_hit_miss_and_stale"
       ],
-      "sha256": "1b22c73c921998d14563194edd6a453bc819afecaac296cef54b052df63dad09"
+      "sha256": "cf3d99a197d551a71eb43a24c42b72f16ce7f0c3567645569d7289c222ee6383"
     },
     "tests/test_guest_transport.py": {
       "cases": [
         "test_guest_transport.GuestTransportTests.test_cache_commands_and_archive_identity",
+        "test_guest_transport.GuestTransportTests.test_exact_python_profiles",
         "test_guest_transport.GuestTransportTests.test_invalid_inputs_never_invoke_transport",
         "test_guest_transport.GuestTransportTests.test_report_requires_executable_and_valid_boolean",
         "test_guest_transport.GuestTransportTests.test_stage_validates_inputs_before_and_after_transport",
         "test_guest_transport.GuestTransportTests.test_transport_failure_propagates_and_stops_publication",
         "test_guest_transport.GuestTransportTests.test_verify_pin_requires_exact_tree_and_links"
       ],
-      "sha256": "aefb46e0ff7ac7aff614d96eeb3a6011f574dc1d7c51d7bb49cd62afbf966ccf"
+      "sha256": "39c6602fc61ea21d1c7cccb926cbaffea9cbc755fe30285e4607114910f3bc6c"
     },
     "tests/test_host_platforms.py": {
       "cases": [
@@ -423,10 +424,11 @@
     },
     "tests/test_platform_matrix.py": {
       "cases": [
+        "test_platform_matrix.PlatformTests.test_action_profile_validation_and_fixed_commands",
         "test_platform_matrix.PlatformTests.test_only_exact_locked_archives_round_trip",
         "test_platform_matrix.PlatformTests.test_published_matrix_distinguishes_guest_from_host"
       ],
-      "sha256": "1c7031eb73dd2a2a8383d31da2e3012900df0da8d17d5225b19e6ea53347cac5"
+      "sha256": "e2e430473a271a38bddd639ea1795548e315eead752f7b680527ce395dbd662c"
     },
     "tests/test_process_coverage.py": {
       "cases": [

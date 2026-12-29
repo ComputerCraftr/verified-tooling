@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: BSD-3-Clause
 from dataclasses import replace
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 from typing import Any, cast
 import unittest
+
+import yaml
 
 from ci_plan.guest_cache import REGISTRY
 from ci_plan.guest_cache_session import verify_copyback
@@ -12,6 +15,7 @@ from ci_plan.guest_identity import GuestIdentity, lock_digest
 from ci_plan.matrix_targets import workflow_targets
 from ci_plan.platform_matrix import Platform, archive_key, matrix, transfer_archives
 from git_support.workflow_preflight import workflow_document
+from process import python_process as process
 
 
 GUEST = Platform("freebsd", "15.1", "3.12", "pkg", "process")
@@ -42,6 +46,43 @@ class PlatformTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             matrix((GUEST, GUEST))
         self.assertEqual(len(matrix((GUEST, replace(GUEST, release="14.4")))), 2)
+
+    def test_action_profile_validation_and_fixed_commands(self) -> None:
+        path = (
+            Path(__file__).resolve().parents[1] / ".github/actions/freebsd/action.yml"
+        )
+        action = cast(
+            dict[str, Any], yaml.load(path.read_bytes(), Loader=yaml.BaseLoader)
+        )
+        inputs = cast(dict[str, Any], action["inputs"])
+        self.assertEqual(inputs["python"]["default"], "3.12")
+        steps = cast(dict[str, Any], action["runs"])["steps"]
+        script = steps[0]["run"]
+        for release, arch, python, expected in (
+            ("14.4", "x86_64", "3.12", 0),
+            ("14.4", "x86_64", "3.13", 0),
+            ("15.1", "x86_64", "3.12", 0),
+            ("15.1", "x86_64", "3.13", 0),
+            ("15.1", "x86_64", "3.12;id", 1),
+            ("15.2", "x86_64", "3.12", 1),
+            ("15.1", "arm64", "3.12", 1),
+        ):
+            result = process.run(
+                ["bash", "-c", script],
+                env=os.environ
+                | {
+                    "GUEST_RELEASE": release,
+                    "GUEST_ARCH": arch,
+                    "GUEST_PYTHON": python,
+                },
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, expected)
+        config = steps[1]["with"]
+        self.assertIn("313-bash", config["cache-after-prepare-key-suffix"])
+        self.assertIn("python313 py313-pip bash", config["prepare"])
+        self.assertIn("python312 py312-pip", config["prepare"])
+        self.assertNotIn("${{ inputs.python }}", config["prepare"])
 
     def test_only_exact_locked_archives_round_trip(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -74,7 +115,7 @@ class PlatformTests(unittest.TestCase):
                 "rustc",
                 "cargo",
                 "cc",
-                "python",
+                "3.12.9 (fixture)",
                 "release",
                 "a" * 64,
                 lock_digest(lock),
@@ -156,6 +197,17 @@ class PlatformTests(unittest.TestCase):
                     )
             with self.assertRaises(ValueError):
                 archive_key(replace(GUEST, release="14.4"), guest, "main", digest)
+            with self.assertRaises(ValueError):
+                archive_key(replace(GUEST, python="3.13"), guest, "main", digest)
+            self.assertNotEqual(
+                archive_key(GUEST, guest, "main", digest),
+                archive_key(
+                    replace(GUEST, python="3.13"),
+                    replace(guest, python="3.13.2 (fixture)"),
+                    "main",
+                    digest,
+                ),
+            )
             with self.assertRaises(ValueError):
                 transfer_archives(
                     GUEST,

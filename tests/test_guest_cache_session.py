@@ -31,7 +31,7 @@ class SessionTests(unittest.TestCase):
                 "rustc",
                 "cargo",
                 "cc",
-                "python",
+                "3.12.1",
                 "release",
                 "a" * 64,
                 "b" * 64,

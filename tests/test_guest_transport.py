@@ -57,7 +57,7 @@ class GuestTransportTests(unittest.TestCase):
             [
                 "ssh",
                 "freebsd",
-                "python3",
+                "/usr/local/bin/python3.12",
                 "-B",
                 "/tmp/asl-ci/source/helper.py",
                 "stage-cache",
@@ -79,6 +79,27 @@ class GuestTransportTests(unittest.TestCase):
 
             with self.subTest(value=value), self.assertRaises(ValueError):
                 transport.archive_key(self.layout, capture)
+
+    def test_exact_python_profiles(self) -> None:
+        layout = transport.Transport(
+            "freebsd",
+            "/tmp/g",
+            "/tmp/g/source",
+            "/tmp/g/source/helper.py",
+            python="3.13",
+        )
+        self.assertEqual(
+            layout.helper_command("archive-key")[2], "/usr/local/bin/python3.13"
+        )
+        for value in ("3.11", "3.13;id", "", "3.14"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                transport.Transport(
+                    "freebsd",
+                    "/tmp/g",
+                    "/tmp/g/source",
+                    "/tmp/g/source/helper.py",
+                    python=value,
+                )
 
     def test_invalid_inputs_never_invoke_transport(self) -> None:
         for peer, root in (

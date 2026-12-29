@@ -77,6 +77,7 @@ def archive_key(
         or guest.system != "FreeBSD"
         or guest.architecture not in ("amd64", "x86_64")
         or guest.target != "x86_64-unknown-freebsd"
+        or not re.match(re.escape(platform.python) + r"(?:[.\s]|$)", guest.python)
         or not re.fullmatch(
             re.escape(platform.release) + r"-RELEASE(?:-p[0-9]+)?", guest.release
         )
