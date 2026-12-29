@@ -108,7 +108,12 @@ def _outcomes(lines: list[str], listed: set[str]) -> dict[str, str]:
 
 
 def _results(
-    harness: Harness, listed: set[str], ignored: set[str], *, allow_empty: bool
+    harness: Harness,
+    listed: set[str],
+    ignored: set[str],
+    *,
+    allow_empty: bool,
+    allow_ignored_only: bool = False,
 ) -> int:
     lines = _libtest_lines(harness)
     if len(lines) < 2 or not (running := _RUNNING.fullmatch(lines[0])):
@@ -127,7 +132,9 @@ def _results(
         or tuple(int(summary[i]) for i in range(2, 6)) != (passed, 0, len(ignored), 0)
     ):
         raise ValueError("libtest listing, outcomes and summary disagree")
-    if passed == 0 and (listed or not allow_empty):
+    if passed == 0 and (
+        (listed and not allow_ignored_only) or (not listed and not allow_empty)
+    ):
         raise ValueError("selected harness has no passing test")
     return passed
 
@@ -150,6 +157,66 @@ def _verify_selection(filters: tuple[str, ...], passed: set[str], exact: bool) -
         raise ValueError("passing tests outside Miri filters")
 
 
+def _harness_owner(header: str) -> str:
+    """Return the exact Cargo source identity, without the binary path."""
+    normalized = header.replace("\\", "/")
+    if not normalized.startswith("Running ") or " (" not in normalized:
+        return normalized
+    return normalized.removeprefix("Running ").rsplit(" (", 1)[0]
+
+
+def _valid_owner(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and "\\" not in value
+        and "\n" not in value
+        and "\r" not in value
+    )
+
+
+def _check_required_passing(name: str, passed: int, required: set[str]) -> None:
+    if name in required and passed == 0:
+        raise ValueError("required harness has no passing test")
+
+
+def _owner_policy(
+    sections: tuple[Harness, ...],
+    ignored_only: tuple[str, ...],
+    required: tuple[str, ...],
+) -> dict[str, str]:
+    if any(type(items) is not tuple for items in (ignored_only, required)):
+        raise ValueError("invalid harness policy")
+    if any(not _valid_owner(item) for item in (*ignored_only, *required)):
+        raise ValueError("invalid harness identity")
+    if len(set(ignored_only)) != len(ignored_only) or len(set(required)) != len(
+        required
+    ):
+        raise ValueError("duplicate harness policy")
+    if set(ignored_only) & set(required) or (ignored_only and not required):
+        raise ValueError("ignored-only harness requires a distinct passing owner")
+    if any(
+        re.fullmatch(
+            r"tests/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*[.]rs",
+            name,
+        )
+        is None
+        for name in ignored_only
+    ):
+        raise ValueError("ignored-only policy requires exact integration source")
+    bound = set(ignored_only) | set(required)
+    mapping: dict[str, str] = {}
+    for section in sections:
+        owner = _harness_owner(section.name)
+        if owner in bound:
+            if owner in mapping:
+                raise ValueError("ambiguous Cargo harness owner")
+            mapping[owner] = section.name
+    if set(mapping) != bound:
+        raise ValueError("missing bound Cargo harness owner")
+    return mapping
+
+
 def validate_workspace(
     listing: str,
     ignored_listing: str,
@@ -159,6 +226,8 @@ def validate_workspace(
     allow_incidental_empty: bool = False,
     required_filters: tuple[str, ...] = (),
     exact: bool = False,
+    ignored_only_harnesses: tuple[str, ...] = (),
+    required_passing_harnesses: tuple[str, ...] = (),
 ) -> int:
     """Require exact per-harness names, ignored status, counts and passing results."""
     if type(exit_code) is not int or exit_code != 0:
@@ -169,6 +238,9 @@ def validate_workspace(
         item.name for item in runs
     ):
         raise ValueError("Cargo harnesses differ between listing and execution")
+    owners = _owner_policy(listings, ignored_only_harnesses, required_passing_harnesses)
+    ignored_names = {owners[owner] for owner in ignored_only_harnesses}
+    required_names = {owners[owner] for owner in required_passing_harnesses}
     total = 0
     passed_names: set[str] = set()
     for listed_section, ignored_section, run_section in zip(
@@ -184,12 +256,19 @@ def validate_workspace(
             or header.startswith("Running unittests src/bin/")
             or header.startswith("Running tests/")
         )
-        total += _results(
+        if run_section.name in ignored_names and (
+            not all_tests or all_tests != ignored_tests
+        ):
+            raise ValueError("bound ignored-only harness is not entirely ignored")
+        passed = _results(
             run_section,
             all_tests,
             ignored_tests,
             allow_empty=header.startswith("Doc-tests ") or incidental,
+            allow_ignored_only=run_section.name in ignored_names,
         )
+        _check_required_passing(run_section.name, passed, required_names)
+        total += passed
         passed_names.update(all_tests - ignored_tests)
     if total == 0:
         raise ValueError("workspace selected no passing tests")
@@ -304,7 +383,12 @@ def _compile_workspace(cargo: list[str], timeout: int) -> None:
 
 
 def run_workspace(
-    command: list[str], *, timeout: int = 900, compile_timeout: int | None = None
+    command: list[str],
+    *,
+    timeout: int = 900,
+    compile_timeout: int | None = None,
+    ignored_only_harnesses: tuple[str, ...] = (),
+    required_passing_harnesses: tuple[str, ...] = (),
 ) -> int:
     """Optionally compile first. Only executed and verified tests count."""
     cargo, arguments = _command(command)
@@ -342,6 +426,8 @@ def run_workspace(
             allow_incidental_empty=incidental,
             required_filters=filters,
             exact=exact,
+            ignored_only_harnesses=ignored_only_harnesses,
+            required_passing_harnesses=required_passing_harnesses,
         )
     except ValueError:
         for text in outputs:

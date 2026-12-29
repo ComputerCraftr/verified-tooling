@@ -811,6 +811,15 @@
         "test_workflow_preflight.WorkflowPreflightTests.test_yaml_merge_key_is_refused"
       ],
       "sha256": "6f1bceeee0e91d2b0fd20e039ec01815ed25f084f0a64add1ef8c85709c917db"
+    },
+    "tests/test_workspace_ignored_only.py": {
+      "cases": [
+        "test_workspace_ignored_only.IgnoredHarnessTests.test_explicit_policy_and_combined_runner",
+        "test_workspace_ignored_only.IgnoredHarnessTests.test_ignored_does_not_satisfy_selection_or_required_owner",
+        "test_workspace_ignored_only.IgnoredHarnessTests.test_mismatched_ignored_results_and_empty_fail",
+        "test_workspace_ignored_only.IgnoredHarnessTests.test_missing_owner_ignored_and_duplicate_policy_fail"
+      ],
+      "sha256": "39b2fbfb03a726a67abfb7e0cd304b8c4fd2a36f7fb3b5a7850b96049cbcf886"
     }
   },
   "schema": "verified-process-test-inventory-v1"

@@ -4,6 +4,15 @@ capture enabled, compares Cargo's ordered harnesses across the ordinary list,
 ignored-only list and execution, and requires each selected library to have a
 passing test. Empty conventional binaries and integration targets are allowed
 only for an unqualified `--workspace` run; empty doc-test harnesses are allowed.
+An explicitly identified integration source containing only ignored tests may be
+listed in `ignored_only_harnesses`, provided `required_passing_harnesses` names
+at least one distinct harness that passes. These exact source identities omit
+the executable path, such as `tests/stress.rs` and `unittests src/main.rs`.
+Ambiguous identities fail closed. The listed, ignored and execution sections must
+still agree, and ignored tests never contribute to the passing count. Both
+options default to empty and are accepted by `run_workspace` and
+`validate_workspace`.
+
 Custom manifest binary paths that cannot be distinguished from libraries fail
 closed. Listed test names, ignored status, passed/failed/ignored/measured counts
 and exit status are checked; the filtered-out count is parsed but cannot be
