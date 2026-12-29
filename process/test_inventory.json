@@ -308,6 +308,17 @@
       ],
       "sha256": "dda0c1a2db02afb8fe3d7257d6c0a2f986862cde3ece36bc26f2fceda807d4bb"
     },
+    "tests/test_guest_transport.py": {
+      "cases": [
+        "test_guest_transport.GuestTransportTests.test_cache_commands_and_archive_identity",
+        "test_guest_transport.GuestTransportTests.test_invalid_inputs_never_invoke_transport",
+        "test_guest_transport.GuestTransportTests.test_report_requires_executable_and_valid_boolean",
+        "test_guest_transport.GuestTransportTests.test_stage_validates_inputs_before_and_after_transport",
+        "test_guest_transport.GuestTransportTests.test_transport_failure_propagates_and_stops_publication",
+        "test_guest_transport.GuestTransportTests.test_verify_pin_requires_exact_tree_and_links"
+      ],
+      "sha256": "24f653ea34326bd85dddd3f85a1b41bb85e324fac62d5cee9aaf0cd6ef740937"
+    },
     "tests/test_host_platforms.py": {
       "cases": [
         "test_host_platforms.PlatformIdentityTests.test_architectures_and_unknown_abi",
