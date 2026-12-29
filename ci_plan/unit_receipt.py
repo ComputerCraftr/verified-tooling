@@ -97,12 +97,23 @@ def _suite(suite: ET.Element, modules: tuple[str, ...]) -> list[tuple[str, str, 
 
 
 def _suites(data: bytes) -> tuple[ET.Element, list[ET.Element]]:
-    if type(data) is not bytes or len(data) > MAX_BYTES or b"<!" in data:
+    if (
+        type(data) is not bytes
+        or len(data) > MAX_BYTES
+        or b"<!" in data
+        or b"\x00" in data
+    ):
         raise ValueError("invalid or unsafe JUnit XML")
     try:
-        root = ET.fromstring(data)
+        root = ET.fromstring(data.decode("utf-8"))
     except (ET.ParseError, ValueError) as exc:
         raise ValueError("malformed JUnit XML") from exc
+    if any(
+        (e.text or "").strip() or (e.tail or "").strip()
+        for e in root.iter()
+        if e.tag in {"testsuites", "testsuite"}
+    ) or any((e.tail or "").strip() for e in root.iter()):
+        raise ValueError("unsupported JUnit trailing text")
     if root.tag == "testsuite":
         suites = [root]
     elif root.tag == "testsuites" and len(root) > 0:
@@ -218,22 +229,105 @@ def verify_collection(
     suite = suites[0]
     nodes = _manifest(suite, policy.prefix, source, tree)
     cases = _verify(root, suites, selectors, len(nodes))
-    files = dict(zip(_selectors(selectors), selectors, strict=True))
+    files = dict(zip(selectors, _selectors(selectors), strict=True))
     retained: list[tuple[str, str]] = []
     remaining = nodes.copy()
     for case in suite.findall("testcase"):
-        module, name = case.attrib["classname"], case.attrib["name"]
-        node = _property(case, policy.prefix + "_nodeid")
-        if (
-            module not in files
-            or node != files[module] + "::" + name
-            or node not in remaining
-        ):
+        node, file, name = _node(case, files, policy.prefix + "_nodeid")
+        if node not in remaining:
             raise ValueError("unexpected or duplicate node identity")
         remaining.remove(node)
-        if (files[module], name.partition("[")[0]) in anchor:
-            retained.append((module, name))
+        if (file, name.partition("[")[0]) in anchor:
+            retained.append((case.attrib["classname"], name))
     if remaining or not retained or _identity_digest(retained) != policy.anchor_cases:
         raise ValueError("missing or changed baseline cases require review")
     canonical = json.dumps(sorted(nodes), separators=(",", ":")).encode("ascii")
     return cases, hashlib.sha256(canonical).hexdigest(), len(nodes)
+
+
+@dataclass(frozen=True)
+class PassedCase:
+    node_id: str
+    seconds: float
+    xml: bytes
+
+
+@dataclass(frozen=True)
+class PassedSuite:
+    properties: tuple[tuple[str, str], ...]
+    cases: tuple[PassedCase, ...]
+    seconds: float
+    identities_sha256: str
+
+
+def _seconds(element: ET.Element) -> float:
+    value = element.get("time", "")
+    if len(value) > 64 or not re.fullmatch(
+        r"[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", value
+    ):
+        raise ValueError("invalid JUnit duration")
+    result = float(value)
+    if not 0 <= result < float("inf"):
+        raise ValueError("nonfinite JUnit duration")
+    return result
+
+
+def _properties(element: ET.Element) -> dict[str, str]:
+    pairs = [
+        (p.attrib["name"], p.attrib["value"])
+        for p in element.findall("./properties/property")
+    ]
+    props = dict(pairs)
+    if len(props) != len(pairs) or len(element.findall("properties")) > 1:
+        raise ValueError("ambiguous JUnit properties")
+    return props
+
+
+def _node(case: ET.Element, files: dict[str, str], key: str) -> tuple[str, str, str]:
+    module, name = case.attrib["classname"], case.attrib["name"]
+    node = _property(case, key)
+    file, separator, rest = node.partition("::")
+    if not separator or file not in files or not rest.endswith(name):
+        raise ValueError("unexpected node path")
+    owner = rest.removesuffix(name)
+    if owner and not re.fullmatch(r"(?:[A-Za-z_][A-Za-z_0-9]*::)+", owner):
+        raise ValueError("invalid test owner")
+    expected = files[file] + ("." + owner[:-2].replace("::", ".") if owner else "")
+    if module != expected:
+        raise ValueError("node owner mismatch")
+    return node, file, name
+
+
+def parse_suite(
+    data: bytes,
+    selectors: tuple[str, ...],
+    node_property: str,
+    expected_nodes: tuple[str, ...],
+) -> PassedSuite:
+    """Require one passing worker report covering the independent exact collection."""
+    root, suites = _suites(data)
+    if (
+        len(suites) != 1
+        or not 0 < len(expected_nodes) <= MAX_CASES
+        or len(set(expected_nodes)) != len(expected_nodes)
+    ):
+        raise ValueError("one complete collection required")
+    suite = suites[0]
+    identity = _verify(root, suites, selectors, len(expected_nodes))
+    files = dict(zip(selectors, _selectors(selectors), strict=True))
+    pending = set(expected_nodes)
+    cases: list[PassedCase] = []
+    for case in suite.findall("testcase"):
+        _properties(case)
+        node, _, _ = _node(case, files, node_property)
+        if node not in pending:
+            raise ValueError("unexpected or duplicate scoped test")
+        pending.remove(node)
+        cases.append(
+            PassedCase(node, _seconds(case), ET.tostring(case, encoding="utf-8"))
+        )
+    if pending:
+        raise ValueError("missing collected tests")
+    return PassedSuite(
+        tuple(_properties(suite).items()), tuple(cases), _seconds(suite), identity
+    )

@@ -182,3 +182,30 @@ class UnitReceiptTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 verify_collection(bad, paths, policy, source, tree, anchor)
+
+    def test_typed_worker_case_and_class_parameter_ownership(self) -> None:
+        from ci_plan.unit_receipt import parse_suite
+
+        node = "tests/beta.py::TestClass::test_second[x::y]"
+        cases = f'<testcase classname="tests.beta.TestClass" name="test_second[x::y]" time="0.2"><properties><property name="id" value="{node}"/></properties></testcase>'
+        doc = self.document(cases, tests=1)
+        selected = ("tests/beta.py",)
+        report = parse_suite(doc, selected, "id", (node,))
+        self.assertEqual(report.cases[0].node_id, node)
+        self.assertEqual(report.cases[0].seconds, 0.2)
+        self.assertIn(b"TestClass", report.cases[0].xml)
+        for bad in (
+            doc.replace(b'0.2"', b'nan"'),
+            doc.replace(b'1.0">', b'-1">'),
+            doc.replace(b"tests.beta.TestClass", b"tests.beta.Bad"),
+            doc.replace(
+                b"</properties>", b'<property name="id" value="other"/></properties>'
+            ),
+            doc.replace(b'0.2"', b'1e9999"'),
+            doc.replace(b'0.2"', b'inf"'),
+            doc.decode().encode("utf-16"),
+        ):
+            with self.assertRaises(ValueError):
+                parse_suite(bad, selected, "id", (node,))
+        with self.assertRaises(ValueError):
+            parse_suite(doc, selected, "id", (node + "stale",))

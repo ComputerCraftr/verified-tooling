@@ -712,9 +712,10 @@
         "test_unit_receipt.UnitReceiptTests.test_rejects_missing_duplicate_extra_and_inconsistent_results",
         "test_unit_receipt.UnitReceiptTests.test_source_bound_collection_and_anchor",
         "test_unit_receipt.UnitReceiptTests.test_suite_and_case_properties_cannot_hide_status",
+        "test_unit_receipt.UnitReceiptTests.test_typed_worker_case_and_class_parameter_ownership",
         "test_unit_receipt.UnitReceiptTests.test_valid_pytest_and_order_independent_digest"
       ],
-      "sha256": "645c1cec66bc78cf1b984f999f35cfef0cd2d1d4e23852df3c7427577d9cb05f"
+      "sha256": "1fdc1f83560b499426b3edefed03b03aef8b0da88323fcffe44114a54e51e499"
     },
     "tests/test_windows_job.py": {
       "cases": [
