@@ -47,6 +47,9 @@ _FORBID = frozenset(
 _DENY = frozenset(
     {
         "unused_must_use",
+        "let_underscore_drop",
+        "clippy::let_underscore_must_use",
+        "clippy::mem_forget",
         "clippy::cast_possible_truncation",
         "clippy::cast_possible_wrap",
         "clippy::cast_sign_loss",

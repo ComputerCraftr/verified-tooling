@@ -14,6 +14,27 @@ from .rust_quality import Mode, Policy, Toolchain, clippy_argv, process
 
 # Each case isolates one expected compiler/Clippy error under the same argv.
 CONTROLS: tuple[tuple[str, str, str | None], ...] = (
+    (
+        "propagate",
+        "pub fn value(x: Result<u8,u8>) -> Result<u8,u8> { let n = x?; Ok(n.saturating_add(1)) }\n",
+        None,
+    ),
+    ("release", "pub fn release(x: String) { drop(x); }\n", None),
+    (
+        "discard_result",
+        "pub fn value(x: Result<u8,u8>) { let _ = x; }\n",
+        "clippy::let_underscore_must_use",
+    ),
+    (
+        "discard_guard",
+        "pub fn value(x: String) { let _ = x; }\n",
+        "let_underscore_drop",
+    ),
+    (
+        "forget_guard",
+        "pub struct Guard; impl Drop for Guard { fn drop(&mut self) {} } pub fn value(x: Guard) { std::mem::forget(x); }\n",
+        "clippy::mem_forget",
+    ),
     ("positive", "pub fn value() -> u8 { 1 }\n", None),
     ("dead", "fn hidden() {}\n", "dead_code"),
     ("imports", "use std::fmt::Debug; pub fn value() {}\n", "unused_imports"),

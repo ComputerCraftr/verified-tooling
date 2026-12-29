@@ -640,7 +640,7 @@
         "test_rust_quality.RustQualityTests.test_tarball_versions_require_native_package_identity",
         "test_rust_quality.RustQualityTests.test_weakened_missing_duplicate_unknown_and_pin_fail_closed"
       ],
-      "sha256": "9183a68e6698d1cb15d594f7c1dd696efb6b273b6af8a5095e36ca2096875cdc"
+      "sha256": "80e2463be5f543c5bff556eef225c807f782df75d7883ae9b601fdebeb22cbdf"
     },
     "tests/test_rust_static_literals.py": {
       "cases": [
