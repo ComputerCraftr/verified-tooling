@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+from typing import BinaryIO
 
 process = importlib.import_module(
     ".".join(
@@ -56,7 +57,7 @@ def read_objects(
         lines = sizes.read((length + 64) * len(oids) + 1).splitlines()
         if len(lines) != len(oids):
             raise ValueError("invalid object metadata count")
-    counts = _checked_sizes(
+    counts = checked_sizes(
         oids, lines, expected_type, max_object_bytes, max_total_bytes
     )
     with tempfile.TemporaryFile() as output:
@@ -71,26 +72,34 @@ def read_objects(
             timeout=60,
         )
         output.seek(0)
-        result: list[bytes] = []
-        for oid, size in zip(oids, counts, strict=True):
-            header = output.readline(length + 80)
-            if header != f"{oid} {expected_type} {size}\n".encode():
-                raise ValueError("Git object response changed")
-            data = output.read(size)
-            if len(data) != size or output.read(1) != b"\n":
-                raise ValueError("truncated Git object response")
-            digest = hashlib.new("sha1" if length == 40 else "sha256")
-            digest.update(f"{expected_type} {size}\0".encode())
-            digest.update(data)
-            if digest.hexdigest() != oid:
-                raise ValueError("Git object hash mismatch")
-            result.append(data)
-        if output.read(1):
-            raise ValueError("extra Git object response")
-        return result
+        return parse_batch(output, oids, counts, expected_type)
 
 
-def _checked_sizes(
+def parse_batch(
+    output: BinaryIO, oids: Sequence[str], counts: Sequence[int], expected_type: str
+) -> list[bytes]:
+    """Check every ordered object response against its expected size and identity."""
+    result: list[bytes] = []
+    for oid, size in zip(oids, counts, strict=True):
+        length = len(oid)
+        header = output.readline(length + 80)
+        if header != f"{oid} {expected_type} {size}\n".encode():
+            raise ValueError("Git object response changed")
+        data = output.read(size)
+        if len(data) != size or output.read(1) != b"\n":
+            raise ValueError("truncated Git object response")
+        digest = hashlib.new("sha1" if length == 40 else "sha256")
+        digest.update(f"{expected_type} {size}\0".encode())
+        digest.update(data)
+        if digest.hexdigest() != oid:
+            raise ValueError("Git object hash mismatch")
+        result.append(data)
+    if output.read(1):
+        raise ValueError("extra Git object response")
+    return result
+
+
+def checked_sizes(
     oids: Sequence[str],
     lines: list[bytes],
     expected_type: str,

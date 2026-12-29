@@ -7,7 +7,6 @@ A successful check neither approves, executes nor publishes the candidate.
 
 from __future__ import annotations
 
-import hashlib
 import io
 import os
 import sys
@@ -19,7 +18,7 @@ import zlib
 
 from .candidate import approved_history, validate_paths
 from .checkout import git_bytes, git_environment, process
-from .git_snapshot import _checked_sizes
+from .git_snapshot import checked_sizes, parse_batch
 from .source_revision import oid
 
 LIMIT = 256 * 1024
@@ -161,7 +160,7 @@ def _inflate(pack: bytes, offset: int, declared: int) -> tuple[bytes, int]:
     return content, offset + consumed
 
 
-def _pack_preflight(pack: bytes) -> dict[str, int]:
+def pack_preflight(pack: bytes) -> dict[str, int]:
     """Bound inflation and declared delta targets before Git sees the pack."""
     if len(pack) < 32 or pack[:4] != b"PACK" or int.from_bytes(pack[4:8], "big") != 2:
         raise ValueError("invalid pack header")
@@ -293,21 +292,9 @@ def _read_blobs(root: Path, blobs: list[str]) -> list[bytes]:
     lines = _git(root, "cat-file", "--batch-check", input_data=query).splitlines()
     if len(lines) != len(blobs):
         raise ValueError("invalid object metadata count")
-    sizes = _checked_sizes(blobs, lines, "blob", OBJECT_LIMIT, TOTAL_LIMIT)
+    sizes = checked_sizes(blobs, lines, "blob", OBJECT_LIMIT, TOTAL_LIMIT)
     output = io.BytesIO(_git(root, "cat-file", "--batch", input_data=query))
-    contents = []
-    for name, size in zip(blobs, sizes, strict=True):
-        if output.readline(120) != f"{name} blob {size}\n".encode():
-            raise ValueError("Git object response changed")
-        content = output.read(size)
-        if len(content) != size or output.read(1) != b"\n":
-            raise ValueError("truncated Git object response")
-        if hashlib.sha1(f"blob {size}\0".encode() + content).hexdigest() != name:
-            raise ValueError("Git object hash mismatch")
-        contents.append(content)
-    if output.read(1):
-        raise ValueError("extra Git object response")
-    return contents
+    return parse_batch(output, blobs, sizes, "blob")
 
 
 def _source_changes(
@@ -354,7 +341,7 @@ def verify_review(
         raise ValueError("invalid review paths")
     validate_paths(paths)
     data = read_bundle(bundle)
-    references = _pack_preflight(_header(data, base, source))
+    references = pack_preflight(_header(data, base, source))
     repo = repo.resolve(strict=True)
     if (
         git_bytes(repo, "rev-parse", "--verify", base + "^{commit}")

@@ -13,7 +13,7 @@ from process import python_process as process
 from git_support.review import (
     LIMIT,
     OBJECT_LIMIT,
-    _pack_preflight,
+    pack_preflight,
     read_bundle,
     verify_review,
 )
@@ -282,9 +282,9 @@ class ReviewTests(unittest.TestCase):
             + bytes(20)
         )
         with self.assertRaises(ValueError):
-            _pack_preflight(pack)
+            pack_preflight(pack)
         with self.assertRaises(ValueError):
-            _pack_preflight(pack[:20])
+            pack_preflight(pack[:20])
         forged = (
             b"PACK"
             + (2).to_bytes(4, "big")
@@ -294,9 +294,9 @@ class ReviewTests(unittest.TestCase):
             + bytes(20)
         )
         with self.assertRaises(ValueError):
-            _pack_preflight(forged)
+            pack_preflight(forged)
         excessive = (
             b"PACK" + (2).to_bytes(4, "big") + (513).to_bytes(4, "big") + bytes(20)
         )
         with self.assertRaises(ValueError):
-            _pack_preflight(excessive)
+            pack_preflight(excessive)
