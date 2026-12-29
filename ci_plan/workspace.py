@@ -184,16 +184,19 @@ def _owner_policy(
     sections: tuple[Harness, ...],
     ignored_only: tuple[str, ...],
     required: tuple[str, ...],
+    empty: tuple[str, ...],
 ) -> dict[str, str]:
-    if any(type(items) is not tuple for items in (ignored_only, required)):
+    if any(type(items) is not tuple for items in (ignored_only, required, empty)):
         raise ValueError("invalid harness policy")
-    if any(not _valid_owner(item) for item in (*ignored_only, *required)):
+    if any(not _valid_owner(item) for item in (*ignored_only, *required, *empty)):
         raise ValueError("invalid harness identity")
-    if len(set(ignored_only)) != len(ignored_only) or len(set(required)) != len(
-        required
-    ):
+    if any(len(set(items)) != len(items) for items in (ignored_only, required, empty)):
         raise ValueError("duplicate harness policy")
-    if set(ignored_only) & set(required) or (ignored_only and not required):
+    if (
+        set(ignored_only) & set(required)
+        or set(empty) & (set(required) | set(ignored_only))
+        or (ignored_only and not required)
+    ):
         raise ValueError("ignored-only harness requires a distinct passing owner")
     if any(
         re.fullmatch(
@@ -204,7 +207,16 @@ def _owner_policy(
         for name in ignored_only
     ):
         raise ValueError("ignored-only policy requires exact integration source")
-    bound = set(ignored_only) | set(required)
+    if any(
+        re.fullmatch(
+            r"unittests (?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*[.]rs",
+            name,
+        )
+        is None
+        for name in empty
+    ):
+        raise ValueError("empty policy requires exact binary source")
+    bound = set(ignored_only) | set(required) | set(empty)
     mapping: dict[str, str] = {}
     for section in sections:
         owner = _harness_owner(section.name)
@@ -215,6 +227,19 @@ def _owner_policy(
     if set(mapping) != bound:
         raise ValueError("missing bound Cargo harness owner")
     return mapping
+
+
+def _check_bound_harness(
+    name: str,
+    all_tests: set[str],
+    ignored: set[str],
+    empty: set[str],
+    ignored_only: set[str],
+) -> None:
+    if name in empty and all_tests:
+        raise ValueError("bound empty harness is not empty")
+    if name in ignored_only and (not all_tests or all_tests != ignored):
+        raise ValueError("bound ignored-only harness is not entirely ignored")
 
 
 def validate_workspace(
@@ -228,6 +253,7 @@ def validate_workspace(
     exact: bool = False,
     ignored_only_harnesses: tuple[str, ...] = (),
     required_passing_harnesses: tuple[str, ...] = (),
+    incidental_empty_harnesses: tuple[str, ...] = (),
 ) -> int:
     """Require exact per-harness names, ignored status, counts and passing results."""
     if type(exit_code) is not int or exit_code != 0:
@@ -238,7 +264,13 @@ def validate_workspace(
         item.name for item in runs
     ):
         raise ValueError("Cargo harnesses differ between listing and execution")
-    owners = _owner_policy(listings, ignored_only_harnesses, required_passing_harnesses)
+    owners = _owner_policy(
+        listings,
+        ignored_only_harnesses,
+        required_passing_harnesses,
+        incidental_empty_harnesses,
+    )
+    empty_names = {owners[owner] for owner in incidental_empty_harnesses}
     ignored_names = {owners[owner] for owner in ignored_only_harnesses}
     required_names = {owners[owner] for owner in required_passing_harnesses}
     total = 0
@@ -256,15 +288,16 @@ def validate_workspace(
             or header.startswith("Running unittests src/bin/")
             or header.startswith("Running tests/")
         )
-        if run_section.name in ignored_names and (
-            not all_tests or all_tests != ignored_tests
-        ):
-            raise ValueError("bound ignored-only harness is not entirely ignored")
+        _check_bound_harness(
+            run_section.name, all_tests, ignored_tests, empty_names, ignored_names
+        )
         passed = _results(
             run_section,
             all_tests,
             ignored_tests,
-            allow_empty=header.startswith("Doc-tests ") or incidental,
+            allow_empty=header.startswith("Doc-tests ")
+            or incidental
+            or run_section.name in empty_names,
             allow_ignored_only=run_section.name in ignored_names,
         )
         _check_required_passing(run_section.name, passed, required_names)
@@ -275,6 +308,95 @@ def validate_workspace(
     if required_filters:
         _verify_selection(required_filters, passed_names, exact)
     return total
+
+
+def _cargo_headers(stderr: str) -> list[str]:
+    headers: list[str] = []
+    for line in stderr.splitlines():
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        stripped = plain.lstrip()
+        if stripped.startswith(("Running ", "Doc-tests ")):
+            if not _HEADER.fullmatch(plain):
+                raise ValueError("unexpected Cargo boundary")
+            headers.append(plain)
+        elif (
+            stripped.startswith(("test result:", "running ", "test "))
+            or plain.endswith((": test", ": benchmark"))
+            or re.fullmatch(r"[0-9]+ tests?, [0-9]+ benchmarks?", stripped)
+        ):
+            raise ValueError("unexpected libtest output on stderr")
+    if not headers or len(set(headers)) != len(headers):
+        raise ValueError("missing or duplicate Cargo boundary")
+    return headers
+
+
+def _terminal(line: str, listing: bool) -> bool:
+    if listing:
+        return re.fullmatch(r"[0-9]+ tests?, 0 benchmarks?", line) is not None
+    return _SUMMARY.fullmatch(line) is not None
+
+
+def _pair_split(stdout: str, stderr: str, *, listing: bool) -> str:
+    if len(stdout) + len(stderr) > OUTPUT_LIMIT:
+        raise ValueError("oversized Cargo output")
+    headers = _cargo_headers(stderr)
+    blocks: list[list[str]] = []
+    pending: list[str] = []
+    for line in stdout.splitlines():
+        if line.lstrip().startswith(("Running ", "Doc-tests ")):
+            raise ValueError("Cargo boundary on libtest stdout")
+        if not line and not pending:
+            continue
+        if line.startswith("all doctests ran in ") and not pending:
+            if not blocks or not headers[len(blocks) - 1].lstrip().startswith(
+                "Doc-tests "
+            ):
+                raise ValueError("unexpected doctest footer")
+            blocks[-1].append(line)
+            continue
+        pending.append(line)
+        if _terminal(line, listing):
+            if len(blocks) >= len(headers):
+                raise ValueError("extra libtest harness")
+            blocks.append(pending)
+            pending = []
+    if any(line for line in pending) or len(blocks) != len(headers):
+        raise ValueError("missing or extra libtest harness")
+    return "\n".join(
+        "\n".join([header, *block])
+        for header, block in zip(headers, blocks, strict=True)
+    )
+
+
+def validate_workspace_split(
+    listing: tuple[str, str],
+    ignored_listing: tuple[str, str],
+    run: tuple[str, str],
+    exit_code: int,
+    *,
+    allow_incidental_empty: bool = False,
+    required_filters: tuple[str, ...] = (),
+    exact: bool = False,
+    ignored_only_harnesses: tuple[str, ...] = (),
+    required_passing_harnesses: tuple[str, ...] = (),
+    incidental_empty_harnesses: tuple[str, ...] = (),
+) -> int:
+    """Bind ordered stderr Cargo boundaries to stdout libtest sections."""
+    a = _pair_split(*listing, listing=True)
+    b = _pair_split(*ignored_listing, listing=True)
+    c = _pair_split(*run, listing=False)
+    return validate_workspace(
+        a,
+        b,
+        c,
+        exit_code,
+        allow_incidental_empty=allow_incidental_empty,
+        required_filters=required_filters,
+        exact=exact,
+        ignored_only_harnesses=ignored_only_harnesses,
+        required_passing_harnesses=required_passing_harnesses,
+        incidental_empty_harnesses=incidental_empty_harnesses,
+    )
 
 
 def _command(command: list[str]) -> tuple[list[str], list[str]]:
@@ -348,6 +470,44 @@ def _capture(command: list[str], timeout: int) -> tuple[str, int]:
         raise
 
 
+def capture_workspace_streams(command: list[str], timeout: int) -> tuple[str, str, int]:
+    """Capture Cargo output separately while preserving bounded diagnostics."""
+    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        env = os.environ | {"CARGO_TERM_COLOR": "never", "NO_COLOR": "1"}
+        try:
+            result = process.run(
+                command, stdout=stdout, stderr=stderr, env=env, timeout=timeout
+            )
+        except BaseException:
+            for stream in (stdout, stderr):
+                stream.seek(0, os.SEEK_END)
+                stream.seek(max(0, stream.tell() - 65536))
+                reporting.excerpt(stream.read().decode("utf-8", errors="replace"))
+            raise
+        stdout.seek(0)
+        stderr.seek(0)
+        a, b = stdout.read(OUTPUT_LIMIT + 1), stderr.read(OUTPUT_LIMIT + 1)
+    if len(a) + len(b) > OUTPUT_LIMIT:
+        reporting.excerpt((a + b)[:OUTPUT_LIMIT].decode("utf-8", errors="replace"))
+        raise ValueError("Cargo test output exceeds limit")
+    try:
+        return a.decode("utf-8"), b.decode("utf-8"), result.returncode
+    except UnicodeDecodeError:
+        reporting.excerpt((a + b).decode("utf-8", errors="replace"))
+        raise
+
+
+def _phase_separate(
+    name: str, command: list[str], timeout: int
+) -> tuple[str, str, int]:
+    started = time.monotonic()
+    print(f"Cargo {name} started (limit {timeout}s)", flush=True)
+    try:
+        return capture_workspace_streams(command, timeout)
+    finally:
+        print(f"Cargo {name} elapsed {time.monotonic() - started:.3f}s", flush=True)
+
+
 def _phase(name: str, command: list[str], timeout: int) -> tuple[str, int]:
     started = time.monotonic()
     print(f"Cargo {name} started (limit {timeout}s)", flush=True)
@@ -389,8 +549,12 @@ def run_workspace(
     compile_timeout: int | None = None,
     ignored_only_harnesses: tuple[str, ...] = (),
     required_passing_harnesses: tuple[str, ...] = (),
+    incidental_empty_harnesses: tuple[str, ...] = (),
+    split_streams: bool = False,
 ) -> int:
     """Optionally compile first. Only executed and verified tests count."""
+    if type(split_streams) is not bool:
+        raise ValueError("invalid split-stream mode")
     cargo, arguments = _command(command)
     filters, exact = (
         _miri_filters(arguments)
@@ -400,17 +564,26 @@ def run_workspace(
     if compile_timeout is not None:
         _compile_workspace(cargo, compile_timeout)
     outputs: list[str] = []
+    split_outputs: list[tuple[str, str]] = []
     codes: list[int] = []
     for name, extra in (
         ("listing", ["--list"]),
         ("ignored listing", ["--ignored", "--list"]),
         ("execution", []),
     ):
-        text, code = _phase(name, [*cargo, "--", *arguments, *extra], timeout)
+        args = [*cargo, "--", *arguments, *extra]
+        if split_streams:
+            text, errors, code = _phase_separate(name, args, timeout)
+            split_outputs.append((text, errors))
+        else:
+            text, code = _phase(name, args, timeout)
+            errors = ""
         outputs.append(text)
         codes.append(code)
         if code != 0:
             reporting.excerpt(text)
+            if errors:
+                reporting.excerpt(errors)
             raise ValueError(_failure_summary(name, code, text))
     incidental = "--workspace" in cargo and not any(
         arg in ("--lib", "--bins", "--bin", "--tests", "--test")
@@ -418,6 +591,11 @@ def run_workspace(
         for arg in cargo
     )
     try:
+        if split_streams:
+            outputs = [
+                _pair_split(*streams, listing=index < 2)
+                for index, streams in enumerate(split_outputs)
+            ]
         count = validate_workspace(
             outputs[0],
             outputs[1],
@@ -428,10 +606,13 @@ def run_workspace(
             exact=exact,
             ignored_only_harnesses=ignored_only_harnesses,
             required_passing_harnesses=required_passing_harnesses,
+            incidental_empty_harnesses=incidental_empty_harnesses,
         )
     except ValueError:
         for text in outputs:
             reporting.excerpt(text)
+        for _, errors in split_outputs:
+            reporting.excerpt(errors)
         raise
     digest = hashlib.sha256(outputs[0].encode("utf-8")).hexdigest()
     print(
@@ -446,20 +627,14 @@ def cargo_harness(stdout: str, stderr: str, returncode: int) -> str:
         raise RuntimeError(f"Cargo command failed with exit {returncode}")
     if len(stdout) + len(stderr) > OUTPUT_LIMIT:
         raise ValueError("oversized Cargo output")
-    headers: list[str] = []
-    for line in stderr.splitlines():
-        plain = re.sub(r"\x1b\[[0-9;]*m", "", line)
-        if plain.lstrip().startswith(("Running ", "Doc-tests ")):
-            if not plain.lstrip().startswith("Running ") or not _HEADER.fullmatch(
-                plain
-            ):
-                raise ValueError("unexpected Cargo boundary")
-            headers.append(plain)
-        elif plain.lstrip().startswith(("test result:", "running ", "test ")):
-            raise ValueError("unexpected libtest execution on stderr")
-    if len(headers) != 1 or any(
-        line.lstrip().startswith(("Running ", "Doc-tests "))
-        for line in stdout.splitlines()
+    headers = _cargo_headers(stderr)
+    if (
+        len(headers) != 1
+        or not headers[0].lstrip().startswith("Running ")
+        or any(
+            line.lstrip().startswith(("Running ", "Doc-tests "))
+            for line in stdout.splitlines()
+        )
     ):
         raise ValueError("expected exactly one Cargo harness")
     return headers[0] + "\n" + stdout

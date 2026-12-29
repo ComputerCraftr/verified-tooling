@@ -820,6 +820,17 @@
         "test_workspace_ignored_only.IgnoredHarnessTests.test_missing_owner_ignored_and_duplicate_policy_fail"
       ],
       "sha256": "39b2fbfb03a726a67abfb7e0cd304b8c4fd2a36f7fb3b5a7850b96049cbcf886"
+    },
+    "tests/test_workspace_split.py": {
+      "cases": [
+        "test_workspace_split.SplitWorkspaceTests.test_cross_phase_boundary_mismatch_rejected",
+        "test_workspace_split.SplitWorkspaceTests.test_empty_requires_exact_bound_and_never_counts",
+        "test_workspace_split.SplitWorkspaceTests.test_failure_exposes_both_streams",
+        "test_workspace_split.SplitWorkspaceTests.test_missing_extra_duplicate_and_cross_stream_spoof_rejected",
+        "test_workspace_split.SplitWorkspaceTests.test_multi_harness_split_and_actual_runner_options",
+        "test_workspace_split.SplitWorkspaceTests.test_real_capture_keeps_diagnostics_separate"
+      ],
+      "sha256": "bf7cd053bb9ee1c84e85c18708a86c20125ad3289dd85e6a23b247a54acb9039"
     }
   },
   "schema": "verified-process-test-inventory-v1"

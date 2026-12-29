@@ -13,6 +13,16 @@ still agree, and ignored tests never contribute to the passing count. Both
 options default to empty and are accepted by `run_workspace` and
 `validate_workspace`.
 
+For separately captured streams, `run_workspace(..., split_streams=True)` binds
+Cargo's stderr harness boundaries in order to libtest sections on stdout. The
+`validate_workspace_split` entry point accepts three `(stdout, stderr)` pairs
+and uses the same inventory and outcome checks. Boundaries on stdout, libtest
+records on stderr, and missing, duplicate or extra sections are refused.
+`incidental_empty_harnesses` may name exact `unittests` source identities for
+empty binaries selected by explicit Cargo flags. Each named harness must exist
+uniquely and contain no tests. The aggregate and required owners must still
+pass. These options are empty by default.
+
 Custom manifest binary paths that cannot be distinguished from libraries fail
 closed. Listed test names, ignored status, passed/failed/ignored/measured counts
 and exit status are checked; the filtered-out count is parsed but cannot be
