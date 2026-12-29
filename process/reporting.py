@@ -70,7 +70,7 @@ def select_failure(
     `identify` must be a trusted recognizer. Lines longer than 4096 characters
     are not passed to it. Context is bounded, not HTML, and never a verdict.
     """
-    if not isinstance(text, str) or len(text) > 32 * 1024 * 1024:
+    if type(text) is not str or len(text) > 32 * 1024 * 1024:
         raise ValueError("invalid diagnostic output")
     if not callable(identify) or any(
         type(v) is not int or not 0 <= v <= 8 for v in (before, after)
@@ -106,7 +106,7 @@ def failure_site(error: BaseException, *, allowed_sources: frozenset[str]) -> st
     Full paths and messages are intentionally omitted.
     """
     if type(allowed_sources) is not frozenset or any(
-        not isinstance(name, str)
+        type(name) is not str
         or re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*[.]py", name) is None
         for name in allowed_sources
     ):
