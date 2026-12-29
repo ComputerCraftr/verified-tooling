@@ -14,8 +14,6 @@
     "ci_plan/reusable.py main cognitive 29 2be85710cc57077e9b7f78ef07eb9a738e9b750126105b9ff17fb986a0991cc7",
     "ci_plan/reusable.py parse_plan cognitive 32 d161b5591b67dcaa1b640e4197d78261113e00a9819aa3f7047b3a716f178fe1",
     "ci_plan/verdict.py parse_plan cognitive 40 ab5ffbd293ef4da1baeee03cec15e874a5ccbf7f8df0dc8c81cf188255b7f26f",
-    "process/process_group.py finish cognitive 30 c46d3112673f305453e02644309a50674a4f70a73e8680e32737c6d16400f93b",
-    "process/process_group.py run_group cognitive 61 412a4768789b0476c0237728c95e69a82c65cd505ca3f36703803d5039d6a9d0",
     "process/process_group_windows.py run_group cognitive 87 441543e7897bdfe3b11694a74841fe070ff745e51270ff0d67f4a74e9eb64f81",
     "proof_import/projections.py stage cognitive 29 753a6ef237974bba502c2320b24c8d141dd739544cafb8609071abdbf74c12b7",
     "source_ast/rust_effects.py parse_effect_report cognitive 38 a0e306aad03a72601e90cb4d0e480aeeca63247540fd07fb3a7d57f158fcf6c6"

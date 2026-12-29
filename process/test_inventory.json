@@ -393,7 +393,7 @@
         "test_process_group.ProcessGroupTests.test_direct_exit_code_and_input_validation",
         "test_process_group.ProcessGroupTests.test_exited_leader_is_waitable_twice_before_reap"
       ],
-      "sha256": "3bd213c7520e048bebf6597e47ca7faf526a075e715ec1bfec8a2b3da211d4ef"
+      "sha256": "a3a1dea876d254a455db1ad45b21a540ba30fedbd3c47906e54f110616346378"
     },
     "tests/test_process_observer.py": {
       "cases": [

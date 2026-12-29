@@ -25,7 +25,7 @@ class ProcessGroupTests(unittest.TestCase):
             start_new_session=True,
         ) as child:
             for _ in range(2):
-                info = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+                info = process_group.wait_status(child.pid, os.WEXITED | os.WNOWAIT)
                 self.assertIsNotNone(info)
                 assert info is not None
                 self.assertEqual((info.si_pid, info.si_status), (child.pid, 7))
