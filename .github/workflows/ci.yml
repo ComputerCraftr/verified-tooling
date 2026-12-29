@@ -67,6 +67,7 @@ jobs:
         id: vm
         uses: ./.github/actions/freebsd
         with:
+          cache-writer-repository: ComputerCraftr/verified-tooling
           release: ${{ matrix.release }}
           arch: ${{ matrix.arch }}
       - if: matrix.mode == 'freebsd-vm'
