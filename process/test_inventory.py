@@ -248,7 +248,7 @@ def _check_reference(
     }
     for name, raw in old_sources.items():
         prior_cases = set(cases(name, raw))
-        present = set(selected[name]["cases"]) if name in paths else set()
+        present: set[str] = set(selected[name]["cases"]) if name in paths else set()
         removed = prior_cases - present
         if removed and not (
             reference == prior.revision
