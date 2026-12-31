@@ -14,6 +14,7 @@ from host_lease.platforms import (
     canonical_os,
     current_host,
     host_identity,
+    native_python_os,
     supported,
     target_identity,
 )
@@ -32,6 +33,51 @@ class PlatformIdentityTests(unittest.TestCase):
             self.assertTrue(supported(name), name)
         for name in ("win32", "Linux", "freebsd15.1", "freebsdjunk", "freebsd-15", ""):
             self.assertFalse(supported(name), name)
+
+    def test_native_python_os_accepts_exact_interpreter_names(self) -> None:
+        for name, expected in {
+            "linux": "linux",
+            "linux2": "linux",
+            "linux6.12.1": "linux",
+            "freebsd": "freebsd",
+            "freebsd14": "freebsd",
+            "freebsd14.1": "freebsd",
+            "win32": "windows",
+            "cygwin": "windows",
+            "darwin": "macos",
+        }.items():
+            self.assertEqual(native_python_os(name), expected, name)
+
+    def test_native_python_os_rejects_labels_targets_and_malformed_names(self) -> None:
+        for name in (
+            "",
+            " Linux",
+            "Linux",
+            "freeBSD14",
+            " darwin",
+            "win32 ",
+            "linux2\n",
+            "linux٢",
+            "freebsd14.１",
+            "linux.2",
+            "linux2.",
+            "freebsd14..1",
+            "freebsd-14.1",
+            "linux2beta",
+            "freebsd14.1-RELEASE",
+            "darwin24",
+            "cygwin64",
+            "macos",
+            "windows",
+            "ubuntu-latest",
+            "windows-2025",
+            "macos-latest",
+            "x86_64-unknown-linux-gnu",
+            "aarch64-apple-darwin",
+        ):
+            self.assertEqual(native_python_os(name), "unknown", name)
+        self.assertEqual(canonical_os("cygwin"), "unknown")
+        self.assertEqual(canonical_os("linux2"), "unknown")
 
     def test_native_and_github_os_aliases(self) -> None:
         examples = {

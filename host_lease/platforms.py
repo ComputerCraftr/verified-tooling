@@ -42,6 +42,18 @@ def supported(name: str) -> bool:
     )
 
 
+def native_python_os(name: str) -> OperatingSystem:
+    """Classify exact sys.platform spellings without normalizing runner labels."""
+    if name == "darwin":
+        return "macos"
+    if name in {"win32", "cygwin"}:
+        return "windows"
+    match = re.fullmatch(r"(linux|freebsd)(?:[0-9]+(?:\.[0-9]+)*)?", name)
+    if match is None:
+        return "unknown"
+    return "linux" if match[1] == "linux" else "freebsd"
+
+
 def canonical_os(name: str) -> OperatingSystem:
     """Normalize known Python, native and GitHub runner OS labels."""
     value = name.strip().lower()

@@ -457,11 +457,13 @@
         "test_host_platforms.PlatformIdentityTests.test_architectures_and_unknown_abi",
         "test_host_platforms.PlatformIdentityTests.test_host_versions_do_not_imply_abi_or_capabilities",
         "test_host_platforms.PlatformIdentityTests.test_native_and_github_os_aliases",
+        "test_host_platforms.PlatformIdentityTests.test_native_python_os_accepts_exact_interpreter_names",
+        "test_host_platforms.PlatformIdentityTests.test_native_python_os_rejects_labels_targets_and_malformed_names",
         "test_host_platforms.PlatformIdentityTests.test_real_host_reads_names_without_inventing_abi",
         "test_host_platforms.PlatformIdentityTests.test_supported_retains_existing_exact_behavior",
         "test_host_platforms.PlatformIdentityTests.test_target_identity_never_uses_host_as_fallback"
       ],
-      "sha256": "78aa033801f0dc8e19b25bec942b0eef50a6f81ea9753cd4f8c0b9997e1011ef"
+      "sha256": "8b3bf8c596a0e38400607aa895e02e88b0108da18308038e20cc09649e7e6308"
     },
     "tests/test_installed_package.py": {
       "cases": [
