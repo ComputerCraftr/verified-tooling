@@ -115,66 +115,35 @@ The interfaces do not supply a trusted Isabelle/AFP observer, runtime image
 or Dispatch-to-root authorizer. Leave production disabled until those parts
 and their native isolation tests are independently qualified.
 
-## Root-only fresh installation after approval
+## Operator prerequisites for an isolated trial
 
-Use a root-controlled release directory with a separately authenticated
-SHA256SUMS covering the wheel, all three entrypoints, and a hash-locked
-requirements file guardian.lock pointing only to that local wheel. Verify
-the signing identity and reviewed digests independently before using the
-release. Never execute from a user checkout. A root-owned offline Python
-3.12+ with venv and bundled pip is required. Set CONTROL_UID and PID_LIMIT
-from independently approved host policy. Require the job account name and
-all installation paths to be unused. Stop for any mismatch.
+Keep the standalone runit unit disabled. The standalone serve command exits
+before listening. An operator must first approve a controller that pins the
+launcher pidfd, verifies the live lease and image, and releases the request
+only after the bound service listens. A shell invocation cannot supply this
+authority. Never launch a privileged process from a user checkout.
 
-~~~sh
-set -eu
-test "$(id -u)" = 0
-: "${CONTROL_UID:?}" "${PID_LIMIT:?}"
-test "$CONTROL_UID" -gt 0
-test "$PID_LIMIT" -gt 0
-test "$PID_LIMIT" -le 65535
-sha256sum --check --strict SHA256SUMS
-base=/var/lib/dispatch-guardian
-app=/opt/dispatch-guardian
-unit=/etc/sv/dispatch-guardian
-for item in "$base" "$app" "$unit" /etc/dispatch-guardian /var/service/dispatch-guardian /run/dispatch-guardian
-do
-    test ! -e "$item" && test ! -L "$item" || exit 1
-done
-getent passwd nc-proof && exit 1
-getent group nc-proof && exit 1
-umask 022
-groupadd --system nc-proof
-useradd --system --gid nc-proof --no-create-home --home-dir /nonexistent --shell /usr/bin/nologin nc-proof
-passwd -l nc-proof
-test "$(id -G nc-proof)" = "$(id -g nc-proof)"
-test "$(id -u nc-proof)" != "$CONTROL_UID"
-install -d -m 0755 "$app" "$unit"
-install -d -m 0711 "$base" "$base/leases" "$base/results"
-install -d -m 0700 "$base/fences" /etc/dispatch-guardian
-/usr/bin/python3 -I -B -m venv "$app/venv"
-"$app/venv/bin/python" -I -B -m pip --isolated install --no-index --no-compile --only-binary=:all: --require-hashes -r guardian.lock
-install -m 0755 deploy/linux/run "$unit/run"
-install -m 0755 deploy/linux/launch "$app/launch"
-install -d -m 0755 "$base/nc" "$base/nc/proof"
-install -m 0755 deploy/linux/proof-launch "$base/nc/proof/launch"
-install -m 0600 /dev/null "$unit/down"
-umask 077
-printf '%s %s %s %s\n' "$CONTROL_UID" "$(id -u nc-proof)" "$(id -g nc-proof)" "$PID_LIMIT" > /etc/dispatch-guardian/policy
-~~~
+Before requesting host changes, review the following together.
 
-Install the separately authenticated read-only runtime at
-/opt/dispatch-guardian/rootfs and mount the approved volume before connecting
-the service. Verify owners, permissions and immutable contents, including
-all ancestors, and exclude mounts inside the rootfs. Never bind the host root.
-With an isolated fixture-only authority, register the down-marked unit using
-`ln -sT /etc/sv/dispatch-guardian /var/service/dispatch-guardian`. After
-runsv attaches, use `sv once /var/service/dispatch-guardian` for a single
-inert acceptance. This service exits after one request. Keep it down between
-fixture trials. Use the A/B, owner loss, lost renewal and guardian loss
-controls in linux-guardian.md. Verify a wrong UID, changed request, wrong
-generation and missing mount cannot start a child. Verify private namespaces,
-read-only source, blocked credential canaries and quota enforcement from
-inside the fixture. Do not enable production before independent review of
-these results and automated admission and retirement. To withdraw, disable
-new admission, drain, verify retirement and leave the unit down.
+* Authenticate the paired offline wheels and launcher files against a
+  separately approved hash inventory. Prepare an isolated Python 3.12+
+  environment at /opt/dispatch-guardian/venv as a separate read-only,
+  nodev,nosuid SquashFS image. Measure its contents and the base interpreter
+  independently. A writable pip installation cannot pass the launcher gate.
+* Reserve an unused locked nc-proof system account with a dedicated primary
+  group, no supplemental groups, home /nonexistent and shell
+  /usr/bin/nologin. The controller must use a distinct positive UID.
+  The root-only /etc/dispatch-guardian/policy holds four space-separated
+  integers in order — controller UID, proof UID, proof GID and reviewed
+  PID limit. Never infer those values from a task.
+* Plan root-owned /var/lib/dispatch-guardian with private fences (0700),
+  restricted results and the bounded leases mount described above. Install
+  the reviewed proof-launch client at /var/lib/dispatch-guardian/nc/proof/launch.
+  Verify all ancestors and reject extra mounts and writable aliases.
+* Require the protected verifier and the sealed runtime described above.
+  Only after explicit installation approval, use the bound controller with
+  an inert fixture to check UID, generation, request and mount refusal,
+  credential isolation, read-only input and quota limits. Run the mixed-job
+  owner-loss, renewal-loss and guardian-loss controls in
+  [the Linux supervisor guide](linux-guardian.md). Require full retirement
+  and uninterrupted sibling progress before enabling real workloads.
