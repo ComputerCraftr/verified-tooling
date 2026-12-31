@@ -14,6 +14,22 @@ from process import process_checks, test_inventory
 class ProcessCoverageTests(unittest.TestCase):
     def test_source_cases_detect_removal_and_substitution(self) -> None:
         before = b"import unittest\nclass C(unittest.TestCase):\n def test_old(self): pass\n def test_keep(self): pass\n"
+        for imported in (b"TestCase", b"TestCase as Base"):
+            direct = before.replace(
+                b"import unittest", b"from unittest import " + imported
+            ).replace(b"unittest.TestCase", imported.split()[-1])
+            self.assertEqual(
+                test_inventory.cases("test_a.py", direct),
+                test_inventory.cases("test_a.py", before),
+            )
+            for unrelated in (b"other", b".unittest"):
+                self.assertEqual(
+                    test_inventory.cases(
+                        "test_a.py",
+                        direct.replace(b"from unittest", b"from " + unrelated),
+                    ),
+                    [],
+                )
         after = before.replace(b"test_old", b"test_new")
         original = test_inventory.inventory({"tests/test_a.py": before})
         changed = test_inventory.inventory({"tests/test_a.py": after})

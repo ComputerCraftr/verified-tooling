@@ -503,7 +503,7 @@
         "test_process_coverage.ProcessCoverageTests.test_start_outcomes_detect_skip_duplicate_and_substitution",
         "test_process_coverage.ProcessCoverageTests.test_verify_head_detects_same_name_body_changes_and_staged_source"
       ],
-      "sha256": "fd987099ba8303a2fa05b18d4a2468ed0189f3faceb0716132260dd8c3d2aeaa"
+      "sha256": "1b4fd89293ab68d4b076f8aaae987fc2435191830533499184ec5aa94e075e02"
     },
     "tests/test_process_group.py": {
       "cases": [

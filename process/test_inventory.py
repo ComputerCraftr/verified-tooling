@@ -146,14 +146,28 @@ def cases(path: str, data: bytes) -> list[str]:
         raise ValueError(f"custom discovery is unsupported: {path}")
     module = Path(path).stem
     found: list[str] = []
+    direct: set[str] = set()
     for node in tree.body:
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and node.module == "unittest"
+        ):
+            direct.update(
+                name.asname or name.name
+                for name in node.names
+                if name.name == "TestCase"
+            )
         if not isinstance(node, ast.ClassDef):
             continue
         if not any(
-            isinstance(base, ast.Attribute)
-            and isinstance(base.value, ast.Name)
-            and base.value.id == "unittest"
-            and base.attr == "TestCase"
+            (isinstance(base, ast.Name) and base.id in direct)
+            or (
+                isinstance(base, ast.Attribute)
+                and isinstance(base.value, ast.Name)
+                and base.value.id == "unittest"
+                and base.attr == "TestCase"
+            )
             for base in node.bases
         ):
             continue
