@@ -7,7 +7,7 @@ from hashlib import sha256
 import importlib
 import json
 import re
-from typing import Literal
+from typing import Literal, cast
 
 from .acceptance import CIRun, TargetReceipt, validate_target_inventory
 from .plan import Identity
@@ -20,6 +20,34 @@ from .verdict import (
     parse_job_specs,
     selected_plan,
 )
+
+
+def _check_attempt_inputs(
+    schema: str,
+    revision: str,
+    tree: str,
+    links: tuple[tuple[str, str], ...],
+    run_id: int,
+    attempt: int,
+) -> None:
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,100}", schema):
+        raise ValueError("invalid selection schema")
+    if any(
+        not re.fullmatch(r"[0-9a-f]{40}", item) or item == "0" * 40
+        for item in (revision, tree)
+    ):
+        raise ValueError("invalid source identity")
+    if type(run_id) is not int or type(attempt) is not int or min(run_id, attempt) < 1:
+        raise ValueError("invalid selection run")
+    if (
+        not links
+        or len({name for name, _ in links}) != len(links)
+        or any(
+            not name or not re.fullmatch(r"[0-9a-f]{40}", pin) or pin == "0" * 40
+            for name, pin in links
+        )
+    ):
+        raise ValueError("missing or invalid source manifest")
 
 
 def attempt_bound_plan(
@@ -40,24 +68,7 @@ def attempt_bound_plan(
     The caller authenticates source, workflow and expanded targets; this builder
     checks their internal completeness. Independent executions retain their own IDs.
     """
-    if not re.fullmatch(r"[a-z][a-z0-9-]{0,100}", schema):
-        raise ValueError("invalid selection schema")
-    if any(
-        not re.fullmatch(r"[0-9a-f]{40}", item) or item == "0" * 40
-        for item in (revision, tree)
-    ):
-        raise ValueError("invalid source identity")
-    if type(run_id) is not int or type(attempt) is not int or min(run_id, attempt) < 1:
-        raise ValueError("invalid selection run")
-    if (
-        not links
-        or len({name for name, _ in links}) != len(links)
-        or any(
-            not name or not re.fullmatch(r"[0-9a-f]{40}", pin) or pin == "0" * 40
-            for name, pin in links
-        )
-    ):
-        raise ValueError("missing or invalid source manifest")
+    _check_attempt_inputs(schema, revision, tree, links, run_id, attempt)
     specs = parse_job_specs([{"name": j.name, "kind": j.kind} for j in jobs])
     if specs != jobs:
         raise ValueError("ambiguous jobs")
@@ -78,13 +89,14 @@ def attempt_bound_plan(
     )
     document = preflight.workflow_document(workflow)
     actual_jobs = document["jobs"]
-    if not isinstance(actual_jobs, dict) or set(actual_jobs) != {
-        job.name for job in jobs
-    }:
+    if not isinstance(actual_jobs, dict) or set(
+        cast(dict[str, object], actual_jobs)
+    ) != {job.name for job in jobs}:
         raise ValueError("incomplete workflow job manifest")
     if (
         targets.get("selection") != ("selection",)
-        or workflow_targets(workflow, set(actual_jobs)) != targets
+        or workflow_targets(workflow, set(cast(dict[str, object], actual_jobs)))
+        != targets
     ):
         raise ValueError("incomplete or changed workflow targets")
     body = json.dumps(

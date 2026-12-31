@@ -41,7 +41,7 @@ class PlanInput(TypedDict):
 
 class AttemptPlanTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.args: PlanInput = dict(
+        self.args = PlanInput(
             schema="pkthere-workflow-selection-v2",
             revision="1" * 40,
             tree="2" * 40,
