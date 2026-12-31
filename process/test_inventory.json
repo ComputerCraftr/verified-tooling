@@ -527,18 +527,20 @@
     },
     "tests/test_portable_check.py": {
       "cases": [
+        "test_portable_check.PortableProfileTests.test_approved_published_tooling_ancestry",
         "test_portable_check.PortableProfileTests.test_reject_scope_changes"
       ],
-      "sha256": "8450b96531aaf07ec73686f6bca851f16e09c1c99611992bad9d3f2c726be68c"
+      "sha256": "ba477cbd60d198d06089b505c21bb3f78e0dc78bc05bf1a4cf210019d04019ae"
     },
     "tests/test_portable_unittest.py": {
       "cases": [
         "test_portable_unittest.PortableUnittestTests.test_failed_case_and_bad_dependency_refuse",
         "test_portable_unittest.PortableUnittestTests.test_missing_source_case_fails",
         "test_portable_unittest.PortableUnittestTests.test_real_case_and_tampered_receipt",
+        "test_portable_unittest.PortableUnittestTests.test_revision_inventory_extends_but_never_drops_baseline",
         "test_portable_unittest.PortableUnittestTests.test_skipped_case_fails"
       ],
-      "sha256": "493f8902464a95c679668fdf50e950687e7c4f0f4f00422a199c584dd0a5e8c3"
+      "sha256": "6714762091c290a1d1701500acaec804c5603d6c2e5c4c22ef53133fcf0b44f4"
     },
     "tests/test_process_coverage.py": {
       "cases": [
