@@ -12,6 +12,7 @@ import os
 import importlib
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -283,6 +284,7 @@ def run_group(
     pass_fds: tuple[int, ...] = (),
     stdout: int | None = None,
     stderr: int | None = None,
+    stdin: int | None = None,
 ) -> int:
     """Run with inherited standard streams and require group quiescence.
 
@@ -290,6 +292,8 @@ def run_group(
     has verified that no adopted descendants remain. Other platforms omit it.
     """
     if os.name == "nt":
+        if stdin is not None:
+            raise ValueError("pipe stdin requires POSIX")
         if pass_fds:
             raise ValueError("descriptor passing requires POSIX")
         prefix = f"{__package__}." if __package__ else ""
@@ -309,6 +313,18 @@ def run_group(
             ),
         )
     _validate(command, timeout, cleanup_seconds, stdout, stderr)
+    if stdin is not None:
+        import fcntl
+
+        if type(stdin) is not int or stdin < 0:
+            raise ValueError("stdin must be a read-only pipe")
+        try:
+            info = os.fstat(stdin)
+            mode = fcntl.fcntl(stdin, fcntl.F_GETFL)
+        except OSError as error:
+            raise ValueError("stdin pipe is not open") from error
+        if not stat.S_ISFIFO(info.st_mode) or mode & os.O_ACCMODE != os.O_RDONLY:
+            raise ValueError("stdin must be a read-only pipe")
     pending: list[int] = []
 
     def on_signal(signum: int, _frame: object) -> None:
@@ -330,6 +346,7 @@ def run_group(
             env=env,
             start_new_session=True,
             pass_fds=pass_fds,
+            stdin=stdin,
             stdout=stdout,
             stderr=stderr,
             text=True,
