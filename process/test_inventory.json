@@ -318,6 +318,15 @@
       ],
       "sha256": "883f544d5c1cbfd7126d2a2cc141650421c1fbe8257da43fdb945333b651aed5"
     },
+    "tests/test_guardian_observer.py": {
+      "cases": [
+        "test_guardian_observer.GuardianObserverTests.test_capture_changes_accepted_digest",
+        "test_guardian_observer.GuardianObserverTests.test_expected_inventory_cannot_be_empty_or_duplicated",
+        "test_guardian_observer.GuardianObserverTests.test_missing_reordered_failed_and_foreign_capture_rejected",
+        "test_guardian_observer.GuardianObserverTests.test_records_match_existing_reconstructor"
+      ],
+      "sha256": "2bc5013894447d7a706f89e6e32120611f87d152fe91ea51753a21dc0986209d"
+    },
     "tests/test_guardian_portable.py": {
       "cases": [
         "test_guardian_portable.PortableGuardianTests.test_peer_credentials_refuse_non_linux",
@@ -340,7 +349,7 @@
         "test_guardian_proof.ProofControls.test_runtime_mount",
         "test_guardian_proof.ProofControls.test_tree_binds_contents_mode_and_aliases"
       ],
-      "sha256": "7f65c1468e9088c8edaf193826175c9ac402e708d49bb0552553971ea14d57bd"
+      "sha256": "14ca1a55f86cdab191ab2ab3cfe88f4994680525fbac55b66146c3b86856417d"
     },
     "tests/test_guardian_service.py": {
       "cases": [
@@ -352,6 +361,14 @@
         "test_guardian_service.ServiceTests.test_snapshot_matches_authorized_bytes"
       ],
       "sha256": "f16a26b87089f4ef70fbe17c7fa7927bbc7e37ac2dc3ed1ccf380c2d4c701614"
+    },
+    "tests/test_guardian_stdin.py": {
+      "cases": [
+        "test_guardian_stdin.GuardianStdinTests.test_child_waits_for_owned_release",
+        "test_guardian_stdin.GuardianStdinTests.test_rejected_launch_cleans_child",
+        "test_guardian_stdin.GuardianStdinTests.test_rejects_invalid_descriptors_before_spawn"
+      ],
+      "sha256": "c282284cefd1b7ae61d64647a927b95e7251137661e1566e4d3e4b64f33f3255"
     },
     "tests/test_guest_adapter.py": {
       "cases": [

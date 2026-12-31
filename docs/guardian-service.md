@@ -3,7 +3,7 @@
 This is the process boundary for one exclusive Linux x86_64 slot. The
 trusted controller calls guardian_service.service with its bound handler
 and a readiness callback. The old standalone serve command refuses to start
-without this handoff. Leave deploy/linux/run disabled. The controller releases
+without this handoff. Retire any installed standalone run script. The controller releases
 the pinned client only after listen and rechecks the enrolled UID. VT accepts
 one connection within three seconds and retains its original process supervisor.
 The unprivileged deploy/linux/launch digest client is not a proof adapter.
@@ -21,7 +21,7 @@ requires quarantine. The supervisor still enforces the last local deadline.
 
 ## Gates before any host changes
 
-* Require review of the wheel, all three entrypoints, a sealed minimal rootfs and
+* Require review of the wheel, both client entrypoints, a sealed minimal rootfs and
   the authority integration. The last two are separate release requirements.
   Do not create accounts, fabricate permits, or enable service supervision
   to work around missing integration.
@@ -100,9 +100,11 @@ Use canonical sorted compact JSON plus one LF as in git_support.source_revision.
 
 * All records contain task, generation and request digest under request.
 * audit also contains kind=dependencies, source, tree, pin, ordered sessions
-  and passed=true.
+  and passed=true. Include runtime_sha256, snapshot_sha256 and
+  dependencies_sha256 from protected measurements.
 * For each zero-based session index N, N.kernel and N.afp additionally
-  contain kind=kernel or afp, name, the exact ordered theories and passed=true.
+  contain kind=kernel or afp, name, the exact ordered theories, capture_sha256 and passed=true. Include runtime_sha256, snapshot_sha256 and
+  dependencies_sha256 from protected measurements.
 * After reviewing and independently hashing the canonical proof_job report,
   call accept_review with the current permit, report_sha256 and group. It
   checks the still-live lease, original ownership, successful exit and
@@ -111,8 +113,12 @@ Use canonical sorted compact JSON plus one LF as in git_support.source_revision.
   Do not clear the lease until validation finishes. If review fails,
   withhold acceptance and retain the charge until safe retirement.
 
-The interfaces do not supply a trusted Isabelle/AFP observer, runtime image
-or Dispatch-to-root authorizer. Leave production disabled until those parts
+The observer validates protected capture records against independent scope.
+It does not create an authenticated raw Isabelle or AFP capture. A producer
+outside the sandbox must attest the observed theory lists, findings, exit
+status and hashes. The request, kernel and AFP records must remain bound to
+one generation. A matching digest alone does not establish producer identity.
+This package supplies neither the runtime image nor a host authorizer. Leave production disabled until those parts
 and their native isolation tests are independently qualified.
 
 ## Operator prerequisites for an isolated trial
