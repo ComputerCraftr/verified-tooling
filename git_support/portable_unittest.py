@@ -43,7 +43,10 @@ def _selection(
         "expected_count",
     }:
         raise ValueError("unexpected unittest selection")
-    modules = selection["modules"]
+    raw_modules = selection["modules"]
+    if not isinstance(raw_modules, list):
+        raise ValueError("missing unittest modules")
+    modules = cast(list[object], raw_modules)
     version, dep, interpreter = (
         selection["python"],
         selection["dependency"],
@@ -51,8 +54,7 @@ def _selection(
     )
     expected, digest = selection["expected_count"], selection["ids_sha256"]
     if (
-        not isinstance(modules, list)
-        or not modules
+        not modules
         or len(modules) > 128
         or any(
             not isinstance(m, str)
@@ -78,6 +80,10 @@ def _selection(
     ):
         raise ValueError("invalid expected test identity")
     return cast(list[str], modules), version, dep, interpreter, expected, digest
+
+
+def validate_options(selection: dict[str, object]) -> None:
+    _selection(selection | {"interpreter": sys.executable})
 
 
 def _identities(root: Path, selection: dict[str, object]) -> list[str]:
@@ -140,7 +146,7 @@ def _child(root: Path, selection: dict[str, object], destination: Path) -> None:
     ).run(suite)
     if not isinstance(result, test_inventory.RecordingResult):
         raise ValueError("unexpected result")
-    result.verify(set(ids))
+    test_inventory.RecordingResult.verify(result, set(ids))
     if (
         not result.wasSuccessful()
         or result.skipped
@@ -205,4 +211,4 @@ if __name__ == "__main__":
     raw = json.loads(sys.argv[3])
     if not isinstance(raw, dict):
         raise SystemExit("invalid unittest selection")
-    _child(Path(sys.argv[2]), raw, Path(sys.argv[4]))
+    _child(Path(sys.argv[2]), cast(dict[str, object], raw), Path(sys.argv[4]))

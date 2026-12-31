@@ -19,12 +19,20 @@ from .source_revision import Repository, wire
 
 
 def templates(input_variable: str) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    """Provide fixed source and worker templates for a standing capability."""
+    return check_templates(input_variable, "candidate_stage")
+
+
+def check_templates(
+    input_variable: str, module: str
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """Provide only installed source and worker templates."""
+    if module not in {"candidate_stage", "portable_check"}:
+        raise ValueError("unknown installed check")
     source = [
         "{runtime}",
         "-IB",
         "-m",
-        "verified_tooling.git_support.candidate_stage",
+        f"verified_tooling.git_support.{module}",
         "--repo",
         "{project}",
         "--origin",
@@ -100,7 +108,7 @@ class Policy:
         )
 
 
-def _scratch(path: Path) -> os.stat_result:
+def scratch_identity(path: Path) -> os.stat_result:
     info = path.lstat()
     if (
         not path.is_absolute()
@@ -132,7 +140,7 @@ def execute(
     policy: Policy, raw: bytes, scratch: Path, output: Path | None = None
 ) -> dict[str, object]:
     """Stage and retire a candidate, optionally compare an independent receipt."""
-    owner = _scratch(scratch)
+    owner = scratch_identity(scratch)
     expected: bytes | None = None
     if output is not None:
         if output.parent != scratch or output.resolve(strict=True) != output:
@@ -168,8 +176,8 @@ def execute(
     return result
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+def check_parser(description: str | None) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--origin", required=True)
     parser.add_argument("--anchor", required=True)
@@ -180,7 +188,11 @@ def main() -> None:
     commands.add_parser("verify").add_argument("source")
     commands.add_parser("run")
     commands.add_parser("validate").add_argument("output", type=Path)
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> None:
+    args = check_parser(__doc__).parse_args()
     policy = Policy.parse(
         Repository(args.repo, args.origin, args.anchor), args.selection
     )

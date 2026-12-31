@@ -29,7 +29,7 @@ class PortableUnittestTests(unittest.TestCase):
             "import unittest\nclass Sample(unittest.TestCase):\n def test_one(self): self.assertTrue(True)\n"
         )
         ids = ["sample.test_example.Sample.test_one"]
-        self.selection = {
+        self.selection: dict[str, object] = {
             "modules": ["sample.test_example"],
             "python": f"{sys.version_info.major}.{sys.version_info.minor}",
             "dependency": "PyYAML==" + importlib.metadata.version("PyYAML"),

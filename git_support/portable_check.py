@@ -1,0 +1,243 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Run fixed unit checks against an authenticated checkout in leased scratch."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+from typing import cast
+
+from . import candidate_stage, portable
+from .checkout import require_clean
+from .source_revision import Repository, oid, wire
+
+
+def templates(input_variable: str) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    return candidate_stage.check_templates(input_variable, "portable_check")
+
+
+def _object(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ValueError("expected object")
+    return cast(dict[str, object], value)
+
+
+def _private_file(path: Path, limit: int) -> bytes:
+    info = path.lstat()
+    if (
+        path.resolve(strict=True) != path
+        or not stat.S_ISREG(info.st_mode)
+        or info.st_uid != os.getuid()
+        or info.st_nlink != 1
+        or info.st_mode & 0o077
+        or not 0 < info.st_size <= limit
+    ):
+        raise ValueError("invalid private check file")
+    return path.read_bytes()
+
+
+def _runtime(repo: Repository, driver: str) -> dict[str, object]:
+    path = repo.root.parent / "portable-runtime.json"
+    settings = _object(json.loads(_private_file(path, 8192)))
+    binaries = {"interpreter"} if driver == "unittest" else {"cargo", "rustc"}
+    required = binaries | {name + "_sha256" for name in binaries}
+    if driver == "cargo":
+        required.add("cargo_home")
+    if set(settings) != required:
+        raise ValueError("wrong operator runtime fields")
+    for name in binaries:
+        binary = Path(str(settings[name]))
+        if (
+            not binary.is_absolute()
+            or not os.access(binary, os.X_OK)
+            or binary.stat().st_mode & 0o022
+            or binary.stat().st_uid not in (0, os.getuid())
+        ):
+            raise ValueError("untrusted runtime")
+        if portable.digest(binary.read_bytes()) != settings.pop(name + "_sha256"):
+            raise ValueError("changed runtime")
+    return settings
+
+
+def _selection(declaration: str) -> dict[str, object]:
+    data = _object(json.loads(declaration))
+    if wire(data).rstrip() != declaration.encode():
+        raise ValueError("noncanonical test declaration")
+    fields = {"driver", "caps", "pin"}
+    if data["driver"] == "unittest":
+        fields.update(
+            ("modules", "expected_count", "ids_sha256", "python", "dependency")
+        )
+    elif data["driver"] == "cargo":
+        fields.update(("rust", "lock_sha256", "features", "selectors", "lib_prefix"))
+        if "role" in data:
+            fields.update(("role", "paths"))
+    else:
+        raise ValueError("unknown test driver")
+    caps = _object(data["caps"])
+    if (
+        set(data) != fields
+        or set(caps) != {"cpu", "memory", "disk", "timeout"}
+        or not all(type(n) is int and n > 0 for n in caps.values())
+    ):
+        raise ValueError("invalid test declaration")
+    oid(str(data["pin"]))
+    return data
+
+
+def verify_selection(declaration: str, caps: object, attachment: bool) -> None:
+    """Require exact agreement between the scheduler envelope and the driver."""
+    data = _selection(declaration)
+    if wire(data["caps"]) != wire(caps) or ("role" in data) != attachment:
+        raise ValueError("portable policy scope mismatch")
+    from . import portable_cargo, portable_unittest
+
+    adapter = portable_cargo if data["driver"] == "cargo" else portable_unittest
+    adapter.validate_options(_adapter_options(data))
+
+
+def _adapter_options(data: dict[str, object]) -> dict[str, object]:
+    result = {
+        k: v
+        for k, v in data.items()
+        if k not in {"driver", "caps", "pin", "role", "paths", "lib_prefix"}
+    }
+    if data["driver"] == "cargo":
+        result["jobs"] = _object(data["caps"])["cpu"]
+        owners = _object(result["selectors"]).copy()
+        names = owners["lib"]
+        if not isinstance(names, list) or not all(
+            isinstance(i, str) for i in cast(list[object], names)
+        ):
+            raise ValueError("invalid lib selectors")
+        owners["lib"] = [str(data["lib_prefix"]) + i for i in cast(list[str], names)]
+        result["selectors"] = owners
+    return result
+
+
+def _candidate(
+    repo: Repository, data: dict[str, object]
+) -> candidate_stage.Policy | None:
+    if "role" not in data:
+        return None
+    authority = {k: data[k] for k in ("role", "paths", "caps")}
+    return candidate_stage.Policy.parse(repo, wire(authority).decode().rstrip())
+
+
+def identify(repo: Repository, declaration: str, source: str | None) -> dict[str, str]:
+    data = _selection(declaration)
+    policy = _candidate(repo, data)
+    if policy is not None:
+        identity = policy.candidate.produce(source)
+    else:
+        identity = repo.current() if source is None else repo.identify(source)
+    if identity["pin"] != data["pin"]:
+        raise ValueError("unapproved tooling pin")
+    return identity
+
+
+def _count(options: dict[str, object], driver: str) -> int:
+    if driver == "unittest":
+        return cast(int, options["expected_count"])
+    groups = cast(dict[str, list[str]], options["selectors"])
+    return sum(len(v) for v in groups.values())
+
+
+def execute(
+    repo: Repository, declaration: str, raw: bytes, scratch: Path, output: Path | None
+) -> dict[str, object]:
+    data = _selection(declaration)
+    policy = _candidate(repo, data)
+    owner = candidate_stage.scratch_identity(scratch)
+    params = _object(json.loads(raw))
+    if (
+        any(
+            type(params[k]) is not int or params[k] != v
+            for k, v in _object(data["caps"]).items()
+        )
+        or params["pin"] != data["pin"]
+    ):
+        raise ValueError("unapproved caps or tooling")
+    driver = str(data["driver"])
+    runtime = _runtime(repo, driver)
+    options = _adapter_options(data) | runtime
+    with tempfile.TemporaryDirectory(prefix="portable-", dir=scratch) as temp:
+        stage = Path(temp)
+        root = stage / "source"
+        if policy is not None:
+            if output is None:
+                repo.refresh()
+            ids = policy.candidate.stage(raw, stage, policy.caps)
+        else:
+            ids = repo.check(raw, fetch=output is None)
+            portable.checkout_detached(repo.root, root, ids["source"])
+        portable.checkout_detached(
+            repo.root / "verified_tooling", root / "verified_tooling", ids["pin"]
+        )
+        require_clean(root, ids["source"])
+        require_clean(root / "verified_tooling", ids["pin"])
+        from . import portable_cargo, portable_unittest
+
+        adapter = portable_cargo if driver == "cargo" else portable_unittest
+        evidence_path = scratch / "portable.evidence"
+        if output is None:
+            isolated = stage / "run"
+            isolated.mkdir(mode=0o700)
+            evidence = adapter.run(root, isolated, options)
+            with evidence_path.open("xb") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                stream.write(evidence)
+        elif output.parent != scratch:
+            raise ValueError("receipt outside lease")
+        evidence = _private_file(evidence_path, 1048576)
+        adapter.validate(root, options, evidence)
+        require_clean(root, ids["source"])
+        require_clean(root / "verified_tooling", ids["pin"])
+    if (
+        os.path.lexists(stage)
+        or not os.path.samestat(owner, scratch.lstat())
+        or runtime != _runtime(repo, driver)
+    ):
+        raise ValueError("check lease or runtime changed")
+    receipt: dict[str, object] = dict(
+        schema="portable-check-v1",
+        **ids,
+        request=portable.digest(raw),
+        declaration=portable.digest(declaration.encode()),
+        driver=driver,
+        evidence_sha256=portable.digest(evidence),
+        passed=_count(options, driver),
+    )
+    if output is not None and _private_file(output, 1048576) != wire(receipt):
+        raise ValueError("portable receipt mismatch")
+    return receipt
+
+
+def main() -> None:
+    parser = candidate_stage.check_parser(__doc__)
+    args = parser.parse_args()
+    repo = Repository(args.repo, args.origin, args.anchor)
+    if args.mode in ("current", "verify"):
+        result: object = identify(repo, args.selection, getattr(args, "source", None))
+    else:
+        if args.input_env != "DISPATCH_PARAMETERS_FILE":
+            raise ValueError("unbound parameters")
+        scratch = Path(os.environ["TMPDIR"])
+        path = Path(os.environ[args.input_env])
+        if path.parent != scratch:
+            raise ValueError("request outside lease")
+        result = execute(
+            repo,
+            args.selection,
+            _private_file(path, 32000),
+            scratch,
+            getattr(args, "output", None),
+        )
+    print(wire(result).decode().rstrip())
+
+
+if __name__ == "__main__":
+    main()
