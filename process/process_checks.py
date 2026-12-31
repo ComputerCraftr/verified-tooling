@@ -65,7 +65,12 @@ def main() -> None:
         "--ci", action="store_true", help="use the authenticated GitHub event reference"
     )
     tests = Path(__file__).resolve().parents[1] / "tests"
-    modules = ["test_python_process", "test_process_observer", "test_host_platforms"]
+    modules = [
+        "test_capture",
+        "test_python_process",
+        "test_process_observer",
+        "test_host_platforms",
+    ]
     if os.name == "posix":
         modules.extend(
             [

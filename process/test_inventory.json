@@ -68,6 +68,15 @@
       ],
       "sha256": "01033396cdb6167310b9d6c4c9c05b2da12508b9f6605daea5ac7341c24d7acb"
     },
+    "tests/test_capture.py": {
+      "cases": [
+        "test_capture.CaptureTests.test_inheritance_and_supervision_failures",
+        "test_capture.CaptureTests.test_invalid_limits_do_not_launch",
+        "test_capture.CaptureTests.test_real_split_output_and_status",
+        "test_capture.CaptureTests.test_real_timeout_preserves_partial_streams"
+      ],
+      "sha256": "958529a8527ef1af639a84d087c6820d6a034e127369222770915534033a1719"
+    },
     "tests/test_cargo_events.py": {
       "cases": [
         "test_cargo_events.ArtifactChecks.test_green_terminal_alone_does_not_cover_targets"
