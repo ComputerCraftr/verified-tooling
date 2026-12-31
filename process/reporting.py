@@ -132,6 +132,31 @@ def _console_line(line: str) -> str:
     return _context_line(line, 2000) + suffix
 
 
+def _marker_window(
+    text: str, marker: Marker, tail: deque[str]
+) -> tuple[str | None, list[str]]:
+    """Collect one class, retaining the tail for fallback if it misses."""
+    context: list[str] = []
+    headline = None
+    matches = end = last = 0
+    for number, line in enumerate(_console_lines(text), 1):
+        if matches < 40 and _matches(marker, line):
+            matches += 1
+            if headline is None:
+                headline = _console_line(line.strip())
+            count = min(6, number - last - 1)
+            if count:
+                context.extend(list(tail)[-count:])
+            end = number + 8
+        if number <= end:
+            context.append(line)
+            last = number
+        tail.append(line)
+        if len(context) >= 160 or (matches == 40 and number == end):
+            break
+    return headline, context
+
+
 def failure_context(text: str, markers: tuple[Marker, ...]) -> ConsoleSelection:
     """Use the first matching trusted class and merge nearby line windows.
 
@@ -142,24 +167,7 @@ def failure_context(text: str, markers: tuple[Marker, ...]) -> ConsoleSelection:
     tail: deque[str] = deque(maxlen=40)
     for priority, marker in enumerate(markers):
         tail.clear()
-        context: list[str] = []
-        headline = None
-        matches = end = last = 0
-        for number, line in enumerate(_console_lines(text), 1):
-            if matches < 40 and _matches(marker, line):
-                matches += 1
-                if headline is None:
-                    headline = _console_line(line.strip())
-                count = min(6, number - last - 1)
-                if count:
-                    context.extend(list(tail)[-count:])
-                end = number + 8
-            if number <= end:
-                context.append(line)
-                last = number
-            tail.append(line)
-            if len(context) >= 160 or (matches == 40 and number == end):
-                break
+        headline, context = _marker_window(text, marker, tail)
         if headline is not None:
             return ConsoleSelection(
                 priority, headline, tuple(map(_console_line, context[:160]))
