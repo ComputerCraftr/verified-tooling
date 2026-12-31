@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import time
 import tempfile
 import tomllib
 from typing import cast
@@ -28,6 +29,7 @@ def _selection(
 ) -> tuple[dict[str, list[str]], dict[str, str]]:
     if set(selection) != {
         "jobs",
+        "timeout",
         "selectors",
         "features",
         "lock_sha256",
@@ -95,12 +97,15 @@ def _targets(root: Path, raw: object) -> dict[str, list[str]]:
 
 
 def _capture(
-    argv: list[str], root: Path, scratch: Path, env: dict[str, str]
+    argv: list[str], root: Path, scratch: Path, env: dict[str, str], deadline: float
 ) -> tuple[str, str, int]:
     with (
         tempfile.TemporaryFile(dir=scratch) as out,
         tempfile.TemporaryFile(dir=scratch) as err,
     ):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Cargo execution budget exhausted")
         result = subprocess.run(
             argv,
             cwd=root,
@@ -108,7 +113,7 @@ def _capture(
             stdin=subprocess.DEVNULL,
             stdout=out,
             stderr=err,
-            timeout=700,
+            timeout=remaining,
             check=False,
         )
         if out.tell() > _LIMIT or err.tell() > _LIMIT:
@@ -130,6 +135,7 @@ def run(root: Path, scratch: Path, selection: dict[str, object]) -> bytes:
     ):
         raise ValueError("scratch must be separate from source")
     selectors, paths = _selection(root, selection)
+    deadline = time.monotonic() + cast(int, selection["timeout"])
     env = {
         "PATH": "/usr/bin:/bin",
         "HOME": str(scratch),
@@ -141,7 +147,9 @@ def run(root: Path, scratch: Path, selection: dict[str, object]) -> bytes:
         "LC_ALL": "C",
     }
     for tool, prefix in (("cargo", "cargo"), ("rustc", "rustc")):
-        stdout, _, status = _capture([paths[tool], "--version"], root, scratch, env)
+        stdout, _, status = _capture(
+            [paths[tool], "--version"], root, scratch, env, deadline
+        )
         version = cast(str, selection["rust"])
         if status or not re.fullmatch(
             re.escape(prefix + " " + version) + r"(?: \([^\n]*\))?\n", stdout
@@ -163,8 +171,8 @@ def run(root: Path, scratch: Path, selection: dict[str, object]) -> bytes:
                 base.extend(["--features", ",".join(features)])
             base.extend(["--lib"] if target == "lib" else ["--test", target])
             base.extend([name, "--", "--exact"])
-            listing = _capture([*base, "--list"], root, scratch, env)
-            execution = _capture(base, root, scratch, env)
+            listing = _capture([*base, "--list"], root, scratch, env, deadline)
+            execution = _capture(base, root, scratch, env, deadline)
             records.append(
                 {
                     "target": target,
@@ -247,6 +255,9 @@ def _pair(record: dict[str, object], owner: str, name: str) -> None:
 
 
 def validate_options(selection: dict[str, object]) -> None:
+    timeout = selection["timeout"]
+    if type(timeout) is not int or timeout <= 0:
+        raise ValueError("invalid test timeout")
     jobs = selection["jobs"]
     if type(jobs) is not int or not 0 < jobs <= 1024:
         raise ValueError("invalid parallelism")

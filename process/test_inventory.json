@@ -503,7 +503,7 @@
         "test_portable_cargo.PortableCargoTests.test_package_and_checkout_imports_resolve_shared_parser",
         "test_portable_cargo.PortableCargoTests.test_realistic_exact_list_and_execution"
       ],
-      "sha256": "1e38559bb266bb98d16d9f7590d8616745d4404ab78d37d17ba10c0d2b1b1177"
+      "sha256": "ffb42e52762dc1faa3e70fddf9df336cadf1f797d59de0184a6a142175000842"
     },
     "tests/test_portable_check.py": {
       "cases": [

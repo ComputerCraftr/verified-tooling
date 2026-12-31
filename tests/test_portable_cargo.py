@@ -32,6 +32,7 @@ class PortableCargoTests(unittest.TestCase):
         executable = str(Path(__file__).resolve())
         self.selection: dict[str, object] = {
             "selectors": {"lib": ["module::case"], "sample": ["sample_case"]},
+            "timeout": 9,
             "jobs": 2,
             "features": ["experimental"],
             "lock_sha256": hashlib.sha256(b"locked\n").hexdigest(),
@@ -74,10 +75,13 @@ class PortableCargoTests(unittest.TestCase):
         self.validate(self.receipt())
         self.selection["features"] = ["alpha", "beta_feature"]
         self.selection["rust"] = "1.98.0"
+        self.selection["timeout"] = 45
         self.validate(self.receipt())
 
     def test_feature_and_version_option_injection_rejected(self) -> None:
         for key, value in (
+            ("timeout", False),
+            ("timeout", 0),
             ("features", ["--all-features"]),
             ("features", ["good,bad"]),
             ("features", ["good", "good"]),

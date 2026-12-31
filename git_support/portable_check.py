@@ -106,6 +106,7 @@ def _adapter_options(data: dict[str, object]) -> dict[str, object]:
         if k not in {"driver", "caps", "pin", "role", "paths", "lib_prefix"}
     }
     if data["driver"] == "cargo":
+        result["timeout"] = _object(data["caps"])["timeout"]
         result["jobs"] = _object(data["caps"])["cpu"]
         owners = _object(result["selectors"]).copy()
         names = owners["lib"]
