@@ -214,3 +214,65 @@ identity, caches and scratch inaccessible to the job.
   change ownership in place, follow links, reuse open writable handles or
   grant a job access to staging. Keep the final input read-only inside
   Bubblewrap. The private source approval grants no execution permission.
+
+### Native observer qualification (execution disabled)
+
+The source bridge targets Isabelle2026 `096842708b28` and isabelle-linter
+`146d9fc0bbd304dd6f15fdb607331f7d81e92723`. Authenticate the distribution
+and component before loading either. The approved component digest over
+sorted relative names and contents in src and etc is
+`49ab1295b4daa9e2e877475f29ff82d54eebcc49023ebd1e27fb8c6920c85b64`.
+Use a disposable, unprivileged verifier home with the pinned component
+registered. Run this link check on the qualification host with absolute
+paths to the approved Isabelle executable and installed VT package directory.
+
+```sh
+"$ISABELLE" scala "$VT/isabelle_format/Guardian.scala" preflight
+```
+
+Require exit zero, the exact distribution ID and all seven approved error
+rules in sorted order. This checks linkage only. Ordinary hosted Python
+tests exercise the capture contract with inert data. They cannot qualify
+the JVM, prove ML isolation or authorize a lane.
+
+1. Resolve sessions in the sealed source layout. Compute
+   `Guardian_Observer.dependencies(deps, targets)` from independently
+   enrolled inputs and again in the verifier. Compare the exact UTF-8
+   JSON bytes without a trailing newline. The graph includes ordered
+   targets, sorted session closure, dependencies, source checksums and
+   theory imports. The snapshot and request separately bind the Git
+   identities. Do not substitute the consumer's historical graph digest.
+2. In the isolated verifier create a private Store with no target database.
+   Use a single target per Build.Context. Construct the Scala
+   `Guardian_Observer.Target` before invoking the engine with its
+   `context`. Relay its synchronous onSetup only to the corresponding
+   prearmed Python `process.guardian_build.Target.session_setup` over an
+   authenticated controller-owned channel. Neither the JVM nor ML may
+   inherit a root command interface. The JVM and its database must be
+   outside the job's writable authority. Keep compatible parents read-only.
+3. Pass the exact engine results to Scala `finish`. It compares live
+   finished-theory markup and message hashes with the new store, then uses
+   Linter.read_theory to reconstruct command spans before lint_snapshot.
+   Preserve raw negative results. On successful retirement, use the UTF-8
+   return bytes as kernel_capture for the Python Target.finish call. Read
+   the UUID from that exact private database via the trusted store reader.
+4. Call `git_support.guardian_native.collect` with the independent Scope,
+   actual graph and dependency exit, guardian_service.retired_execution
+   bytes, enrolled rule names and the ordered finished frames. Pass the
+   resulting observation, dependencies and session iterator to Dispatch
+   publish_native before review. A worker log or unauthenticated packet
+   must never reach these APIs. No callback may grant credit by itself.
+5. Under separately approved containment, use a disposable two-theory
+   target with a known parent. Require a fresh target, both callbacks,
+   zero findings, exact retirement and accepted review. Repeat against a
+   visible warm target and require refusal without a setup event. Check
+   a missing theory, changed markup, mandatory lint finding, stale generation
+   and owner loss separately. Preserve the sibling workload and parent heaps.
+   Keep four threads, 6 GiB, 300 seconds per session and 680 seconds total
+   including the final 30-second review reserve.
+
+The authenticated JVM channel and ML isolation must be qualified together.
+The stock build starts the prover as a child. Running that JVM as root or
+placing the observer in a job-writable environment is unacceptable. Keep
+activation disabled until an approved launcher separates those authorities
+and the host trials and independent receipt reconstruction pass.

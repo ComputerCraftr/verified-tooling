@@ -351,6 +351,15 @@
       ],
       "sha256": "ee3de1428838057050881b042e8ba850b207a8cd89f646f7341fe44cf7d92efb"
     },
+    "tests/test_guardian_native.py": {
+      "cases": [
+        "test_guardian_native.NativeTests.test_cached_missing_duplicate_or_wrong_target",
+        "test_guardian_native.NativeTests.test_ordered_capture_binds_actual_bytes",
+        "test_guardian_native.NativeTests.test_replayed_generation_snapshot_and_retirement",
+        "test_guardian_native.NativeTests.test_wrong_graph_and_missing_parent"
+      ],
+      "sha256": "9da8b11fc5ec09e2602ddc332c6f3a360fa9853da6acda11808b6825ddae4b2c"
+    },
     "tests/test_guardian_observer.py": {
       "cases": [
         "test_guardian_observer.GuardianObserverTests.test_capture_changes_accepted_digest",
