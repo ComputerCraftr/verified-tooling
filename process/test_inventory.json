@@ -729,12 +729,14 @@
     "tests/test_reporting.py": {
       "cases": [
         "test_reporting.Reporting.test_action_files_reject_extra_records",
+        "test_reporting.Reporting.test_bounded_windows_fallback_and_summaries",
         "test_reporting.Reporting.test_failure_site_only_reports_approved_innermost_basename",
         "test_reporting.Reporting.test_first_failure_selection_is_bounded_and_inert",
         "test_reporting.Reporting.test_group_closes_without_swallowing_failure",
-        "test_reporting.Reporting.test_injected_commands_and_property_delimiters"
+        "test_reporting.Reporting.test_injected_commands_and_property_delimiters",
+        "test_reporting.Reporting.test_priority_overlap_late_and_colored_markers"
       ],
-      "sha256": "9547f17ddc66d0ac4055a2275913119fde9f3d04db8a157327e1f4c0886d90d0"
+      "sha256": "ee71d055101b013343a78cb38525cd50969704271d9f1152a7696d3ca4e591bc"
     },
     "tests/test_reusable_targets.py": {
       "cases": [

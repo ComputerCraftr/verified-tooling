@@ -144,3 +144,42 @@ class Reporting(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         reporting.append_action_file("GITHUB_OUTPUT", line)
                 self.assertEqual(path.read_text("utf8"), "name=valid\n")
+
+    def test_priority_overlap_late_and_colored_markers(self) -> None:
+        lines = [str(i) for i in range(70)]
+        lines[1] = "secondary"
+        lines[34] = "\x1b[31merr\x1b[0mor: one"
+        lines[36] = "error: two"
+        lines[40] = "::notice::unsafe"
+        markers: tuple[reporting.Marker, ...] = (
+            re.compile("^error:"),
+            lambda line: line == "secondary",
+        )
+        choice = reporting.failure_context("\r\n".join(lines), markers)
+        self.assertEqual((choice.priority, choice.headline), (0, "error: one"))
+        self.assertEqual(
+            (choice.lines[0], choice.lines[-1], len(choice.lines)), ("28", "44", 17)
+        )
+        self.assertIn("%3A%3Anotice%3A%3Aunsafe", choice.lines)
+        long = reporting.failure_context("x" * 70000 + "error", (re.compile("error$"),))
+        self.assertEqual(long.lines, ("x" * 2000 + "… [line truncated in console]",))
+
+    def test_bounded_windows_fallback_and_summaries(self) -> None:
+        always = (re.compile("."),)
+        lines = [str(i) for i in range(500)]
+        text = "\n".join(lines)
+        self.assertEqual(
+            reporting.failure_context(text, always).lines, tuple(lines[:48])
+        )
+        self.assertEqual(
+            len(reporting.failure_context(text, (re.compile("0$"),)).lines), 160
+        )
+        self.assertEqual(
+            reporting.failure_context(text, (re.compile("missing"),)).lines,
+            tuple(lines[-40:]),
+        )
+        self.assertEqual(reporting.failure_context("", ()).lines, ())
+        self.assertEqual(
+            reporting.success_summaries(text, lambda line: line.isdigit()),
+            tuple(lines[-20:]),
+        )

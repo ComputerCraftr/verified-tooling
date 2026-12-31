@@ -54,8 +54,8 @@ class FailureSelection:
     context: tuple[str, ...]
 
 
-def _context_line(line: str) -> str:
-    clean = "".join(char if char.isprintable() else "?" for char in line[:256])
+def _context_line(line: str, limit: int = 256) -> str:
+    clean = "".join(char if char.isprintable() else "?" for char in line[:limit])
     return clean.replace("::", "%3A%3A").replace("##[", "%23%23[")
 
 
@@ -99,6 +99,88 @@ def select_failure(
             context.append(_context_line(following.removesuffix("\n")))
         return FailureSelection(number, identifier, tuple(context))
     return None
+
+
+Marker = re.Pattern[str] | Callable[[str], bool]
+_SGR = re.compile(r"\x1b\[[0-9;:]*m")
+
+
+@dataclass(frozen=True)
+class ConsoleSelection:
+    """Inert diagnostic lines. Priority is the zero-based matching class."""
+
+    priority: int | None
+    headline: str | None
+    lines: tuple[str, ...]
+
+
+def _matches(marker: Marker, line: str) -> bool:
+    return (
+        marker.search(line) is not None
+        if isinstance(marker, re.Pattern)
+        else marker(line)
+    )
+
+
+def _console_lines(text: str) -> Generator[str, None, None]:
+    for raw in StringIO(text, newline=None):
+        yield _SGR.sub("", raw.removesuffix("\n"))
+
+
+def _console_line(line: str) -> str:
+    suffix = "… [line truncated in console]" if len(line) > 2000 else ""
+    return _context_line(line, 2000) + suffix
+
+
+def failure_context(text: str, markers: tuple[Marker, ...]) -> ConsoleSelection:
+    """Use the first matching trusted class and merge nearby line windows.
+
+    Look at whole lines before truncation. Only the first 40 matches in the
+    winning class contribute, each with six preceding and eight following lines.
+    Caller retains the original log and owns exit status and stream ordering.
+    """
+    tail: deque[str] = deque(maxlen=40)
+    for priority, marker in enumerate(markers):
+        tail.clear()
+        context: list[str] = []
+        headline = None
+        matches = end = last = 0
+        for number, line in enumerate(_console_lines(text), 1):
+            if matches < 40 and _matches(marker, line):
+                matches += 1
+                if headline is None:
+                    headline = _console_line(line.strip())
+                count = min(6, number - last - 1)
+                if count:
+                    context.extend(list(tail)[-count:])
+                end = number + 8
+            if number <= end:
+                context.append(line)
+                last = number
+            tail.append(line)
+            if len(context) >= 160 or (matches == 40 and number == end):
+                break
+        if headline is not None:
+            return ConsoleSelection(
+                priority, headline, tuple(map(_console_line, context[:160]))
+            )
+    if not markers:
+        tail.extend(_console_lines(text))
+    return ConsoleSelection(None, None, tuple(map(_console_line, tail)))
+
+
+def success_summaries(text: str, marker: Marker) -> tuple[str, ...]:
+    """Return the final twenty matching summaries for a successful command."""
+    return tuple(
+        deque(
+            (
+                _console_line(line.strip())
+                for line in _console_lines(text)
+                if _matches(marker, line)
+            ),
+            maxlen=20,
+        )
+    )
 
 
 def failure_site(error: BaseException, *, allowed_sources: frozenset[str]) -> str:
