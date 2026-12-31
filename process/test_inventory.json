@@ -542,6 +542,22 @@
       ],
       "sha256": "6714762091c290a1d1701500acaec804c5603d6c2e5c4c22ef53133fcf0b44f4"
     },
+    "tests/test_portable_wheel_sandbox.py": {
+      "cases": [
+        "test_portable_wheel_sandbox.WheelBoundaryTests.test_evidence_path_confined",
+        "test_portable_wheel_sandbox.WheelBoundaryTests.test_installed_profile_must_bind_scope",
+        "test_portable_wheel_sandbox.WheelBoundaryTests.test_objects_without_cache_mount"
+      ],
+      "sha256": "86517390d9add4fb1d496766031424f9cc35949a917afdc6058bbb690e228425"
+    },
+    "tests/test_portable_wheels.py": {
+      "cases": [
+        "test_portable_wheels.WheelCapsuleTests.test_profile_rejects_duplicate_and_missing_mode",
+        "test_portable_wheels.WheelCapsuleTests.test_protected_capsule_and_bad_scope",
+        "test_portable_wheels.WheelCapsuleTests.test_rejects_bad_guard_and_wheel_records"
+      ],
+      "sha256": "c1a51380e2e0a380088998c0f484594b7bf9371885a5cd1e3473af9469ff8dd2"
+    },
     "tests/test_process_coverage.py": {
       "cases": [
         "test_process_coverage.ProcessCoverageTests.test_critical_skipped_case_is_refused",

@@ -42,6 +42,19 @@ def _private_file(path: Path, limit: int) -> bytes:
 def _runtime(repo: Repository, driver: str) -> dict[str, object]:
     path = repo.root.parent / "portable-runtime.json"
     settings = _object(json.loads(_private_file(path, 8192)))
+    if driver == "installed-wheels":
+        if set(settings) != {
+            "interpreter",
+            "helper",
+            "interpreter_sha256",
+            "helper_sha256",
+            "wheelhouse",
+            "wheelhouse_sha256",
+            "compiler_sha256",
+            "bwrap_sha256",
+        }:
+            raise ValueError("invalid installed wheel runtime")
+        return settings
     binaries = {"interpreter"} if driver == "unittest" else {"cargo", "rustc"}
     required = binaries | {name + "_sha256" for name in binaries}
     if driver == "cargo":
@@ -76,6 +89,21 @@ def _selection(declaration: str) -> dict[str, object]:
             oid(str(data["approved_pin"]))
             if not isinstance(data["tooling_origin"], str):
                 raise ValueError("invalid tooling origin")
+    elif data["driver"] == "installed-wheels":
+        fields.update(
+            (
+                "python",
+                "selectors",
+                "expected_ids",
+                "property_prefix",
+                "extensions",
+                "overlay",
+                "command_timeout",
+                "role",
+                "paths",
+                "helper_sha256",
+            )
+        )
     elif data["driver"] == "cargo":
         fields.update(("rust", "lock_sha256", "features", "selectors", "lib_prefix"))
         if "role" in data:
@@ -100,6 +128,20 @@ def verify_selection(declaration: str, caps: object, attachment: bool) -> None:
         raise ValueError("portable policy scope mismatch")
     from . import portable_cargo, portable_unittest
 
+    if data["driver"] == "installed-wheels":
+        from . import portable_wheels
+        import re
+
+        if (
+            not isinstance(data["overlay"], str)
+            or not re.fullmatch(r"[A-Za-z_]\w*(?:/[A-Za-z_]\w*)+", data["overlay"])
+            or not attachment
+            or not isinstance(data["helper_sha256"], str)
+            or not re.fullmatch("[a-f0-9]{64}", data["helper_sha256"])
+        ):
+            raise ValueError("missing installed wheel authority")
+        portable_wheels.validate_options(_adapter_options(data))
+        return
     adapter = portable_cargo if data["driver"] == "cargo" else portable_unittest
     adapter.validate_options(_adapter_options(data))
 
@@ -116,11 +158,15 @@ def _adapter_options(data: dict[str, object]) -> dict[str, object]:
             "role",
             "paths",
             "lib_prefix",
+            "helper_sha256",
+            "overlay",
             "inventory_mode",
             "approved_pin",
             "tooling_origin",
         }
     }
+    if data["driver"] == "installed-wheels":
+        result["timeout"] = _object(data["caps"])["timeout"]
     if data["driver"] == "cargo":
         result["timeout"] = _object(data["caps"])["timeout"]
         result["jobs"] = _object(data["caps"])["cpu"]
@@ -181,8 +227,62 @@ def verify_tooling_pin(repo: Repository, data: dict[str, object], pin: str) -> N
 def _count(options: dict[str, object], driver: str) -> int:
     if driver == "unittest":
         return cast(int, options["expected_count"])
+    if driver == "installed-wheels":
+        return len(cast(list[str], options["expected_ids"]))
     groups = cast(dict[str, list[str]], options["selectors"])
     return sum(len(v) for v in groups.values())
+
+
+def _evidence(
+    repo: Repository,
+    data: dict[str, object],
+    ids: dict[str, str],
+    options: dict[str, object],
+    runtime: dict[str, object],
+    stage: Path,
+    output: Path | None,
+) -> bytes:
+    root = stage / "source"
+    scratch = stage.parent
+    driver = str(data["driver"])
+    from . import (
+        portable_cargo,
+        portable_unittest,
+        portable_wheels,
+        portable_wheel_sandbox,
+    )
+
+    adapter = portable_cargo if driver == "cargo" else portable_unittest
+    if data.get("inventory_mode") == "source-v2":
+        options.update(
+            portable_unittest.source_options(root, repo.root, repo.anchor, options)
+        )
+    if driver == "installed-wheels":
+        options.update({k: ids[k] for k in ("source", "tree", "pin")})
+    evidence_path = scratch / "portable.evidence"
+    if output is None:
+        isolated = stage / "run"
+        isolated.mkdir(mode=0o700)
+        if driver == "installed-wheels":
+            evidence = portable_wheel_sandbox.run(
+                root,
+                isolated,
+                options,
+                runtime | {"anchor": repo.anchor, "overlay": data["overlay"]},
+            )
+        else:
+            evidence = adapter.run(root, isolated, options)
+        with evidence_path.open("xb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(evidence)
+    elif output.parent != scratch:
+        raise ValueError("receipt outside lease")
+    evidence = _private_file(evidence_path, 1048576)
+    if driver == "installed-wheels":
+        portable_wheels.validate(root, options, evidence)
+    else:
+        adapter.validate(root, options, evidence)
+    return evidence
 
 
 def execute(
@@ -199,7 +299,13 @@ def execute(
         raise ValueError("unapproved caps or tooling")
     driver = str(data["driver"])
     runtime = _runtime(repo, driver)
-    options = _adapter_options(data) | runtime
+    options = _adapter_options(data)
+    if driver == "installed-wheels":
+        verify_selection(declaration, data["caps"], policy is not None)
+        if data["helper_sha256"] != runtime["helper_sha256"]:
+            raise ValueError("wheel helper identity mismatch")
+    else:
+        options.update(runtime)
     with tempfile.TemporaryDirectory(prefix="portable-", dir=scratch) as temp:
         stage = Path(temp)
         root = stage / "source"
@@ -216,25 +322,7 @@ def execute(
         )
         require_clean(root, ids["source"])
         require_clean(root / "verified_tooling", ids["pin"])
-        from . import portable_cargo, portable_unittest
-
-        adapter = portable_cargo if driver == "cargo" else portable_unittest
-        if data.get("inventory_mode") == "source-v2":
-            options = portable_unittest.source_options(
-                root, repo.root, repo.anchor, options
-            )
-        evidence_path = scratch / "portable.evidence"
-        if output is None:
-            isolated = stage / "run"
-            isolated.mkdir(mode=0o700)
-            evidence = adapter.run(root, isolated, options)
-            with evidence_path.open("xb") as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(evidence)
-        elif output.parent != scratch:
-            raise ValueError("receipt outside lease")
-        evidence = _private_file(evidence_path, 1048576)
-        adapter.validate(root, options, evidence)
+        evidence = _evidence(repo, data, ids, options, runtime, stage, output)
         require_clean(root, ids["source"])
         require_clean(root / "verified_tooling", ids["pin"])
     if (
@@ -254,6 +342,12 @@ def execute(
     )
     if data.get("inventory_mode") == "source-v2":
         receipt["ids_sha256"] = options["ids_sha256"]
+    if driver == "installed-wheels":
+        receipt["ids_sha256"] = portable.digest(wire(options["expected_ids"]))
+        report = _object(_object(json.loads(evidence))["report"])
+        receipt["wheels"] = {
+            role: _object(report[role])["wheel_sha256"] for role in ("native", "pure")
+        }
     if output is not None and _private_file(output, 1048576) != wire(receipt):
         raise ValueError("portable receipt mismatch")
     return receipt
