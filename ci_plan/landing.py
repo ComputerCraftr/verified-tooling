@@ -3,11 +3,108 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from hashlib import sha256
+import importlib
+import json
+import re
 from typing import Literal
 
 from .acceptance import CIRun, TargetReceipt, validate_target_inventory
 from .plan import Identity
-from .verdict import SelectedPlan, Verdict, evaluate
+from .matrix_targets import workflow_targets
+from .verdict import (
+    JobSpec,
+    SelectedPlan,
+    Verdict,
+    evaluate,
+    parse_job_specs,
+    selected_plan,
+)
+
+
+def attempt_bound_plan(
+    *,
+    schema: str,
+    revision: str,
+    tree: str,
+    links: tuple[tuple[str, str], ...],
+    workflow: bytes,
+    targets: dict[str, tuple[str, ...]],
+    run_id: int,
+    attempt: int,
+    jobs: tuple[JobSpec, ...],
+    mode: Literal["docs", "scoped", "full"],
+) -> SelectedPlan:
+    """Bind a plan to authenticated inputs and the original hosted attempt.
+
+    The caller authenticates source, workflow and expanded targets; this builder
+    checks their internal completeness. Independent executions retain their own IDs.
+    """
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,100}", schema):
+        raise ValueError("invalid selection schema")
+    if any(
+        not re.fullmatch(r"[0-9a-f]{40}", item) or item == "0" * 40
+        for item in (revision, tree)
+    ):
+        raise ValueError("invalid source identity")
+    if type(run_id) is not int or type(attempt) is not int or min(run_id, attempt) < 1:
+        raise ValueError("invalid selection run")
+    if (
+        not links
+        or len({name for name, _ in links}) != len(links)
+        or any(
+            not name or not re.fullmatch(r"[0-9a-f]{40}", pin) or pin == "0" * 40
+            for name, pin in links
+        )
+    ):
+        raise ValueError("missing or invalid source manifest")
+    specs = parse_job_specs([{"name": j.name, "kind": j.kind} for j in jobs])
+    if specs != jobs:
+        raise ValueError("ambiguous jobs")
+    # The v2 wire hash does not include mode or job kinds. Accept only the
+    # deterministic interpretation used by that schema, so the same hash
+    # cannot describe different obligations.
+    canonical = tuple(
+        JobSpec(name, "selection" if name == "selection" else "platform")
+        for name in sorted(job.name for job in jobs)
+    )
+    if mode != "full" or jobs != canonical:
+        raise ValueError("unsupported attempt plan interpretation")
+    prefix = (__package__ or "").rpartition(".")[0]
+    preflight = importlib.import_module(
+        f"{prefix}.git_support.workflow_preflight"
+        if prefix
+        else "git_support.workflow_preflight"
+    )
+    document = preflight.workflow_document(workflow)
+    actual_jobs = document["jobs"]
+    if not isinstance(actual_jobs, dict) or set(actual_jobs) != {
+        job.name for job in jobs
+    }:
+        raise ValueError("incomplete workflow job manifest")
+    if (
+        targets.get("selection") != ("selection",)
+        or workflow_targets(workflow, set(actual_jobs)) != targets
+    ):
+        raise ValueError("incomplete or changed workflow targets")
+    body = json.dumps(
+        {
+            "schema": schema,
+            "run_id": run_id,
+            "attempt": attempt,
+            "revision": revision,
+            "tree": tree,
+            "links": links,
+            "workflow": sha256(workflow).hexdigest(),
+            "targets": targets,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    return selected_plan(
+        revision=revision, plan_sha256=sha256(body).hexdigest(), mode=mode, jobs=jobs
+    )
+
 
 Key = tuple[str, str]
 
