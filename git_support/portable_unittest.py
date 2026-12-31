@@ -119,9 +119,15 @@ def validate(root: Path, selection: dict[str, object], output: bytes) -> None:
 
 def _cases(suite: unittest.TestSuite) -> list[unittest.TestCase]:
     out: list[unittest.TestCase] = []
-    for test in suite:
+    pending = list(suite)
+    seen: set[int] = set()
+    while pending:
+        test = pending.pop()
         if isinstance(test, unittest.TestSuite):
-            out.extend(_cases(test))
+            if id(test) in seen:
+                raise ValueError("repeated unittest suite")
+            seen.add(id(test))
+            pending.extend(test)
         else:
             out.append(test)
     return out

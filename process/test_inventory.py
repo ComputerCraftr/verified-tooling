@@ -136,6 +136,29 @@ class Inventory(TypedDict):
     files: dict[str, FileInventory]
 
 
+def _case_import(node: ast.stmt) -> set[str]:
+    if (
+        isinstance(node, ast.ImportFrom)
+        and node.level == 0
+        and node.module == "unittest"
+    ):
+        return {
+            name.asname or name.name for name in node.names if name.name == "TestCase"
+        }
+    return set()
+
+
+def _test_base(base: ast.expr, direct: set[str]) -> bool:
+    if isinstance(base, ast.Name):
+        return base.id in direct
+    return (
+        isinstance(base, ast.Attribute)
+        and isinstance(base.value, ast.Name)
+        and base.value.id == "unittest"
+        and base.attr == "TestCase"
+    )
+
+
 def cases(path: str, data: bytes) -> list[str]:
     tree = ast.parse(data, filename=path)
     if any(
@@ -148,28 +171,10 @@ def cases(path: str, data: bytes) -> list[str]:
     found: list[str] = []
     direct: set[str] = set()
     for node in tree.body:
-        if (
-            isinstance(node, ast.ImportFrom)
-            and node.level == 0
-            and node.module == "unittest"
-        ):
-            direct.update(
-                name.asname or name.name
-                for name in node.names
-                if name.name == "TestCase"
-            )
+        direct.update(_case_import(node))
         if not isinstance(node, ast.ClassDef):
             continue
-        if not any(
-            (isinstance(base, ast.Name) and base.id in direct)
-            or (
-                isinstance(base, ast.Attribute)
-                and isinstance(base.value, ast.Name)
-                and base.value.id == "unittest"
-                and base.attr == "TestCase"
-            )
-            for base in node.bases
-        ):
+        if not any(_test_base(base, direct) for base in node.bases):
             continue
         for member in node.body:
             if isinstance(
