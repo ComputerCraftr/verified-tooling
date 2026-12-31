@@ -45,7 +45,7 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(jobs["verdict"]["needs"], ["cross-platform"])
         with self.assertRaises(ValueError):
             matrix((GUEST, GUEST))
-        self.assertEqual(len(matrix((GUEST, replace(GUEST, release="14.4")))), 2)
+        self.assertEqual(len(matrix((GUEST, replace(GUEST, release="14.5")))), 2)
 
     def test_action_profile_validation_and_fixed_commands(self) -> None:
         path = (
@@ -59,8 +59,9 @@ class PlatformTests(unittest.TestCase):
         steps = cast(dict[str, Any], action["runs"])["steps"]
         script = steps[0]["run"]
         for release, arch, python, expected in (
-            ("14.4", "x86_64", "3.12", 0),
-            ("14.4", "x86_64", "3.13", 0),
+            ("14.5", "x86_64", "3.12", 0),
+            ("14.5", "x86_64", "3.13", 0),
+            ("14.4", "x86_64", "3.12", 1),
             ("15.1", "x86_64", "3.12", 0),
             ("15.1", "x86_64", "3.13", 0),
             ("15.1", "x86_64", "3.12;id", 1),
@@ -82,6 +83,7 @@ class PlatformTests(unittest.TestCase):
                 )
             self.assertEqual(result.returncode, expected)
         config = steps[1]["with"]
+        self.assertIn("${{ inputs.release }}", config["cache-after-prepare-key-suffix"])
         self.assertIn("313-bash", config["cache-after-prepare-key-suffix"])
         self.assertIn("python313 bash", config["prepare"])
         self.assertNotIn("py313-pip", config["prepare"])
@@ -260,7 +262,7 @@ class PlatformTests(unittest.TestCase):
                         matched_key=key,
                     )
             with self.assertRaises(ValueError):
-                archive_key(replace(GUEST, release="14.4"), guest, "main", digest)
+                archive_key(replace(GUEST, release="14.5"), guest, "main", digest)
             with self.assertRaises(ValueError):
                 archive_key(replace(GUEST, python="3.13"), guest, "main", digest)
             self.assertNotEqual(
