@@ -6,10 +6,12 @@ from dataclasses import dataclass
 import importlib
 from importlib.metadata import distribution
 import json
+import math
 import os
 from pathlib import Path
 import shutil
 import sys
+from typing import cast
 
 _prefix = (__package__ or "").rpartition(".")[0]
 process = importlib.import_module(
@@ -60,6 +62,48 @@ def resolve() -> Runtime:
     return Runtime(node, script)
 
 
+def _object(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ValueError("expected Pyright JSON object")
+    return cast(dict[str, object], value)
+
+
+def validate_report(
+    payload: object, *, expected_version: str, expected_root_count: int
+) -> dict[str, object]:
+    """Check report structure independently of the caller's warning policy."""
+    report = _object(payload)
+    summary = _object(report.get("summary"))
+    if (
+        report.get("version") != expected_version
+        or type(expected_root_count) is not int
+        or expected_root_count < 1
+        or type(summary.get("filesAnalyzed")) is not int
+        or summary["filesAnalyzed"] != expected_root_count
+    ):
+        raise ValueError(f"Pyright coverage mismatch for {expected_root_count} sources")
+    elapsed = summary.get("timeInSec")
+    if not (
+        (type(elapsed) is int and elapsed >= 0)
+        or (type(elapsed) is float and elapsed >= 0 and math.isfinite(elapsed))
+    ):
+        raise ValueError("invalid Pyright timeInSec")
+    diagnostics = report.get("generalDiagnostics")
+    if not isinstance(diagnostics, list):
+        raise ValueError("expected Pyright diagnostic array")
+    totals = {"error": 0, "warning": 0, "information": 0}
+    for row in cast(list[object], diagnostics):
+        severity = _object(row).get("severity")
+        if not isinstance(severity, str) or severity not in totals:
+            raise ValueError("unknown Pyright diagnostic severity")
+        totals[severity] += 1
+    for name, observed in totals.items():
+        count = summary.get(name + "Count")
+        if type(count) is not int or count != observed:
+            raise ValueError(f"Pyright {name} count disagrees with diagnostics")
+    return summary
+
+
 @dataclass(frozen=True)
 class Batch:
     argv: tuple[str, ...]
@@ -69,19 +113,13 @@ class Batch:
         return _environment()
 
     def validate(self, output: str) -> None:
-        report = json.loads(output)
-        summary = report["summary"]
-        if (
-            report.get("version") != PYRIGHT
-            or type(summary.get("filesAnalyzed")) is not int
-            or summary["filesAnalyzed"] != len(self.files)
-            or summary.get("errorCount") != 0
-            or type(summary["errorCount"]) is not int
-            or not isinstance(report.get("generalDiagnostics"), list)
-        ):
-            raise ValueError(
-                f"Pyright coverage mismatch for {len(self.files)} sources: {summary}"
-            )
+        summary = validate_report(
+            json.loads(output),
+            expected_version=PYRIGHT,
+            expected_root_count=len(self.files),
+        )
+        if summary["errorCount"] != 0:
+            raise ValueError("Pyright reported errors")
 
 
 def batches(

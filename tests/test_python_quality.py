@@ -69,7 +69,7 @@ class QualityTest(unittest.TestCase):
     def test_same_paths_for_each_tool_and_stop_on_failure(self) -> None:
         files = ["nested/a.py", "nested/b b.py"]
         with patch.object(quality.process, "run") as launch:
-            launch.return_value.stdout = '{"version":"1.1.414","generalDiagnostics":[],"summary":{"filesAnalyzed":2,"errorCount":0}}'
+            launch.return_value.stdout = '{"version":"1.1.414","generalDiagnostics":[],"summary":{"filesAnalyzed":2,"errorCount":0,"warningCount":0,"informationCount":0,"timeInSec":0.1}}'
             quality.check(self.root, files)
             self.assertEqual(launch.call_count, 4)
             for call in launch.call_args_list:
@@ -77,7 +77,7 @@ class QualityTest(unittest.TestCase):
                     call.args[0][-2:], [str(self.root / name) for name in files]
                 )
                 self.assertTrue(call.kwargs["check"])
-            launch.return_value.stdout = '{"version":"1.1.414","generalDiagnostics":[],"summary":{"filesAnalyzed":0,"errorCount":0}}'
+            launch.return_value.stdout = '{"version":"1.1.414","generalDiagnostics":[],"summary":{"filesAnalyzed":0,"errorCount":0,"warningCount":0,"informationCount":0,"timeInSec":0.1}}'
             with self.assertRaisesRegex(ValueError, "coverage mismatch"):
                 quality.check(self.root, files)
             launch.reset_mock()

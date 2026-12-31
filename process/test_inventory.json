@@ -612,9 +612,10 @@
     "tests/test_pyright_runtime.py": {
       "cases": [
         "test_pyright_runtime.RuntimeTests.test_bounded_turns_and_explicit_environment",
-        "test_pyright_runtime.RuntimeTests.test_no_fallback_installer"
+        "test_pyright_runtime.RuntimeTests.test_no_fallback_installer",
+        "test_pyright_runtime.RuntimeTests.test_report_counts_and_elapsed_time"
       ],
-      "sha256": "1b578af2abf72c9606fd2296f77a275053418a0432dc08503f5e66b746f822ed"
+      "sha256": "54bf1d5202dfa1ebfc76b97ae1d966cc4e6aeb565d6f59de86c0c1a01856467e"
     },
     "tests/test_python_call_graph.py": {
       "cases": [
@@ -664,7 +665,7 @@
         "test_python_quality.QualityTest.test_same_paths_for_each_tool_and_stop_on_failure",
         "test_python_quality.QualityTest.test_structural_gate_shares_the_quality_parse"
       ],
-      "sha256": "ec90263f4324ce0a5d254019e689213ea5a4cf763b6993a2e8246fe26f507b07"
+      "sha256": "8d665d17128099ee8afce4db1f85eeb7a7f97c6251ce0cbd749e2d4e67e321b4"
     },
     "tests/test_python_source.py": {
       "cases": [
