@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Linux only. One root-authorized, fixed sandbox per runit invocation."""
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 import hashlib
 import json
@@ -73,7 +74,7 @@ class Permit:
             raise ValueError("unmatched or expired guardian authority")
 
 
-def permit() -> Permit:
+def _stored() -> Permit:
     path = STATE / "fences/permit"
     trusted(path, False)
     with path.open("rb") as stream:
@@ -84,6 +85,50 @@ def permit() -> Permit:
     if json.dumps(asdict(result), sort_keys=True).encode() != raw:
         raise ValueError("noncanonical permit")
     return result
+
+
+def _revoked(item: Permit) -> Path:
+    if (
+        not re.fullmatch("[a-f0-9]{64}", item.task)
+        or type(item.generation) is not int
+        or item.generation <= 0
+    ):
+        raise ValueError("invalid revocation identity")
+    return STATE / "fences" / f"{item.task}-{item.generation}.revoked"
+
+
+def _live(item: Permit) -> Permit:
+    try:
+        _revoked(item).lstat()
+    except FileNotFoundError:
+        return item
+    raise PermissionError("revoked guardian generation")
+
+
+def permit() -> Permit:
+    return _live(_stored())
+
+
+def revoke_authorized(item: Permit) -> None:
+    """Fence one identity across renewals. Never remove charge or retirement evidence."""
+    import fcntl
+
+    _authority()
+    store = STATE / "fences"
+    trusted(store)
+    with (store / "issuance.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        current = _stored()
+        if replace(item, deadline_ns=current.deadline_ns) != current:
+            raise PermissionError("different guardian generation")
+        marker = _revoked(current)
+        raw = json.dumps(asdict(current), sort_keys=True).encode()
+        try:
+            record(marker, raw)
+        except FileExistsError:
+            trusted(marker, False)
+            if marker.read_bytes() != raw:
+                raise ValueError("conflicting revocation")
 
 
 def record(path: Path, data: bytes) -> None:
@@ -115,6 +160,7 @@ def publish_authorized(item: Permit, *, renew: bool) -> None:
         item.check(
             item.owner, item.ticks, item.request.encode(), BOOT.read_text().strip()
         )
+        _live(item)
         target = store / "permit"
         raw = json.dumps(asdict(item), sort_keys=True).encode()
         if not renew:
@@ -147,7 +193,13 @@ def verify_seal(item: Permit) -> None:
     trusted(path, False)
     if path.read_bytes() != (item.runtime + "\n").encode():
         raise ValueError("runtime not enrolled")
-    guardian_seal.verify(RUNTIME, SLOT / "input", item.runtime, item.snapshot)
+    guardian_seal.verify(
+        RUNTIME,
+        SLOT / "input",
+        item.runtime,
+        item.snapshot,
+        deadline_ns=item.deadline_ns,
+    )
 
 
 def sandbox() -> list[str]:
@@ -337,14 +389,25 @@ def serve(conn: socket.socket, control: int, uid: int, gid: int, pids: int) -> i
             retired,
         )
         if status == 0:
-            deadline()
-            record(store / (name + ".exit-zero"), _exit_record(store, name, first))
+            import fcntl
+
+            # Serialize the final live-generation check and exit observation
+            # with permit renewal, revocation and verifier publication.
+            with (store / "issuance.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                evidence = _exit_record(store, name, first)
+                deadline()
+                record(store / (name + ".exit-zero"), evidence)
         return status
     finally:
         os.close(fd)
 
 
-def service() -> None:
+def service(
+    handler: Callable[[socket.socket, int, int, int, int], int],
+    *,
+    ready: Callable[[int], None],
+) -> None:
     import fcntl
     import pwd
 
@@ -388,9 +451,11 @@ def service() -> None:
         os.chmod(SOCKET, 0o600)
         os.chown(SOCKET, control, -1)
         server.listen(1)
+        server.settimeout(3)
+        ready(control)
         conn, _ = server.accept()
         with conn:
-            status = serve(conn, control, uid, gid, pids)
+            status = handler(conn, control, uid, gid, pids)
             conn.sendall(b"exit-zero" if status == 0 else b"failed")
 
 
@@ -473,7 +538,7 @@ def accept_review(item: Permit, *, report_sha256: str, group: int) -> None:
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["serve"]:
-        service()
+        raise SystemExit("trusted bound controller required")
     elif sys.argv[1:] == ["launch"]:
         submit(sys.stdin.buffer.read(1048577))
     else:

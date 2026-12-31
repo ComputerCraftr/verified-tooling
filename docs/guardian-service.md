@@ -1,11 +1,23 @@
 # Void Linux guardian service review
 
 This is the process boundary for one exclusive Linux x86_64 slot. The
-entrypoints are deploy/linux/run and deploy/linux/launch. Only the former runs
-as root. It calls the existing linux_guardian.supervise once. The latter
-execs as the enrolled owner and sends only a SHA-256 digest over a local
-sequenced-packet socket. It accepts no arguments. Exit zero conveys process
-status only. Never install this client as the proof_job run/validate adapter.
+trusted controller calls guardian_service.service with its bound handler
+and a readiness callback. The old standalone serve command refuses to start
+without this handoff. Leave deploy/linux/run disabled. The controller releases
+the pinned client only after listen and rechecks the enrolled UID. VT accepts
+one connection within three seconds and retains its original process supervisor.
+The unprivileged deploy/linux/launch digest client is not a proof adapter.
+
+Seal measurement checks the earlier of the lease and 30 seconds at directory
+entries and 1 MiB read boundaries. Runtime and input share the time budget.
+Each tree is limited to 131072 entries and 12 GiB. These are cooperative
+checks on local immutable storage. A stalled kernel read still requires an
+independent outer deadline. No scan timeout authorizes a partial digest.
+
+On lease loss the authority calls revoke_authorized under the issuance lock.
+The generation marker blocks later reads, renewal and final acceptance. It
+preserves permit, active reservation and retirement evidence. A failed write
+requires quarantine. The supervisor still enforces the last local deadline.
 
 ## Gates before any host changes
 

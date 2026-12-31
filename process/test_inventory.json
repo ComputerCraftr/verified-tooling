@@ -330,14 +330,17 @@
     },
     "tests/test_guardian_proof.py": {
       "cases": [
+        "test_guardian_proof.ProofControls.test_bounded_seal_scans",
         "test_guardian_proof.ProofControls.test_independent_review",
         "test_guardian_proof.ProofControls.test_issuance_and_bound_renewal",
         "test_guardian_proof.ProofControls.test_nonprivileged_issuer_denied",
+        "test_guardian_proof.ProofControls.test_replaced_regular_file_refused_before_read",
         "test_guardian_proof.ProofControls.test_review_needs_matching_retirement",
+        "test_guardian_proof.ProofControls.test_revocation_fences_exact_generation_across_renewals",
         "test_guardian_proof.ProofControls.test_runtime_mount",
         "test_guardian_proof.ProofControls.test_tree_binds_contents_mode_and_aliases"
       ],
-      "sha256": "b65a2f9b0349c17709fcaadb02b3920decbcb35ef85b4ebd16e088f6e2349f20"
+      "sha256": "7f65c1468e9088c8edaf193826175c9ac402e708d49bb0552553971ea14d57bd"
     },
     "tests/test_guardian_service.py": {
       "cases": [

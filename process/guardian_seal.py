@@ -2,25 +2,90 @@
 """Measure a read-only proof runtime and a root-staged input snapshot."""
 
 from hashlib import sha256
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
 import stat
+import time
+
+MAX_NODES = 131072
+MAX_BYTES = 12 << 30
+MAX_SCAN_NS = 30_000_000_000
+
+
+def _limit(deadline_ns: int | None) -> int:
+    end = time.monotonic_ns() + MAX_SCAN_NS
+    return end if deadline_ns is None else min(end, deadline_ns)
 
 
 def _owned(meta: os.stat_result) -> bool:
     return meta.st_uid == 0 and meta.st_gid == 0
 
 
-def measure(root: Path) -> str:
+@dataclass
+class _Scan:
+    end: int
+    remaining: int
+    nodes: int
+
+    def check(self) -> None:
+        if time.monotonic_ns() >= self.end:
+            raise TimeoutError("seal scan deadline")
+
+    def children(self, directory: Path) -> list[Path]:
+        entries: list[Path] = []
+        self.check()
+        with os.scandir(directory) as listing:
+            for entry in listing:
+                self.check()
+                self.nodes -= 1
+                if self.nodes < 0:
+                    raise ValueError("seal node limit")
+                entries.append(Path(entry.path))
+        return sorted(entries, reverse=True)
+
+    def contents(self, item: Path, meta: os.stat_result) -> str:
+        if meta.st_size > self.remaining:
+            raise ValueError("seal byte limit")
+        digest = sha256()
+        with os.fdopen(
+            os.open(item, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+        ) as stream:
+            if os.fstat(stream.fileno()) != meta:
+                raise ValueError("seal file replaced")
+            total = 0
+            while True:
+                self.check()
+                chunk = stream.read(min(1 << 20, self.remaining + 1))
+                if not chunk:
+                    break
+                total += len(chunk)
+                self.remaining -= len(chunk)
+                if self.remaining < 0:
+                    raise ValueError("seal byte limit")
+                digest.update(chunk)
+            after = os.fstat(stream.fileno())
+            if (
+                total != meta.st_size
+                or after.st_ctime_ns != meta.st_ctime_ns
+                or not os.path.samestat(after, item.lstat())
+            ):
+                raise ValueError("seal file changed")
+        return digest.hexdigest()
+
+
+def measure(root: Path, *, deadline_ns: int | None = None) -> str:
     """Hash names, modes and contents. Reject aliases and non-ordinary nodes."""
+    scan = _Scan(_limit(deadline_ns), MAX_BYTES, MAX_NODES)
+    scan.check()
     result = sha256()
     device = root.stat().st_dev
-
     pending: list[tuple[Path, os.stat_result | None]] = [
-        (item, None) for item in reversed(sorted(root.iterdir()))
+        (item, None) for item in scan.children(root)
     ]
     while pending:
+        scan.check()
         item, recorded = pending.pop()
         if recorded is not None:
             meta = recorded
@@ -31,16 +96,10 @@ def measure(root: Path) -> str:
                 raise ValueError("mutable or privileged snapshot node")
             content = ""
             if stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1:
-                digest = sha256()
-                with item.open("rb") as f:
-                    for chunk in iter(lambda: f.read(1 << 20), b""):
-                        digest.update(chunk)
-                content = digest.hexdigest()
+                content = scan.contents(item, meta)
             elif stat.S_ISDIR(meta.st_mode):
                 pending.append((item, meta))
-                pending.extend(
-                    (child, None) for child in reversed(sorted(item.iterdir()))
-                )
+                pending.extend((child, None) for child in scan.children(item))
                 continue
             else:
                 raise ValueError("unsupported snapshot node")
@@ -49,6 +108,7 @@ def measure(root: Path) -> str:
             + b"\n"
         )
 
+    scan.check()
     return result.hexdigest()
 
 
@@ -65,14 +125,22 @@ def runtime_mount(root: Path, mounts: str) -> None:
         raise ValueError("unsealed runtime mount")
 
 
-def verify(runtime: Path, inputs: Path, release: str, snapshot: str) -> None:
+def verify(
+    runtime: Path,
+    inputs: Path,
+    release: str,
+    snapshot: str,
+    *,
+    deadline_ns: int | None = None,
+) -> None:
+    end = _limit(deadline_ns)
     runtime_mount(runtime, Path("/proc/self/mountinfo").read_text())
     if (
         not os.access(runtime / "bin/entry", os.X_OK)
         or not all(
             (runtime / name).is_dir() for name in ("work", "input", "proc", "dev")
         )
-        or measure(runtime) != release
-        or measure(inputs) != snapshot
+        or measure(runtime, deadline_ns=end) != release
+        or measure(inputs, deadline_ns=end) != snapshot
     ):
         raise ValueError("unapproved runtime or input snapshot")

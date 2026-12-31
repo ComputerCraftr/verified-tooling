@@ -55,6 +55,30 @@ class ProofControls(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     seal.measure(root)
 
+    def test_replaced_regular_file_refused_before_read(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(seal, "_owned", return_value=True),
+        ):
+            root = Path(tmp)
+            source = root / "entry"
+            source.write_bytes(b"aaa")
+            source.chmod(0o600)
+            original = os.open
+
+            def replace_file(path: Path, flags: int) -> int:
+                other = root / "other"
+                other.write_bytes(b"bbb")
+                other.chmod(0o600)
+                os.replace(other, source)
+                return original(path, flags)
+
+            with (
+                patch.object(os, "open", side_effect=replace_file),
+                self.assertRaisesRegex(ValueError, "seal file replaced"),
+            ):
+                seal.measure(root)
+
     def test_issuance_and_bound_renewal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -216,3 +240,77 @@ class ProofControls(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     adapter.execute("validate", check)
                 submitter.assert_called_once()
+
+    def test_revocation_fences_exact_generation_across_renewals(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "fences"
+            store.mkdir()
+            first = service.Permit(
+                "a" * 64,
+                7,
+                service.BOOT.read_text().strip(),
+                11,
+                13,
+                "b" * 64,
+                time.monotonic_ns() + 10**10,
+                "c" * 64,
+                "d" * 64,
+            )
+            later = replace(first, deadline_ns=first.deadline_ns + 10**9)
+            with (
+                patch.object(service, "STATE", Path(tmp)),
+                patch.object(service, "trusted"),
+                patch.object(service, "_authority"),
+            ):
+                service.publish_authorized(first, renew=False)
+                service.publish_authorized(later, renew=True)
+                for other in (
+                    replace(first, generation=8),
+                    replace(first, ticks=9),
+                    replace(first, request="e" * 64),
+                ):
+                    with self.assertRaises(PermissionError):
+                        service.revoke_authorized(other)
+                self.assertEqual(service.permit(), later)
+                (store / "active").write_bytes(b"held")
+                service.revoke_authorized(first)
+                service.revoke_authorized(later)
+                with self.assertRaises(PermissionError):
+                    service.permit()
+                with self.assertRaises(PermissionError):
+                    service.publish_authorized(
+                        replace(later, deadline_ns=later.deadline_ns + 1), renew=True
+                    )
+                with self.assertRaises(PermissionError):
+                    service.accept_review(later, report_sha256="e" * 64, group=3)
+                self.assertEqual((store / "active").read_bytes(), b"held")
+                self.assertTrue((store / "permit").is_file())
+
+    def test_bounded_seal_scans(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(seal, "_owned", return_value=True),
+        ):
+            root = Path(tmp)
+            for name in ("a", "b"):
+                (root / name).write_bytes(b"aa")
+                (root / name).chmod(0o600)
+            with (
+                patch.object(seal, "MAX_BYTES", 3),
+                self.assertRaisesRegex(ValueError, "byte limit"),
+            ):
+                seal.measure(root)
+            with (
+                patch.object(seal, "MAX_NODES", 1),
+                self.assertRaisesRegex(ValueError, "node limit"),
+            ):
+                seal.measure(root)
+            with (
+                patch.object(
+                    time, "monotonic_ns", side_effect=[1, 2, 3, 4, 5, 6, 7, 8]
+                ),
+                self.assertRaises(TimeoutError),
+            ):
+                seal.measure(root, deadline_ns=7)
+            with patch.object(seal, "MAX_SCAN_NS", 0), self.assertRaises(TimeoutError):
+                seal.measure(root)
