@@ -185,12 +185,21 @@ class ProofControls(unittest.TestCase):
         common = dict(task="a" * 64, generation=2, request=key)
         row = dict(name="Fixture", theories=["Fixture.T"])
         evidence = {
-            name: wire(dict(**common, kind=name, **row, passed=True))
+            name: wire(
+                dict(**common, kind=name, **row, passed=True, capture_sha256="e" * 64)
+            )
             for name in ("kernel", "afp")
         }
         audit = wire(
             dict(
-                **common, kind="dependencies", sessions=["Fixture"], passed=True, **ids
+                **common,
+                kind="dependencies",
+                sessions=["Fixture"],
+                passed=True,
+                **ids,
+                runtime_sha256="a" * 64,
+                snapshot_sha256="b" * 64,
+                dependencies_sha256="c" * 64,
             )
         )
         report = dict(

@@ -45,9 +45,17 @@ def artifact(path: Path) -> bytes:
     return data
 
 
-def reconstruct(request: dict[str, object], folder: Path) -> dict[str, object]:
-    """Rehash verifier-owned canonical records. Never open ML-selected paths."""
-    identity = digest(wire(request))
+def _capture(value: object) -> str:
+    if (
+        type(value) is not str
+        or not re.fullmatch("[0-9a-f]{64}", value)
+        or value == "0" * 64
+    ):
+        raise ValueError("invalid verifier capture digest")
+    return value
+
+
+def _sessions(request: dict[str, object]) -> tuple[str, ...]:
     names = request.get("sessions")
     if (
         not isinstance(names, list)
@@ -67,6 +75,13 @@ def reconstruct(request: dict[str, object], folder: Path) -> dict[str, object]:
         type(n) is str and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.']*", n) for n in sessions
     ) or len(set(sessions)) != len(sessions):
         raise ValueError("invalid session inventory")
+    return sessions
+
+
+def reconstruct(request: dict[str, object], folder: Path) -> dict[str, object]:
+    """Rehash verifier-owned canonical records. Never open ML-selected paths."""
+    identity = digest(wire(request))
+    sessions = _sessions(request)
     ids = {k: str(request[k]) for k in ("source", "tree", "pin")}
     if not all(re.fullmatch("[0-9a-f]{40}", v) for v in ids.values()):
         raise ValueError("invalid source identity")
@@ -82,12 +97,18 @@ def reconstruct(request: dict[str, object], folder: Path) -> dict[str, object]:
         raise ValueError("missing verified generation")
     common = dict(task=task, generation=generation, request=identity)
     audit = artifact(folder / "audit")
+    audit_doc = document(audit)
+    seals = {
+        key: _capture(audit_doc.get(key))
+        for key in ("runtime_sha256", "snapshot_sha256", "dependencies_sha256")
+    }
     if audit != wire(
         {
             **common,
             "kind": "dependencies",
             "sessions": list(sessions),
             "passed": True,
+            **seals,
             **ids,
         }
     ):
@@ -99,6 +120,7 @@ def reconstruct(request: dict[str, object], folder: Path) -> dict[str, object]:
             raw = artifact(folder / f"{index}.{kind}")
             observed = document(raw)
             theories = observed.get("theories")
+            capture = _capture(observed.get("capture_sha256"))
             if raw != wire(
                 {
                     **common,
@@ -106,6 +128,7 @@ def reconstruct(request: dict[str, object], folder: Path) -> dict[str, object]:
                     "name": name,
                     "theories": theories,
                     "passed": True,
+                    "capture_sha256": capture,
                 }
             ) or (kind == "afp" and theories != row["theories"]):
                 raise ValueError("inconsistent verifier evidence")
