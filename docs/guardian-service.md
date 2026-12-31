@@ -186,3 +186,31 @@ The disposable tests substitute the native callbacks. This API does not
 install a trusted JVM bridge, generate a kernel observation or enable a
 proof lane. A real cached-target refusal and a fresh execution with the
 same parents remain required under the approved isolation controls.
+
+### Export the approved checkout offline
+
+Use the installed `verified_tooling.git_support.guardian_export.export` API
+in the trusted **unprivileged** exporter before the proof job exists.
+The caller owns the lease, the overall monotonic deadline and private 0700
+scratch outside all repositories. Use operator-maintained clean caches
+with previously authenticated origins and main refs. Keep the exporter
+identity, caches and scratch inaccessible to the job.
+
+* Supply an independent local `Authority(source, tree, base, pin, bundle)`.
+  Do not construct this authority from the incoming packet. Supply a
+  `Repository` for published history or the existing approved `Candidate`
+  for a private path-scoped delta. Use a separate trusted tooling Repository
+  whose approved history contains the exact pin. No network fetch is needed.
+* Pass the canonical source packet, approved limits, scratch and deadline.
+  The exporter reads verified Git objects for both trees, discards Git
+  metadata, checks every file and directory against the expected bytes and
+  modes, and publishes `scratch/checkout` by rename. The returned six fields
+  match the Dispatch export manifest. Failure or interruption grants no
+  authority to reuse the directory.
+* The exporter-owned read-only preview is **not** the protected mount.
+  The trusted installer must independently approve the manifest, copy
+  regular files and directories into a fresh root-owned slot with identical
+  modes, and remeasure with `guardian_seal.measure` before admission. Never
+  change ownership in place, follow links, reuse open writable handles or
+  grant a job access to staging. Keep the final input read-only inside
+  Bubblewrap. The private source approval grants no execution permission.

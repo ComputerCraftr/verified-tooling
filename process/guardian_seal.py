@@ -2,6 +2,7 @@
 """Measure a read-only proof runtime and a root-staged input snapshot."""
 
 from hashlib import sha256
+from collections.abc import Callable
 from dataclasses import dataclass
 import json
 import os
@@ -77,6 +78,39 @@ class _Scan:
 
 def measure(root: Path, *, deadline_ns: int | None = None) -> str:
     """Hash names, modes and contents. Reject aliases and non-ordinary nodes."""
+    return _measure(root, deadline_ns, _owned)
+
+
+def measure_export(
+    root: Path, files: dict[str, tuple[int, bytes]], *, deadline_ns: int | None = None
+) -> str:
+    """Preview an exporter-owned read-only tree. Never an admission check."""
+    uid = os.geteuid()
+
+    def exported(meta: os.stat_result) -> bool:
+        return meta.st_uid == uid and not meta.st_mode & 0o222
+
+    info = root.lstat()
+    if not uid or not stat.S_ISDIR(info.st_mode) or not exported(info):
+        raise ValueError("private read-only export required")
+    expected: dict[str, tuple[int, str]] = {}
+    for name, (mode, data) in files.items():
+        expected[name] = (stat.S_IFREG | mode, sha256(data).hexdigest())
+        for parent in Path(name).parents:
+            if parent != Path("."):
+                expected[str(parent)] = (stat.S_IFDIR | 0o555, "")
+    result = _measure(root, deadline_ns, exported, expected)
+    if expected:
+        raise ValueError("incomplete export")
+    return result
+
+
+def _measure(
+    root: Path,
+    deadline_ns: int | None,
+    owner: Callable[[os.stat_result], bool],
+    expected: dict[str, tuple[int, str]] | None = None,
+) -> str:
     scan = _Scan(_limit(deadline_ns), MAX_BYTES, MAX_NODES)
     scan.check()
     result = sha256()
@@ -92,7 +126,7 @@ def measure(root: Path, *, deadline_ns: int | None = None) -> str:
             content = ""
         else:
             meta = item.lstat()
-            if not _owned(meta) or meta.st_dev != device or meta.st_mode & 0o6022:
+            if not owner(meta) or meta.st_dev != device or meta.st_mode & 0o6022:
                 raise ValueError("mutable or privileged snapshot node")
             content = ""
             if stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1:
@@ -103,10 +137,10 @@ def measure(root: Path, *, deadline_ns: int | None = None) -> str:
                 continue
             else:
                 raise ValueError("unsupported snapshot node")
-        result.update(
-            json.dumps([str(item.relative_to(root)), meta.st_mode, content]).encode()
-            + b"\n"
-        )
+        name = str(item.relative_to(root))
+        if expected is not None and expected.pop(name, None) != (meta.st_mode, content):
+            raise ValueError("export differs from Git")
+        result.update(json.dumps([name, meta.st_mode, content]).encode() + b"\n")
 
     scan.check()
     return result.hexdigest()

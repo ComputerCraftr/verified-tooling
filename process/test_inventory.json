@@ -340,6 +340,17 @@
       ],
       "sha256": "8cf8e0cfcb5dc9665911070351e95aa4354a4ae4bb917a22379557876980da7d"
     },
+    "tests/test_guardian_export.py": {
+      "cases": [
+        "test_guardian_export.ExportTests.test_dirty_inputs_and_mismatched_identity",
+        "test_guardian_export.ExportTests.test_link_and_expired_lease_refuse",
+        "test_guardian_export.ExportTests.test_missing_or_extra_or_changed_bytes_fail_sealing",
+        "test_guardian_export.ExportTests.test_private_candidate_uses_separate_pinned_git_objects",
+        "test_guardian_export.ExportTests.test_public_snapshot_and_no_replacement",
+        "test_guardian_export.ExportTests.test_rebound_tooling_origin_rejected"
+      ],
+      "sha256": "ee3de1428838057050881b042e8ba850b207a8cd89f646f7341fe44cf7d92efb"
+    },
     "tests/test_guardian_observer.py": {
       "cases": [
         "test_guardian_observer.GuardianObserverTests.test_capture_changes_accepted_digest",
