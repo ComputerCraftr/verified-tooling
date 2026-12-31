@@ -450,6 +450,13 @@
       ],
       "sha256": "6d37336e3c102ef897463e45445e4ed1dc67dd69edc4a2706d60da316f480a8e"
     },
+    "tests/test_landing_attempt.py": {
+      "cases": [
+        "test_landing_attempt.AttemptPlanTests.test_exact_canonical_parity_and_distinct_attempts",
+        "test_landing_attempt.AttemptPlanTests.test_refuses_missing_matrix_manifest_and_bad_attempt"
+      ],
+      "sha256": "556cfe824be13135ae3cd0f984c8c856fc1655b694c310bc58713186614441ba"
+    },
     "tests/test_linux_guardian.py": {
       "cases": [
         "test_linux_guardian.GuardianCapabilityTests.test_waitid_must_confirm_child_retirement",
