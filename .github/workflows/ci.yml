@@ -47,6 +47,13 @@ jobs:
           RUSTUP_TOOLCHAIN: 1.101.0
         run: python -B -m quality --baseline quality/baseline.json --rust-manifest source_ast/rust_syn/Cargo.toml --rust-mode adapter
       - if: matrix.lane == 'full'
+        name: Verify tagged Rust test owners at the supported minimum
+        env:
+          RUSTUP_TOOLCHAIN: 1.97.0
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal
+          python -B -c 'from ci_plan.workspace import run_workspace; run_workspace(["cargo","test","--locked","--manifest-path","source_ast/test_owners/Cargo.toml","--test","owners"])'
+      - if: matrix.lane == 'full'
         name: Build adapter for cross-language controls
         working-directory: source_ast/rust_syn
         run: cargo +1.101.0 build --locked

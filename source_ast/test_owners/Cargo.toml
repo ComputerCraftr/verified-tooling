@@ -1,0 +1,13 @@
+[package]
+name = "verified-tooling-test-owners"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+
+[dependencies]
+syn = { version = "=3.0.12", features = ["full", "visit"] }
+
+# This crate is consumed by path and is not a member of the consumer workspace.
+[workspace]
+resolver = "2"
