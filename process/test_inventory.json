@@ -79,9 +79,13 @@
     },
     "tests/test_cargo_events.py": {
       "cases": [
-        "test_cargo_events.ArtifactChecks.test_green_terminal_alone_does_not_cover_targets"
+        "test_cargo_events.ArtifactChecks.test_executable_still_requires_one_verified_nonfresh_record",
+        "test_cargo_events.ArtifactChecks.test_green_terminal_alone_does_not_cover_targets",
+        "test_cargo_events.MessageChecks.test_invalid_values_keep_physical_line_numbers",
+        "test_cargo_events.MessageChecks.test_preserves_diagnostics_and_unicode_separators",
+        "test_cargo_events.MessageChecks.test_rustup_status_requires_explicit_opt_in"
       ],
-      "sha256": "ae762cc7811007459d2ed9cf968cabc6fe6b30b249b5d4a91efc7a440facdcb5"
+      "sha256": "1503a05ce8b61d8bf244ec26a6291629c68e3cfa816a2c67fc21a121fd5fddaa"
     },
     "tests/test_cargo_metadata.py": {
       "cases": [

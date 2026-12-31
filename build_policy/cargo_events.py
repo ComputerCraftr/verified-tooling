@@ -2,10 +2,13 @@
 """Match successful Cargo artifact events to the selected workspace targets."""
 
 from __future__ import annotations
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 import hashlib
 import json
+import math
 from pathlib import Path
+import re
 from typing import cast
 
 
@@ -72,6 +75,62 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return obj
 
 
+_RUSTUP_STATUS = re.compile(
+    r"\s*(?:stable|beta|nightly)(?:-[A-Za-z0-9_.-]+)?\s+"
+    r"(?:installed|unchanged|updated)\s+-\s+.+"
+)
+
+
+def _finite(token: str) -> float:
+    number = float(token)
+    if not math.isfinite(number):
+        raise ValueError("non-finite Cargo number")
+    return number
+
+
+def _messages(
+    output: str, *, blanks: bool = False, allow_rustup_status: bool = False
+) -> Iterator[dict[str, object]]:
+    # Only LF frames an event. Unicode line separators are legal string data.
+    for number, raw in enumerate(output.removesuffix("\n").split("\n"), 1):
+        line = raw.removesuffix("\r")
+        if blanks and not line.strip():
+            continue
+        if allow_rustup_status and _RUSTUP_STATUS.fullmatch(line):
+            continue
+        try:
+            yield _obj(
+                json.loads(
+                    line,
+                    object_pairs_hook=_unique,
+                    parse_float=_finite,
+                    parse_constant=_finite,
+                )
+            )
+        except json.JSONDecodeError as error:
+            preview = line if len(line) <= 200 else line[:197] + "..."
+            raise ValueError(f"line {number} was not JSON: {preview!r}") from error
+        except (ValueError, RecursionError) as error:
+            raise ValueError(f"line {number}: {error}") from error
+
+
+def parse_messages(
+    output: str, *, allow_rustup_status: bool = False
+) -> list[dict[str, object]]:
+    """Read Cargo objects without asserting command or workspace success."""
+    return list(_messages(output, blanks=True, allow_rustup_status=allow_rustup_status))
+
+
+def rendered_diagnostics(messages: Iterable[dict[str, object]]) -> Iterable[str]:
+    """Yield rendered compiler messages in stream order."""
+    for event in messages:
+        message = event.get("message")
+        if isinstance(message, dict):
+            rendered = cast(dict[str, object], message).get("rendered")
+            if isinstance(rendered, str):
+                yield rendered
+
+
 def _artifact(event: dict[str, object]) -> Target:
     outputs = _items(event.get("filenames"))
     if not outputs or not isinstance(event.get("fresh"), bool):
@@ -98,16 +157,24 @@ def _record(
 
 
 def verify(output: str, expected: dict[Target, bool], *, all_features: bool) -> str:
+    return _verify(_messages(output), expected, all_features=all_features)
+
+
+def _verify(
+    events: Iterable[dict[str, object]],
+    expected: dict[Target, bool],
+    *,
+    all_features: bool,
+) -> str:
     required = {key for key, default in expected.items() if default or all_features}
     if not required:
         raise ValueError("empty Cargo plan")
     packages = {key.package for key in expected}
     seen: set[Target] = set()
     finished = False
-    for line in output.splitlines():
+    for event in events:
         if finished:
             raise ValueError("event after Cargo completion")
-        event = _obj(json.loads(line, object_pairs_hook=_unique))
         reason = event.get("reason")
         if reason == "compiler-artifact":
             _record(event, packages, expected, seen)
@@ -135,10 +202,10 @@ def selected_executable(
     """Select exactly one non-fresh executable from a verified Cargo stream."""
     if selected not in expected or selected.kind != ("bin",):
         raise ValueError("selected target is not in binary plan")
-    verify(output, expected, all_features=False)
+    events = list(_messages(output))
+    _verify(events, expected, all_features=False)
     matches: list[Path] = []
-    for line in output.splitlines():
-        event = _obj(json.loads(line, object_pairs_hook=_unique))
+    for event in events:
         if (
             event.get("reason") != "compiler-artifact"
             or event.get("package_id") != selected.package
