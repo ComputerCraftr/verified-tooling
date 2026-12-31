@@ -7,6 +7,7 @@ import hashlib
 import importlib.metadata
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 import re
 import stat
@@ -86,24 +87,88 @@ def validate_options(selection: dict[str, object]) -> None:
     _selection(selection | {"interpreter": sys.executable})
 
 
-def _identities(root: Path, selection: dict[str, object]) -> list[str]:
-    modules, _, _, _, count, digest = _selection(selection)
+def _collect(modules: list[str], reader: Callable[[str], bytes]) -> list[str]:
     ids: list[str] = []
     for module in modules:
-        path = root.joinpath(*module.split(".")).with_suffix(".py")
-        if path.resolve(strict=True) != path or not path.is_file():
-            raise ValueError("unsafe test source")
-        for name in test_inventory.cases(path.name, path.read_bytes()):
+        path = "/".join(module.split(".")) + ".py"
+        for name in test_inventory.cases(Path(path).name, reader(path)):
             ids.append(module.rpartition(".")[0] + "." + name)
     ids.sort()
+    if not ids or len(ids) != len(set(ids)) or len(ids) > 100000:
+        raise ValueError("invalid test source inventory")
+    return ids
+
+
+def _read_source(root: Path, name: str) -> bytes:
+    path = root / name
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise ValueError("unsafe test source")
+    return path.read_bytes()
+
+
+def _ids_digest(ids: list[str]) -> str:
     encoded = json.dumps(ids, separators=(",", ":")).encode()
-    if (
-        len(ids) != count
-        or len(set(ids)) != count
-        or hashlib.sha256(encoded).hexdigest() != digest
-    ):
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _identities(root: Path, selection: dict[str, object]) -> list[str]:
+    modules, _, _, _, count, digest = _selection(selection)
+    ids = _collect(modules, lambda path: _read_source(root, path))
+    if len(ids) != count or _ids_digest(ids) != digest:
         raise ValueError("test source inventory mismatch")
     return ids
+
+
+def _git_source(repo: Path, revision: str, path: str) -> bytes:
+    from .checkout import git_bytes
+
+    entry = git_bytes(repo, "ls-tree", revision, "--", path)
+    if (
+        re.fullmatch(
+            rb"100(644|755) blob [a-f0-9]{40}\t" + re.escape(path.encode()) + rb"\n",
+            entry,
+        )
+        is None
+    ):
+        raise ValueError("invalid tracked test source")
+    return git_bytes(repo, "show", f"{revision}:{path}")
+
+
+def _source_options(
+    repo: Path,
+    anchor: str,
+    selection: dict[str, object],
+    reader: Callable[[str], bytes],
+) -> dict[str, object]:
+    modules, _, _, _, count, digest = _selection(selection)
+    baseline = _collect(modules, lambda path: _git_source(repo, anchor, path))
+    if len(baseline) != count or _ids_digest(baseline) != digest:
+        raise ValueError("approved baseline inventory mismatch")
+    current = _collect(modules, reader)
+    if not set(baseline).issubset(current):
+        raise ValueError("baseline test cases removed")
+    return selection | {
+        "expected_count": len(current),
+        "ids_sha256": _ids_digest(current),
+    }
+
+
+def source_options(
+    root: Path, anchor_repo: Path, anchor: str, selection: dict[str, object]
+) -> dict[str, object]:
+    """Compare a clean checked-out candidate to its approved anchor."""
+    return _source_options(
+        anchor_repo, anchor, selection, lambda path: _read_source(root, path)
+    )
+
+
+def source_git_options(
+    repo: Path, anchor: str, source: str, selection: dict[str, object]
+) -> dict[str, object]:
+    """Compare exact Git trees before producer admission."""
+    return _source_options(
+        repo, anchor, selection, lambda path: _git_source(repo, source, path)
+    )
 
 
 def validate(root: Path, selection: dict[str, object], output: bytes) -> None:

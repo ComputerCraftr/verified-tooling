@@ -4,6 +4,7 @@
 import hashlib
 import importlib.metadata
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -70,3 +71,83 @@ class PortableUnittestTests(unittest.TestCase):
         self.selection["dependency"] = "PyYAML==0.0.0"
         with self.assertRaises(ValueError):
             adapter.run(self.root, self.scratch, self.selection)
+
+    def test_revision_inventory_extends_but_never_drops_baseline(self) -> None:
+        def git(*args: str) -> str:
+            return subprocess.check_output(
+                ["git", "-C", str(self.root), *args], text=True
+            ).strip()
+
+        git("init", "-q")
+        git("add", ".")
+        git(
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "baseline",
+        )
+        anchor = git("rev-parse", "HEAD")
+        self.source.write_text(
+            "import unittest\nclass Sample(unittest.TestCase):\n"
+            " def test_one(self): pass\n def test_two(self): pass\n"
+        )
+        options = adapter.source_options(self.root, self.root, anchor, self.selection)
+        self.assertEqual(options["expected_count"], 2)
+        git("add", ".")
+        git(
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "new",
+        )
+        self.assertEqual(
+            options,
+            adapter.source_git_options(
+                self.root, anchor, git("rev-parse", "HEAD"), self.selection
+            ),
+        )
+        output = adapter.run(self.root, self.scratch, options)
+        adapter.validate(self.root, options, output)
+        forged = json.loads(output)
+        forged["ids"][0] = "sample.fake.Spoof.test_one"
+        with self.assertRaises(ValueError):
+            adapter.validate(
+                self.root,
+                options,
+                json.dumps(forged, sort_keys=True, separators=(",", ":")).encode(),
+            )
+        self.source.write_text(
+            "import unittest\nclass Sample(unittest.TestCase):\n def test_two(self): pass\n"
+        )
+        with self.assertRaisesRegex(ValueError, "removed"):
+            adapter.source_options(self.root, self.root, anchor, self.selection)
+        git("add", ".")
+        git(
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "remove",
+        )
+        with self.assertRaisesRegex(ValueError, "removed"):
+            adapter.source_git_options(
+                self.root, anchor, git("rev-parse", "HEAD"), self.selection
+            )
+        with self.assertRaisesRegex(ValueError, "baseline inventory"):
+            adapter.source_git_options(
+                self.root, anchor, anchor, self.selection | {"ids_sha256": "0" * 64}
+            )
+        self.source.write_text(
+            "import unittest\nclass Sample(unittest.TestCase):\n"
+            " def test_one(self): pass\n def test_one(self): pass\n"
+        )
+        with self.assertRaises(ValueError):
+            adapter.source_options(self.root, self.root, anchor, self.selection)

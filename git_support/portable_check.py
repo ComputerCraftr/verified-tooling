@@ -71,6 +71,11 @@ def _selection(declaration: str) -> dict[str, object]:
         fields.update(
             ("modules", "expected_count", "ids_sha256", "python", "dependency")
         )
+        if data.get("inventory_mode") == "source-v2":
+            fields.update(("inventory_mode", "approved_pin", "tooling_origin"))
+            oid(str(data["approved_pin"]))
+            if not isinstance(data["tooling_origin"], str):
+                raise ValueError("invalid tooling origin")
     elif data["driver"] == "cargo":
         fields.update(("rust", "lock_sha256", "features", "selectors", "lib_prefix"))
         if "role" in data:
@@ -103,7 +108,18 @@ def _adapter_options(data: dict[str, object]) -> dict[str, object]:
     result = {
         k: v
         for k, v in data.items()
-        if k not in {"driver", "caps", "pin", "role", "paths", "lib_prefix"}
+        if k
+        not in {
+            "driver",
+            "caps",
+            "pin",
+            "role",
+            "paths",
+            "lib_prefix",
+            "inventory_mode",
+            "approved_pin",
+            "tooling_origin",
+        }
     }
     if data["driver"] == "cargo":
         result["timeout"] = _object(data["caps"])["timeout"]
@@ -135,9 +151,31 @@ def identify(repo: Repository, declaration: str, source: str | None) -> dict[str
         identity = policy.candidate.produce(source)
     else:
         identity = repo.current() if source is None else repo.identify(source)
-    if identity["pin"] != data["pin"]:
-        raise ValueError("unapproved tooling pin")
+    verify_tooling_pin(repo, data, identity["pin"])
+    if data.get("inventory_mode") == "source-v2":
+        from . import portable_unittest
+
+        portable_unittest.source_git_options(
+            repo.root,
+            repo.anchor,
+            identity["source"],
+            _adapter_options(data) | {"interpreter": "/unused"},
+        )
     return identity
+
+
+def verify_tooling_pin(repo: Repository, data: dict[str, object], pin: str) -> None:
+    if data.get("inventory_mode") != "source-v2":
+        if pin != data["pin"]:
+            raise ValueError("unapproved tooling pin")
+        return
+    tooling = Repository(
+        repo.root / "verified_tooling", str(data["tooling_origin"]), str(data["pin"])
+    )
+    main = tooling.refresh()
+    approved = str(data["approved_pin"])
+    for older, newer in ((str(data["pin"]), pin), (pin, approved), (approved, main)):
+        tooling.git("merge-base", "--is-ancestor", oid(older), oid(newer))
 
 
 def _count(options: dict[str, object], driver: str) -> int:
@@ -154,13 +192,10 @@ def execute(
     policy = _candidate(repo, data)
     owner = candidate_stage.scratch_identity(scratch)
     params = _object(json.loads(raw))
-    if (
-        any(
-            type(params[k]) is not int or params[k] != v
-            for k, v in _object(data["caps"]).items()
-        )
-        or params["pin"] != data["pin"]
-    ):
+    if any(
+        type(params[k]) is not int or params[k] != v
+        for k, v in _object(data["caps"]).items()
+    ) or (data.get("inventory_mode") != "source-v2" and params["pin"] != data["pin"]):
         raise ValueError("unapproved caps or tooling")
     driver = str(data["driver"])
     runtime = _runtime(repo, driver)
@@ -175,6 +210,7 @@ def execute(
         else:
             ids = repo.check(raw, fetch=output is None)
             portable.checkout_detached(repo.root, root, ids["source"])
+        verify_tooling_pin(repo, data, ids["pin"])
         portable.checkout_detached(
             repo.root / "verified_tooling", root / "verified_tooling", ids["pin"]
         )
@@ -183,6 +219,10 @@ def execute(
         from . import portable_cargo, portable_unittest
 
         adapter = portable_cargo if driver == "cargo" else portable_unittest
+        if data.get("inventory_mode") == "source-v2":
+            options = portable_unittest.source_options(
+                root, repo.root, repo.anchor, options
+            )
         evidence_path = scratch / "portable.evidence"
         if output is None:
             isolated = stage / "run"
@@ -212,6 +252,8 @@ def execute(
         evidence_sha256=portable.digest(evidence),
         passed=_count(options, driver),
     )
+    if data.get("inventory_mode") == "source-v2":
+        receipt["ids_sha256"] = options["ids_sha256"]
     if output is not None and _private_file(output, 1048576) != wire(receipt):
         raise ValueError("portable receipt mismatch")
     return receipt

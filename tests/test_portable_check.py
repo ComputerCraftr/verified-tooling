@@ -1,12 +1,69 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Check the signed profile boundary before execution."""
 
+import subprocess
+import tempfile
 import unittest
-from git_support.portable_check import verify_selection
-from git_support.source_revision import wire
+from pathlib import Path
+from unittest.mock import patch
+from git_support.portable_check import verify_tooling_pin, verify_selection
+from git_support.source_revision import Repository, wire
 
 
 class PortableProfileTests(unittest.TestCase):
+    def test_approved_published_tooling_ancestry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            tooling = root / "verified_tooling"
+            tooling.mkdir()
+
+            def git(path: Path, *args: str) -> str:
+                return subprocess.check_output(
+                    ["git", "-C", str(path), *args], text=True
+                ).strip()
+
+            for path, origin in (
+                (root, "https://github.com/example/project.git"),
+                (tooling, "https://github.com/ComputerCraftr/verified-tooling.git"),
+            ):
+                git(path, "init", "-q")
+                git(path, "remote", "add", "origin", origin)
+            commits: list[str] = []
+            for index in range(4):
+                (tooling / "file").write_text(str(index))
+                git(tooling, "add", "file")
+                git(
+                    tooling,
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-qm",
+                    str(index),
+                )
+                commits.append(git(tooling, "rev-parse", "HEAD"))
+            repo = Repository(root, "https://github.com/example/project.git", "a" * 40)
+            data: dict[str, object] = dict(
+                inventory_mode="source-v2",
+                pin=commits[0],
+                approved_pin=commits[2],
+                tooling_origin="https://github.com/ComputerCraftr/verified-tooling.git",
+            )
+            with patch.object(Repository, "refresh", return_value=commits[3]):
+                verify_tooling_pin(repo, data, commits[1])
+                verify_tooling_pin(repo, data, commits[2])
+                with self.assertRaises(subprocess.CalledProcessError):
+                    verify_tooling_pin(repo, data, commits[3])
+            with patch.object(Repository, "refresh", return_value=commits[1]):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    verify_tooling_pin(repo, data, commits[1])
+            wrong_origin = data | {
+                "tooling_origin": "https://github.com/example/wrong.git"
+            }
+            with self.assertRaises(ValueError):
+                verify_tooling_pin(repo, wrong_origin, commits[1])
+
     def test_reject_scope_changes(self) -> None:
         caps = dict(cpu=1, disk=2048, memory=4096, timeout=20)
         options: dict[str, object] = dict(
@@ -21,6 +78,16 @@ class PortableProfileTests(unittest.TestCase):
         )
         declaration = wire(options).decode().rstrip()
         verify_selection(declaration, caps, False)
+        evolving = options | {
+            "inventory_mode": "source-v2",
+            "approved_pin": "b" * 40,
+            "tooling_origin": "https://github.com/ComputerCraftr/verified-tooling.git",
+        }
+        verify_selection(wire(evolving).decode().rstrip(), caps, False)
+        with self.assertRaises(ValueError):
+            verify_selection(
+                wire(evolving | {"approved_pin": "bad"}).decode().rstrip(), caps, False
+            )
         with self.assertRaises(ValueError):
             verify_selection(declaration, caps | {"cpu": 2}, False)
         with self.assertRaises(ValueError):
