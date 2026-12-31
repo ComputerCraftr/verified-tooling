@@ -153,3 +153,36 @@ Before requesting host changes, review the following together.
   owner-loss, renewal-loss and guardian-loss controls in
   [the Linux supervisor guide](linux-guardian.md). Require full retirement
   and uninterrupted sibling progress before enabling real workloads.
+
+### Fresh target execution
+
+For Isabelle2026 (096842708b28) the private output directory precedes
+other input stores. A current target can succeed from an input store
+without executing its theories. Preserve approved read-only parent heaps.
+Exclude cached target heaps and databases from the visible inputs when
+selecting the target. Do not force a rebuild of every parent.
+
+The verifier-side `process.guardian_build.Target` API is a freshness guard.
+Use one instance per requested session before the build starts, with the
+current permit and a private, initially target-free protected log directory.
+Only a trusted controller may call it.
+
+1. Forward the exact target's native `Build.build` session_setup event
+   during execution. A cache hit produces no such event. The callback
+   precedes prover startup, so it cannot establish success by itself.
+2. Obtain the build-context UUID independently and use the pinned
+   `Store.read_build_uuid` on the exact new private session database.
+   Do not use `get_session`, a matching UUID alone, job-provided paths or
+   text from an ML log. The protected store reader must run outside the
+   job and must never run Isabelle or open job-controlled SQL as root.
+3. After successful forest retirement, pass the verifier-owned kernel
+   capture and store reader to `finish`. Use its returned bytes as the
+   kernel capture and hash those same bytes for SessionObservation.
+   They include the request, snapshot, runtime, generation and matching
+   live and retired forest identity. The existing observer still checks
+   exact theory coverage, independent dependencies and mandatory AFP.
+
+The disposable tests substitute the native callbacks. This API does not
+install a trusted JVM bridge, generate a kernel observation or enable a
+proof lane. A real cached-target refusal and a fresh execution with the
+same parents remain required under the approved isolation controls.

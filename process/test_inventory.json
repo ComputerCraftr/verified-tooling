@@ -327,6 +327,19 @@
       ],
       "sha256": "883f544d5c1cbfd7126d2a2cc141650421c1fbe8257da43fdb945333b651aed5"
     },
+    "tests/test_guardian_build.py": {
+      "cases": [
+        "test_guardian_build.BuildTests.test_cached_success_with_matching_uuid_is_not_execution",
+        "test_guardian_build.BuildTests.test_new_target_with_reusable_parent_and_renewal",
+        "test_guardian_build.BuildTests.test_replaced_forest_rejected_even_with_matching_exit",
+        "test_guardian_build.BuildTests.test_setup_after_retirement_rejected",
+        "test_guardian_build.BuildTests.test_setup_without_private_record_never_falls_back",
+        "test_guardian_build.BuildTests.test_target_and_generation_mismatch",
+        "test_guardian_build.BuildTests.test_unretired_generation",
+        "test_guardian_build.BuildTests.test_wrong_record_after_setup"
+      ],
+      "sha256": "8cf8e0cfcb5dc9665911070351e95aa4354a4ae4bb917a22379557876980da7d"
+    },
     "tests/test_guardian_observer.py": {
       "cases": [
         "test_guardian_observer.GuardianObserverTests.test_capture_changes_accepted_digest",

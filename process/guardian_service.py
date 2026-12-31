@@ -308,6 +308,10 @@ def check_slot(uid: int, gid: int) -> None:
         raise ValueError("requires a clean private workdir on a bounded volume")
 
 
+def _execution_identity(item: Permit, raw: bytes) -> bytes:
+    return item.request.encode() + b":" + hashlib.sha256(raw).hexdigest().encode()
+
+
 def _exit_record(store: Path, name: str, item: Permit) -> bytes:
     raw = (store / (name + ".fence")).read_bytes()
     if raw != (store / (name + ".retired")).read_bytes():
@@ -325,7 +329,7 @@ def _exit_record(store: Path, name: str, item: Permit) -> bytes:
         or json.dumps(asdict(fence), sort_keys=True).encode() != raw
     ):
         raise ValueError("wrong retirement identity")
-    return item.request.encode() + b":" + hashlib.sha256(raw).hexdigest().encode()
+    return _execution_identity(item, raw)
 
 
 def serve(conn: socket.socket, control: int, uid: int, gid: int, pids: int) -> int:
@@ -475,6 +479,48 @@ def submit(request: bytes) -> None:
             raise SystemExit(1)
 
 
+def _active_name(store: Path, item: Permit) -> str:
+    item.check(item.owner, item.ticks, item.request.encode(), BOOT.read_text().strip())
+    if permit() != item:
+        raise ValueError("unbound review")
+    active = Permit(**json.loads((store / "active").read_bytes()))
+    if replace(active, deadline_ns=item.deadline_ns) != item:
+        raise ValueError("changed active generation")
+    return f"{item.task}-{item.generation}"
+
+
+def running_execution(item: Permit) -> bytes:
+    """Pin the live forest fence at the protected session setup event."""
+    _authority()
+    store = STATE / "fences"
+    trusted(store)
+    name = _active_name(store, item)
+    raw = (store / (name + ".fence")).read_bytes()
+    if os.path.lexists(store / (name + ".retired")):
+        raise ValueError("setup after retirement")
+    return _execution_identity(item, raw)
+
+
+def _retired(store: Path, item: Permit) -> bytes:
+    name = _active_name(store, item)
+    record_bytes = (store / (name + ".exit-zero")).read_bytes()
+    if record_bytes != _exit_record(store, name, item):
+        raise ValueError("unretired or unsuccessful generation")
+    return record_bytes
+
+
+def retired_execution(item: Permit) -> bytes:
+    """Bind native capture to the same protected exit evidence as final review."""
+    import fcntl
+
+    _authority()
+    store = STATE / "fences"
+    trusted(store)
+    with (store / "issuance.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        return _retired(store, item)
+
+
 def accept_review(item: Permit, *, report_sha256: str, group: int) -> None:
     """Trusted verifier only, after independent kernel, audit and AFP checks.
 
@@ -490,17 +536,9 @@ def accept_review(item: Permit, *, report_sha256: str, group: int) -> None:
     trusted(store)
     with (store / "issuance.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        item.check(
-            item.owner, item.ticks, item.request.encode(), BOOT.read_text().strip()
-        )
-        if permit() != item or not re.fullmatch("[a-f0-9]{64}", report_sha256):
+        _retired(store, item)
+        if not re.fullmatch("[a-f0-9]{64}", report_sha256):
             raise ValueError("unbound review")
-        active = Permit(**json.loads((store / "active").read_bytes()))
-        name = f"{item.task}-{item.generation}"
-        if replace(active, deadline_ns=item.deadline_ns) != item or (
-            store / (name + ".exit-zero")
-        ).read_bytes() != _exit_record(store, name, item):
-            raise ValueError("unretired or unsuccessful generation")
         folder = STATE / "results" / item.request
         trusted(folder)
         if (
