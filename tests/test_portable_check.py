@@ -6,7 +6,14 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from git_support.portable_check import identify, verify_tooling_pin, verify_selection
+from git_support import portable_profile
+from git_support.portable_check import (
+    request,
+    unpack,
+    identify,
+    verify_tooling_pin,
+    verify_selection,
+)
 from git_support.source_revision import Repository, wire
 
 
@@ -98,6 +105,10 @@ class PortableProfileTests(unittest.TestCase):
                 )
             with patch.object(Repository, "refresh", return_value=commits[3]):
                 for index in (1, 2):
+                    ids = identify(repo, declaration, sources[index])
+                    envelope = request(ids) | caps
+                    raw = unpack(wire(envelope).rstrip(), data | {"caps": caps})
+                    self.assertEqual(repo.check(raw, fetch=False), ids)
                     self.assertEqual(
                         identify(repo, declaration, sources[index]),
                         repo.identify(sources[index]),
@@ -155,3 +166,41 @@ class PortableProfileTests(unittest.TestCase):
                 verify_selection(
                     wire(options | {field: value}).decode().rstrip(), caps, False
                 )
+
+    def test_opaque_profile_binding(self) -> None:
+        caps = dict(cpu=1, memory=1024, disk=1024, timeout=60)
+        ids = dict(source="1" * 40, tree="2" * 40, pin="3" * 40, bundle="4" * 64)
+        packet = request(ids) | caps
+        for driver in ("unittest", "cargo"):
+            data: dict[str, object] = dict(
+                driver=driver, inventory_mode="source-v2", caps=caps
+            )
+            raw = wire(packet).rstrip()
+            legacy = wire(ids | caps).rstrip()
+            self.assertEqual(unpack(raw, data), legacy)
+            self.assertEqual(unpack(legacy, data), legacy)
+            edits: tuple[dict[str, object], ...] = (
+                dict(subject="b" * 40),
+                dict(request="00"),
+                dict(request="a" * 2050),
+                dict(cpu=True),
+                dict(argv=["sh"]),
+                dict(env={}),
+            )
+            for edit in edits:
+                with self.assertRaises(ValueError):
+                    unpack(wire(packet | edit).rstrip(), data)
+            profile = dict(
+                capability="portable-check-v1",
+                revision=1,
+                inputs=dict(
+                    selection=wire(data | {"approved_pin": "a" * 40}).decode().rstrip()
+                ),
+            )
+            self.assertTrue(portable_profile.eligible(profile))
+            updated = portable_profile.release_contract(
+                profile, dict(reviewed_pin="b" * 40)
+            )
+            self.assertTrue(portable_profile.changed(profile, updated))
+            with self.assertRaises(ValueError):
+                portable_profile.changed(profile, updated | dict(revision=3))

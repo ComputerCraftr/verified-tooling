@@ -583,9 +583,10 @@
     "tests/test_portable_check.py": {
       "cases": [
         "test_portable_check.PortableProfileTests.test_approved_published_tooling_ancestry",
+        "test_portable_check.PortableProfileTests.test_opaque_profile_binding",
         "test_portable_check.PortableProfileTests.test_reject_scope_changes"
       ],
-      "sha256": "2cf6b41ef93828a07f0a51ac2335f888d10fa50a31d8b6313ad70d12393edf80"
+      "sha256": "ee0103489f8b3f1943177cf1bdda9cce192e68c38d74b25f5d14de6095ee787c"
     },
     "tests/test_portable_unittest.py": {
       "cases": [

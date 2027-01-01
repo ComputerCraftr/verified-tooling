@@ -287,12 +287,47 @@ def _evidence(
     return evidence
 
 
+def request(identity: dict[str, str]) -> dict[str, str]:
+    """Expose only a safe subject and canonical opaque bytes to the scheduler."""
+    if set(identity) != {"source", "tree", "pin", "bundle"}:
+        raise ValueError("invalid published identity")
+    return {
+        "subject": oid(identity["source"]),
+        "request": wire(identity).rstrip().hex(),
+    }
+
+
+def unpack(raw: bytes, data: dict[str, object]) -> bytes:
+    """Accept the original v1 wire for replay, or the bounded public adapter envelope."""
+    outer = _object(json.loads(raw))
+    if "request" not in outer:
+        return raw
+    caps = _object(data["caps"])
+    payload = outer["request"]
+    if (
+        data.get("inventory_mode") != "source-v2"
+        or not isinstance(payload, str)
+        or not 0 < len(payload) <= 2048
+        or wire(outer).rstrip() != raw
+    ):
+        raise ValueError("invalid portable request")
+    items = _object(json.loads(bytes.fromhex(payload)))
+    if not all(isinstance(value, str) for value in items.values()):
+        raise ValueError("invalid portable identity")
+    identity = cast(dict[str, str], items)
+    if wire(request(identity) | caps).rstrip() != raw:
+        raise ValueError("changed subject, payload or limits")
+    return wire(identity | caps).rstrip()
+
+
 def execute(
     repo: Repository, declaration: str, raw: bytes, scratch: Path, output: Path | None
 ) -> dict[str, object]:
     data = _selection(declaration)
     policy = _candidate(repo, data)
     owner = candidate_stage.scratch_identity(scratch)
+    original = raw
+    raw = unpack(raw, data)
     params = _object(json.loads(raw))
     if any(
         type(params[k]) is not int or params[k] != v
@@ -336,7 +371,7 @@ def execute(
     receipt: dict[str, object] = dict(
         schema="portable-check-v1",
         **ids,
-        request=portable.digest(raw),
+        request=portable.digest(original),
         declaration=portable.digest(declaration.encode()),
         driver=driver,
         evidence_sha256=portable.digest(evidence),
@@ -366,7 +401,12 @@ def main() -> None:
     args = parser.parse_args()
     repo = Repository(args.repo, args.origin, args.anchor)
     if args.mode in ("current", "verify"):
-        result: object = identify(repo, args.selection, getattr(args, "source", None))
+        identity = identify(repo, args.selection, getattr(args, "source", None))
+        result: object = (
+            request(identity)
+            if _selection(args.selection).get("inventory_mode") == "source-v2"
+            else identity
+        )
     else:
         if args.input_env != "DISPATCH_PARAMETERS_FILE":
             raise ValueError("unbound parameters")
