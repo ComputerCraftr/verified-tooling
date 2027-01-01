@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from git_support.portable_check import verify_tooling_pin, verify_selection
+from git_support.portable_check import identify, verify_tooling_pin, verify_selection
 from git_support.source_revision import Repository, wire
 
 
@@ -50,7 +50,60 @@ class PortableProfileTests(unittest.TestCase):
                 approved_pin=commits[2],
                 tooling_origin="https://github.com/ComputerCraftr/verified-tooling.git",
             )
+            sources: list[str] = []
+            for pin in commits:
+                git(
+                    root,
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    "160000",
+                    pin,
+                    "verified_tooling",
+                )
+                git(
+                    root,
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-qm",
+                    pin,
+                )
+                sources.append(git(root, "rev-parse", "HEAD"))
+            git(root, "update-ref", "refs/remotes/origin/main", sources[-1])
+            repo = Repository(root, repo.origin, sources[0])
+            caps = dict(cpu=1, disk=2048, memory=4096, timeout=20)
+            profile = data | dict(
+                driver="cargo",
+                rust="1.90.0",
+                features=[],
+                selectors={"lib": ["case"]},
+                lib_prefix="module::",
+                lock_sha256="1" * 64,
+                caps=caps,
+            )
+            declaration = wire(profile).decode().rstrip()
+            verify_selection(declaration, caps, False)
+            with self.assertRaises(ValueError):
+                verify_selection(declaration, caps | {"cpu": 2}, False)
+            with self.assertRaises(ValueError):
+                verify_selection(
+                    wire(profile | dict(role="private", paths=["src/main.rs"]))
+                    .decode()
+                    .rstrip(),
+                    caps,
+                    True,
+                )
             with patch.object(Repository, "refresh", return_value=commits[3]):
+                for index in (1, 2):
+                    self.assertEqual(
+                        identify(repo, declaration, sources[index]),
+                        repo.identify(sources[index]),
+                    )
+                with self.assertRaises(subprocess.CalledProcessError):
+                    identify(repo, declaration, sources[3])
                 verify_tooling_pin(repo, data, commits[1])
                 verify_tooling_pin(repo, data, commits[2])
                 with self.assertRaises(subprocess.CalledProcessError):

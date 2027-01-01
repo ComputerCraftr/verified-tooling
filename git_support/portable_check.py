@@ -84,11 +84,6 @@ def _selection(declaration: str) -> dict[str, object]:
         fields.update(
             ("modules", "expected_count", "ids_sha256", "python", "dependency")
         )
-        if data.get("inventory_mode") == "source-v2":
-            fields.update(("inventory_mode", "approved_pin", "tooling_origin"))
-            oid(str(data["approved_pin"]))
-            if not isinstance(data["tooling_origin"], str):
-                raise ValueError("invalid tooling origin")
     elif data["driver"] == "installed-wheels":
         fields.update(
             (
@@ -110,6 +105,13 @@ def _selection(declaration: str) -> dict[str, object]:
             fields.update(("role", "paths"))
     else:
         raise ValueError("unknown test driver")
+    if data.get("inventory_mode") == "source-v2":
+        if data["driver"] not in ("cargo", "unittest") or "role" in data:
+            raise ValueError("expected a published test profile")
+        fields.update(("inventory_mode", "approved_pin", "tooling_origin"))
+        oid(str(data["approved_pin"]))
+        if not isinstance(data["tooling_origin"], str) or not data["tooling_origin"]:
+            raise ValueError("invalid tooling origin")
     caps = _object(data["caps"])
     if (
         set(data) != fields
@@ -198,7 +200,7 @@ def identify(repo: Repository, declaration: str, source: str | None) -> dict[str
     else:
         identity = repo.current() if source is None else repo.identify(source)
     verify_tooling_pin(repo, data, identity["pin"])
-    if data.get("inventory_mode") == "source-v2":
+    if data.get("inventory_mode") == "source-v2" and data["driver"] == "unittest":
         from . import portable_unittest
 
         portable_unittest.source_git_options(
@@ -253,7 +255,7 @@ def _evidence(
     )
 
     adapter = portable_cargo if driver == "cargo" else portable_unittest
-    if data.get("inventory_mode") == "source-v2":
+    if data.get("inventory_mode") == "source-v2" and driver == "unittest":
         options.update(
             portable_unittest.source_options(root, repo.root, repo.anchor, options)
         )
@@ -341,7 +343,13 @@ def execute(
         passed=_count(options, driver),
     )
     if data.get("inventory_mode") == "source-v2":
-        receipt["ids_sha256"] = options["ids_sha256"]
+        # Cargo validates each full (target, name) against a real --list and
+        # exact execution before the independently checked receipt is emitted.
+        receipt["ids_sha256"] = (
+            portable.digest(wire(options["selectors"]))
+            if driver == "cargo"
+            else options["ids_sha256"]
+        )
     if driver == "installed-wheels":
         receipt["ids_sha256"] = portable.digest(wire(options["expected_ids"]))
         report = _object(_object(json.loads(evidence))["report"])
