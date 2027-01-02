@@ -152,8 +152,11 @@ def _execute(tests: Path, modules: list[str], full: bool, expected: set[str]) ->
     if not isinstance(result, test_inventory.RecordingResult):
         raise SystemExit("unexpected unittest result type")
     if not result.wasSuccessful() or result.testsRun != len(discovered):
-        for failure, _ in (*result.failures, *result.errors):
-            reporting.error("", f"Native conformance failed in {failure.id()}")
+        for failure, trace in (*result.failures, *result.errors):
+            detail = (
+                trace[-1200:] if failure.id().startswith("test_freebsd_reaper.") else ""
+            )
+            reporting.error("", f"Native conformance failed in {failure.id()} {detail}")
         raise SystemExit("Native conformance failed")
     result.verify(expected)
     require_native(modules, discovered, result)
