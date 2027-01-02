@@ -14,7 +14,7 @@ inputs:
   toolchain:
     required: false
     default: rust
-    description: Reviewed guest toolchain (rust or python-cxx)
+    description: Reviewed guest toolchain (rust, python-cxx, or haskell-node-postgres)
   cache-writer-repository:
     required: false
     default: ""
@@ -43,6 +43,7 @@ runs:
         case "$GUEST_TOOLCHAIN" in
           rust) ;;
           python-cxx) [[ "$GUEST_RELEASE" == 15.1 && "$GUEST_PYTHON" == 3.12 ]] || exit 1 ;;
+          haskell-node-postgres) [[ "$GUEST_RELEASE" == 15.1 && "$GUEST_PYTHON" == 3.12 ]] || exit 1 ;;
           *) exit 1 ;;
         esac
         if [[ -n "$CACHE_WRITER_REPOSITORY" && ! "$CACHE_WRITER_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
@@ -62,14 +63,42 @@ runs:
         copyback: "false"
         disable-cache: ${{ steps.profile.outputs.cache-write != 'true' }}
         cache-after-prepare: ${{ steps.profile.outputs.cache-write == 'true' }}
-        cache-after-prepare-key-suffix: freebsd-${{ inputs.release }}-${{ inputs.arch }}-${{ inputs.toolchain == 'python-cxx' && 'python-cxx' || 'rust' }}-git-rsync-py${{ inputs.python == '3.13' && '313-bash' || '312' }}-v4-${{ github.ref == 'refs/heads/main' && 'main' || 'validation' }}
+        cache-after-prepare-key-suffix: freebsd-${{ inputs.release }}-${{ inputs.arch }}-${{ inputs.toolchain == 'python-cxx' && 'python-cxx' || 'rust' }}${{ inputs.toolchain == 'haskell-node-postgres' && '-haskell-quarterly-ghc9103-stack3111-node26-pg19-v1' || '' }}-git-rsync-py${{ inputs.python == '3.13' && '313-bash' || '312' }}-v4-${{ github.ref == 'refs/heads/main' && 'main' || 'validation' }}
         prepare: |
           set -eu
           test -z "${GITHUB_TOKEN:-}"
-          env ASSUME_ALWAYS_YES=yes pkg install -y git ${{ inputs.toolchain == 'rust' && 'rust' || '' }} rsync ${{ inputs.python == '3.13' && 'python313 bash' || 'python312 py312-pip' }}
+          if [ "${{ inputs.toolchain == 'haskell-node-postgres' && 'yes' || 'no' }}" = yes ]; then
+            repo_dir=$(mktemp -d)
+            trap 'rm -f "$repo_dir/FreeBSD.conf"; rmdir "$repo_dir"' EXIT
+            printf '%s\n' 'FreeBSD: { url: "pkg+https://pkg.FreeBSD.org/${ABI}/quarterly", mirror_type: "srv", signature_type: "fingerprints", fingerprints: "/usr/share/keys/pkg", enabled: yes }' > "$repo_dir/FreeBSD.conf"
+            env ASSUME_ALWAYS_YES=yes pkg -R "$repo_dir" install -y git rsync python312 py312-pip ghc910 hs-stack node26 npm-node26 postgresql19-server postgresql19-client pkgconf gmake libffi gmp ca_root_nss
+            test "$(/usr/local/bin/ghc-9.10.3 --numeric-version)" = 9.10.3
+            test "$(/usr/local/bin/stack --numeric-version)" = 3.11.1
+            case "$(/usr/local/bin/node --version)" in v26.*) ;; *) exit 1 ;; esac
+            case "$(/usr/local/bin/pg_config --version)" in 'PostgreSQL 19'|'PostgreSQL 19.'*) ;; *) exit 1 ;; esac
+            /usr/local/bin/npm --version
+            for package in ghc910 hs-stack node26 npm-node26 postgresql19-server postgresql19-client pkgconf gmake libffi gmp ca_root_nss; do
+              pkg info -e "$package"
+            done
+          else
+            env ASSUME_ALWAYS_YES=yes pkg install -y git ${{ inputs.toolchain == 'rust' && 'rust' || '' }} rsync ${{ inputs.python == '3.13' && 'python313 bash' || 'python312 py312-pip' }}
+          fi
           ${{ inputs.toolchain == 'python-cxx' && 'command -v clang++' || ':' }}
           /usr/local/bin/python${{ inputs.python == '3.13' && '3.13' || '3.12' }} -c 'import sys; assert sys.version_info[:2] == (3, ${{ inputs.python == '3.13' && '13' || '12' }})'
           if ! command -v python3 >/dev/null; then
             ln -s /usr/local/bin/python${{ inputs.python == '3.13' && '3.13' || '3.12' }} /usr/local/bin/python3
           fi
           pkg clean -ay
+        run: |
+          set -eu
+          if [ "${{ inputs.toolchain == 'haskell-node-postgres' && 'yes' || 'no' }}" = yes ]; then
+            test "$(/usr/local/bin/ghc-9.10.3 --numeric-version)" = 9.10.3
+            test "$(/usr/local/bin/stack --numeric-version)" = 3.11.1
+            case "$(/usr/local/bin/node --version)" in v26.*) ;; *) exit 1 ;; esac
+            case "$(/usr/local/bin/pg_config --version)" in 'PostgreSQL 19'|'PostgreSQL 19.'*) ;; *) exit 1 ;; esac
+            /usr/local/bin/python3.12 -c 'import sys; sys.exit(sys.version_info[:2] != (3, 12))'
+            /usr/local/bin/npm --version
+            for package in git rsync python312 ghc910 hs-stack node26 npm-node26 postgresql19-server postgresql19-client pkgconf gmake libffi gmp ca_root_nss; do
+              pkg info -e "$package"
+            done
+          fi

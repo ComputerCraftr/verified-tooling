@@ -56,3 +56,15 @@ commit source and the reviewed regenerated inventory first. For an opt-in
 local pre-push hook, run this command before forwarding the original hook input
 to your other pre-push handlers. It is a donor development check; consumers do
 not need to run it on their own repositories.
+
+The shared FreeBSD preparation action offers the `haskell-node-postgres`
+toolchain only for FreeBSD 15.1 x86_64 with Python 3.12. Its fixed package set
+contains GHC 9.10.3, Stack 3.11.1, Node 26, npm, PostgreSQL 19 client and server,
+and the listed build libraries, installed from the official signed quarterly
+repository. The prepared-image cache has a distinct profile
+identity; guest startup checks the required versions and installed packages even
+on a cache hit. Preparation does not initialize or start PostgreSQL. Package
+availability depends on the configured FreeBSD repository; a missing package or
+unexpected version fails the guest rather than selecting a different toolchain.
+The profile does not pin every package version or a repository snapshot; it
+must not be treated as a cryptographically locked package manifest.

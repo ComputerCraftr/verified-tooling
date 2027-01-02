@@ -131,6 +131,7 @@ class PlatformTests(unittest.TestCase):
                 "${{ inputs.release }}": "15.1",
                 "${{ inputs.arch }}": "x86_64",
                 "${{ inputs.toolchain == 'python-cxx' && 'python-cxx' || 'rust' }}": toolchain,
+                "${{ inputs.toolchain == 'haskell-node-postgres' && '-haskell-quarterly-ghc9103-stack3111-node26-pg19-v1' || '' }}": "",
                 "${{ inputs.python == '3.13' && '313-bash' || '312' }}": "312",
                 "${{ github.ref == 'refs/heads/main' && 'main' || 'validation' }}": "main",
             }.items():
@@ -159,6 +160,7 @@ class PlatformTests(unittest.TestCase):
             script = config["prepare"]
             replacements = {
                 "${{ inputs.toolchain == 'rust' && 'rust' || '' }}": "",
+                "${{ inputs.toolchain == 'haskell-node-postgres' && 'yes' || 'no' }}": "no",
                 "${{ inputs.python == '3.13' && 'python313 bash' || 'python312 py312-pip' }}": "python312 py312-pip",
                 "${{ inputs.toolchain == 'python-cxx' && 'command -v clang++' || ':' }}": "command -v clang++",
                 "${{ inputs.python == '3.13' && '3.13' || '3.12' }}": "3.12",
@@ -176,6 +178,116 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(
                 log.read_text().splitlines(),
                 ["install -y git rsync python312 py312-pip", "clean -ay"],
+            )
+
+    def test_haskell_node_postgres_profile_and_fixed_prepare(self) -> None:
+        path = (
+            Path(__file__).resolve().parents[1] / ".github/actions/freebsd/action.yml"
+        )
+        action = cast(
+            dict[str, Any], yaml.load(path.read_bytes(), Loader=yaml.BaseLoader)
+        )
+        steps = action["runs"]["steps"]
+        for release, arch, python, toolchain, expected in (
+            ("15.1", "x86_64", "3.12", "haskell-node-postgres", 0),
+            ("14.5", "x86_64", "3.12", "haskell-node-postgres", 1),
+            ("15.1", "arm64", "3.12", "haskell-node-postgres", 1),
+            ("15.1", "x86_64", "3.13", "haskell-node-postgres", 1),
+            ("15.1", "x86_64", "3.12", "haskell-node-postgres;id", 1),
+        ):
+            with tempfile.NamedTemporaryFile() as output:
+                result = process.run(
+                    ["bash", "-c", steps[0]["run"]],
+                    env=os.environ
+                    | {
+                        "GUEST_RELEASE": release,
+                        "GUEST_ARCH": arch,
+                        "GUEST_PYTHON": python,
+                        "GUEST_TOOLCHAIN": toolchain,
+                        "CACHE_WRITER_REPOSITORY": "",
+                        "GITHUB_OUTPUT": output.name,
+                    },
+                    capture_output=True,
+                )
+            self.assertEqual(result.returncode, expected)
+        config = steps[1]["with"]
+        self.assertIn(
+            "haskell-quarterly-ghc9103-stack3111-node26-pg19-v1",
+            config["cache-after-prepare-key-suffix"],
+        )
+        self.assertNotIn("${{ inputs.toolchain }}", config["prepare"])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            log = root / "packages"
+            commands = {
+                "pkg": 'printf "%s\\n" "$*" >> "$TEST_LOG"; '
+                'if [ "$1" = info ] && [ "$3" = "${MISSING_PACKAGE:-}" ]; then exit 1; fi',
+                "python3.12": "exit 0",
+                "ghc-9.10.3": "echo 9.10.3",
+                "stack": 'echo "$STACK_VERSION"',
+                "node": "echo v26.1.0",
+                "pg_config": 'echo "PostgreSQL 19.0"',
+                "npm": "echo 12.0.0",
+            }
+            for name, body in commands.items():
+                executable = root / name
+                executable.write_text("#!/bin/sh\n" + body + "\n")
+                executable.chmod(0o700)
+            script = config["prepare"]
+            replacements = {
+                "${{ inputs.toolchain == 'rust' && 'rust' || '' }}": "",
+                "${{ inputs.toolchain == 'haskell-node-postgres' && 'yes' || 'no' }}": "yes",
+                "${{ inputs.python == '3.13' && 'python313 bash' || 'python312 py312-pip' }}": "python312 py312-pip",
+                "${{ inputs.toolchain == 'python-cxx' && 'command -v clang++' || ':' }}": ":",
+                "${{ inputs.python == '3.13' && '3.13' || '3.12' }}": "3.12",
+                "${{ inputs.python == '3.13' && '13' || '12' }}": "12",
+            }
+            for expression, value in replacements.items():
+                script = script.replace(expression, value)
+            script = script.replace("/usr/local/bin/", str(root) + "/")
+            for stack_version, expected in (("3.11.1", 0), ("3.11.0", 1)):
+                result = process.run(
+                    ["bash", "-c", script],
+                    env={
+                        "PATH": f"{root}:/usr/bin:/bin",
+                        "TEST_LOG": str(log),
+                        "STACK_VERSION": stack_version,
+                    },
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
+                verify = (
+                    config["run"]
+                    .replace(
+                        "${{ inputs.toolchain == 'haskell-node-postgres' && 'yes' || 'no' }}",
+                        "yes",
+                    )
+                    .replace("/usr/local/bin/", str(root) + "/")
+                )
+                checked = process.run(
+                    ["bash", "-c", verify],
+                    env={
+                        "PATH": f"{root}:/usr/bin:/bin",
+                        "TEST_LOG": str(log),
+                        "STACK_VERSION": stack_version,
+                    },
+                    capture_output=True,
+                )
+                self.assertEqual(checked.returncode, expected, checked.stderr)
+            missing = process.run(
+                ["bash", "-c", verify],
+                env={
+                    "PATH": f"{root}:/usr/bin:/bin",
+                    "TEST_LOG": str(log),
+                    "STACK_VERSION": "3.11.1",
+                    "MISSING_PACKAGE": "postgresql19-server",
+                },
+                capture_output=True,
+            )
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn(
+                "install -y git rsync python312 py312-pip ghc910 hs-stack node26 npm-node26 postgresql19-server postgresql19-client pkgconf gmake libffi gmp ca_root_nss",
+                log.read_text(),
             )
 
     def test_prepared_cache_writer_requires_reviewed_repository(self) -> None:
