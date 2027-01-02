@@ -18,6 +18,7 @@ import time
 import tempfile
 from dataclasses import replace
 from . import guardian_seal
+from .role_accounts import Account, Role
 
 from . import linux_guardian as guardian
 
@@ -413,7 +414,6 @@ def service(
     ready: Callable[[int], None],
 ) -> None:
     import fcntl
-    import pwd
 
     if os.geteuid() != 0 or sys.platform != "linux":
         raise PermissionError("system service only")
@@ -424,15 +424,7 @@ def service(
     control, uid, gid, pids = map(int, policy.read_text().split())
     if min(control, uid, gid, pids) <= 0 or uid == control or pids > 65535:
         raise ValueError("invalid local identities or process limit")
-    user = pwd.getpwuid(uid)
-    if (
-        user.pw_name != "nc-proof"
-        or user.pw_dir != "/nonexistent"
-        or user.pw_shell != "/usr/bin/nologin"
-        or user.pw_gid != gid
-        or os.getgrouplist(user.pw_name, gid) != [gid]
-    ):
-        raise ValueError("dedicated account required")
+    Account(Role.PROOF, uid, gid).verify()
     trusted(STATE / "fences")
     SOCKET.parent.mkdir(mode=0o711, exist_ok=True)
     trusted(SOCKET.parent)

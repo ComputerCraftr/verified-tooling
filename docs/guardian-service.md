@@ -136,7 +136,8 @@ Before requesting host changes, review the following together.
   environment at /opt/dispatch-guardian/venv as a separate read-only,
   nodev,nosuid SquashFS image. Measure its contents and the base interpreter
   independently. A writable pip installation cannot pass the launcher gate.
-* Reserve an unused locked nc-proof system account with a dedicated primary
+* Use the [Void account procedure](void-accounts.md) to reserve a locked
+  nc-proof system account with a dedicated primary
   group, no supplemental groups, home /nonexistent and shell
   /usr/bin/nologin. The controller must use a distinct positive UID.
   The root-only /etc/dispatch-guardian/policy holds four space-separated

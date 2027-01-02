@@ -906,6 +906,20 @@
       ],
       "sha256": "d214d89e2e89c2871b6bfa7ca9cf5be679cc40c96e775aec2e54abe60dadc366"
     },
+    "tests/test_void_accounts.py": {
+      "cases": [
+        "test_void_accounts.AccountTests.test_closed_policy",
+        "test_void_accounts.AccountTests.test_fixed_creation_and_status",
+        "test_void_accounts.AccountTests.test_guardian_checks_private_group_and_login",
+        "test_void_accounts.AccountTests.test_lookup_collisions",
+        "test_void_accounts.AccountTests.test_private_state_rejects_alias_or_excess_mode",
+        "test_void_accounts.AccountTests.test_unsafe_home_refused",
+        "test_void_accounts.LifecycleTests.test_all_roles_checked_before_mutation",
+        "test_void_accounts.LifecycleTests.test_no_receipt_on_failed_postcondition",
+        "test_void_accounts.LifecycleTests.test_plan_apply_and_verify_only_replay"
+      ],
+      "sha256": "8ea4709493b2289e54089d8db57432e036cdf09f53705b1aac18b855aa7c16a0"
+    },
     "tests/test_windows_job.py": {
       "cases": [
         "test_windows_job.WindowsJobTests.test_closed_descriptor_descendant_is_retired",
