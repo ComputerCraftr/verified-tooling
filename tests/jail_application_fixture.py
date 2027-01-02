@@ -69,6 +69,13 @@ def check() -> None:
                 raise RuntimeError("local SQL control failed")
         finally:
             subprocess.run([*ctl, "-m", "fast", "stop"], check=True, timeout=90)
+    # Deliberately leave an exited same-group grandchild for the VM supervisor.
+    child = os.fork()
+    if child == 0:
+        os._exit(0)
+    status = os.waitid(os.P_PID, child, os.WEXITED | os.WNOWAIT)
+    if status is None or status.si_pid != child or status.si_status != 0:
+        raise RuntimeError("expected a waitable group member")
     with Path("ci-result.json").open("xb") as stream:
         os.fchmod(stream.fileno(), 0o600)
         stream.write(b'{"fixture":true}\n')

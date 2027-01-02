@@ -19,7 +19,7 @@ import threading
 import time
 from typing import Any, Protocol, cast
 
-from . import linux_reaper
+from . import freebsd_reaper, linux_reaper
 
 
 class _ProcessModule(Protocol):
@@ -157,16 +157,17 @@ class _Group:
     def _wait_gone(self) -> None:
         assert self.child is not None
         deadline = time.monotonic() + self.cleanup_seconds
-        while self.probe(pinned=False):
-            if sys.platform == "linux":
-                try:
+        while True:
+            try:
+                # The leader is already waited. Only drain this group's waitable
+                # children, never an unrelated group or a still-pinned leader.
+                if sys.platform == "linux" or freebsd_reaper.owns_children():
                     linux_reaper.drain(self.child.pid)
-                except OSError as error:
-                    raise GroupUnverified(
-                        "cannot reap adopted group members"
-                    ) from error
-                if not self.probe(pinned=False):
-                    break
+            except (OSError, RuntimeError) as error:
+                self.unsafe = True
+                raise GroupUnverified("cannot reap adopted group members") from error
+            if not self.probe(pinned=False):
+                break
             if time.monotonic() >= deadline:
                 self.unsafe = True
                 raise GroupUnverified("child process group did not disappear")

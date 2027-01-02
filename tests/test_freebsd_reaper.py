@@ -2,11 +2,12 @@
 """Native procctl controls run only in an isolated throwaway supervisor."""
 
 import ctypes
+import errno
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from process import freebsd_reaper, python_process
+from process import freebsd_reaper, process_group, python_process
 
 
 class RefusalTests(unittest.TestCase):
@@ -20,6 +21,63 @@ class RefusalTests(unittest.TestCase):
             libc.return_value.procctl.return_value = 0
             freebsd_reaper.acquire()
             self.assertIs(libc.return_value.procctl.argtypes[1], ctypes.c_int64)
+
+    def test_esrch_requires_reaped_empty_forest(self) -> None:
+        for final in (0, 1):
+            with (
+                patch.object(freebsd_reaper, "_owner", os.getpid()),
+                patch.object(freebsd_reaper, "descendants", side_effect=[1, final]),
+                patch.object(
+                    freebsd_reaper,
+                    "_control",
+                    side_effect=ProcessLookupError(errno.ESRCH, "vanished"),
+                ),
+                patch.object(freebsd_reaper, "reap") as reap,
+            ):
+                if final:
+                    with self.assertRaises(ProcessLookupError):
+                        freebsd_reaper.kill()
+                else:
+                    freebsd_reaper.kill()
+                reap.assert_called_once_with()
+        with (
+            patch.object(freebsd_reaper, "_owner", os.getpid()),
+            patch.object(freebsd_reaper, "descendants", return_value=1),
+            patch.object(
+                freebsd_reaper,
+                "_control",
+                side_effect=PermissionError(errno.EPERM, "denied"),
+            ),
+            patch.object(freebsd_reaper, "reap") as reap,
+            self.assertRaises(PermissionError),
+        ):
+            freebsd_reaper.kill()
+        reap.assert_not_called()
+
+    def test_owned_group_wait_requires_actual_absence(self) -> None:
+        group = getattr(process_group, "_Group")(0.01)
+        group.child = Mock(pid=4321, returncode=0)
+        with (
+            patch("sys.platform", "freebsd15"),
+            patch.object(freebsd_reaper, "_owner", os.getpid()),
+            patch.object(freebsd_reaper, "descendants", return_value=1),
+            patch("os.waitpid", side_effect=[(1234, 0), (0, 0)]) as wait,
+            patch.object(group, "probe", return_value=False) as probe,
+        ):
+            group._wait_gone()
+            self.assertEqual(wait.call_count, 2)
+            wait.assert_called_with(-4321, os.WNOHANG)
+            probe.assert_called_once_with(pinned=False)
+        with (
+            patch("sys.platform", "freebsd15"),
+            patch.object(freebsd_reaper, "_owner", 0),
+            patch("os.waitpid") as wait,
+            patch.object(group, "probe", return_value=True),
+            patch("time.monotonic", side_effect=[0, 1]),
+            self.assertRaises(process_group.GroupUnverified),
+        ):
+            group._wait_gone()
+        wait.assert_not_called()
 
     def test_unsupported_platform_refuses(self) -> None:
         with patch("process.freebsd_reaper.sys.platform", "not-freebsd"):

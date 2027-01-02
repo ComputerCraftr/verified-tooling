@@ -98,6 +98,14 @@ def descendants() -> int:
     return int(status.descendants)
 
 
+def owns_children() -> bool:
+    """Only an explicitly acquired and still kernel-owned supervisor can drain."""
+    if _owner != os.getpid():
+        return False
+    descendants()
+    return True
+
+
 def kill() -> None:
     """Signal all current reaper descendants, including changed sessions."""
     _owned()
@@ -107,7 +115,11 @@ def kill() -> None:
     try:
         _control(_KILL, request)
     except OSError as error:
-        if error.errno != errno.ESRCH or descendants():
+        if error.errno != errno.ESRCH:
+            raise
+        # A waitable zombie remains in procctl's count but cannot be signalled.
+        reap()
+        if descendants():
             raise
         return
     if request.failed_pid != -1:
