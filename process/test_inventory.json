@@ -580,7 +580,7 @@
         "test_platform_matrix.PlatformTests.test_published_matrix_distinguishes_guest_from_host",
         "test_platform_matrix.PlatformTests.test_python_cxx_profile_is_bounded_and_has_distinct_prepare"
       ],
-      "sha256": "0dc3524d04009d83adf5254cd1f0ef7849cd82b0fe06769046b3a30e255710d8"
+      "sha256": "e5d20da9cec7b03790b052696fdeef9ff4c6823de021ce867dcc38375213ff78"
     },
     "tests/test_portable_cargo.py": {
       "cases": [

@@ -166,13 +166,10 @@ class PlatformTests(unittest.TestCase):
             }
             for expression, value in replacements.items():
                 script = script.replace(expression, value)
-            script = script.replace(
-                "/usr/local/bin/python3.12", str(root / "python3.12")
-            )
+            script = script.replace("/usr/local/bin/", str(root) + "/")
             result = process.run(
                 ["bash", "-c", script],
-                env=os.environ
-                | {"PATH": f"{root}:/usr/bin:/bin", "TEST_LOG": str(log)},
+                env={"PATH": f"{root}:/usr/bin:/bin", "TEST_LOG": str(log)},
                 capture_output=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
