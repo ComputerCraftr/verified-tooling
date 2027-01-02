@@ -9,14 +9,70 @@ import sys
 import tempfile
 import time
 import unittest
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import patch
 
-from process import guardian_seal, guardian_service
+from process import guardian_seal, guardian_service, linux_guardian, retirement
+from process.role_accounts import Role
 
 
 class PortableGuardianTests(unittest.TestCase):
+    def test_exit_record_binds_forest_contract_to_original_generation(self) -> None:
+        item = guardian_service.Permit(
+            "a" * 64, 2, "boot", 13, 14, "b" * 64, 100, "c" * 64, "d" * 64
+        )
+        claim = linux_guardian.Claim(item.task, item.generation, 1, 1024, 10, 30)
+        fence = linux_guardian.Fence(claim, "boot", 1, 2, 3, 4)
+        raw = json.dumps(asdict(fence), sort_keys=True).encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp)
+            name = claim.name()
+            (store / (name + ".fence")).write_bytes(raw)
+            (store / (name + ".retired")).write_bytes(raw)
+            with patch.object(
+                retirement, "require_protected", wraps=retirement.require_protected
+            ) as guard:
+                guardian_service._exit_record(store, name, item)
+                self.assertEqual(guard.call_count, 1)
+                self.assertEqual(guard.call_args.args[0].generation, item.generation)
+            with self.assertRaises(ValueError):
+                guardian_service._exit_record(store, name, replace(item, generation=3))
+
+    def test_protected_retirement_requires_bound_forest_capability(self) -> None:
+        evidence = retirement.Evidence(
+            Role.PROOF,
+            "a" * 64,
+            2,
+            "b" * 64,
+            "c" * 64,
+            retirement.Capability.LINUX_CGROUP_FOREST,
+        )
+
+        def check(value: retirement.Evidence, role: Role = Role.PROOF) -> None:
+            retirement.require_protected(
+                value,
+                role=role,
+                task="a" * 64,
+                generation=2,
+                request="b" * 64,
+                fence_sha256="c" * 64,
+            )
+
+        check(evidence)
+        for invalid in (
+            replace(evidence, capability=retirement.Capability.PROCESS_GROUP),
+            replace(evidence, role=Role.AGY),
+            replace(evidence, task="d" * 64),
+            replace(evidence, generation=3),
+            replace(evidence, request="d" * 64),
+            replace(evidence, fence_sha256="bad"),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                check(invalid)
+        with self.assertRaises(ValueError):
+            check(evidence, Role.VERIFIER)
+
     def test_sealed_mount_requires_exact_read_only_unsubmounted_root(self) -> None:
         root = Path("/fixture")
         mount = "14 13 7:0 / /fixture ro,nodev,nosuid - squashfs /dev/loop0 ro"

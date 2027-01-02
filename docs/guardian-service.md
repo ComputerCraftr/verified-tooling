@@ -65,6 +65,17 @@ requires quarantine. The supervisor still enforces the last local deadline.
   clears active. On interruption or missing evidence retain the charge and
   follow the shared reconciliation procedure. Never clear active by hand.
 
+The proof role's shared retirement contract requires the exact task,
+generation and request and a verified Linux cgroup-forest fence. A process
+group exit, including a subreaper observation, is not equivalent. The
+contract checks identity and capability only: the caller must authenticate
+the root-owned fence and retired record before constructing its evidence.
+Dispatch must independently enforce that contract at protected scratch and
+capacity release; the guardian review check alone does not enforce those
+release paths. macOS and FreeBSD currently have no equivalent strict forest
+backend in this service. Do not credit process-group cleanup on those systems
+as protected forest retirement; retain the reservation when it is unproven.
+
 ## Proof integration
 
 Keep the fixed locked nc-proof account and its dedicated group. The service

@@ -375,13 +375,15 @@
     },
     "tests/test_guardian_portable.py": {
       "cases": [
+        "test_guardian_portable.PortableGuardianTests.test_exit_record_binds_forest_contract_to_original_generation",
         "test_guardian_portable.PortableGuardianTests.test_peer_credentials_refuse_non_linux",
         "test_guardian_portable.PortableGuardianTests.test_permit_refuses_changed_owner_request_or_deadline",
+        "test_guardian_portable.PortableGuardianTests.test_protected_retirement_requires_bound_forest_capability",
         "test_guardian_portable.PortableGuardianTests.test_sealed_mount_requires_exact_read_only_unsubmounted_root",
         "test_guardian_portable.PortableGuardianTests.test_tree_digest_keeps_sorted_postorder_and_refuses_aliases",
         "test_guardian_portable.PortableGuardianTests.test_unprivileged_process_cannot_issue_permit"
       ],
-      "sha256": "078859ec986ff63a790870e46eb19df412fcceddc63f554bd3b4c6cc5cb4a94c"
+      "sha256": "3a7b8455ace1055a5496c45bf60fe2f6a61664ab5535d5101fc9476ca34ed71d"
     },
     "tests/test_guardian_proof.py": {
       "cases": [

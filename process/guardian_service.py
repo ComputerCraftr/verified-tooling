@@ -17,7 +17,7 @@ import sys
 import time
 import tempfile
 from dataclasses import replace
-from . import guardian_seal
+from . import guardian_seal, retirement
 from .role_accounts import Account, Role
 
 from . import linux_guardian as guardian
@@ -330,6 +330,21 @@ def _exit_record(store: Path, name: str, item: Permit) -> bytes:
         or json.dumps(asdict(fence), sort_keys=True).encode() != raw
     ):
         raise ValueError("wrong retirement identity")
+    retirement.require_protected(
+        retirement.Evidence(
+            Role.PROOF,
+            claim.task,
+            claim.generation,
+            item.request,
+            hashlib.sha256(raw).hexdigest(),
+            retirement.Capability.LINUX_CGROUP_FOREST,
+        ),
+        role=Role.PROOF,
+        task=item.task,
+        generation=item.generation,
+        request=item.request,
+        fence_sha256=hashlib.sha256(raw).hexdigest(),
+    )
     return _execution_identity(item, raw)
 
 
