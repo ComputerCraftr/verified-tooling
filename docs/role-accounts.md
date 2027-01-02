@@ -1,10 +1,19 @@
 # Role account API
 
-`process.role_accounts.parse` validates the supported policy shape and numeric
-identities. `Account.verify()` checks the system account against its role,
-including the matching private GID. Neither operation creates accounts or
-proves process retirement. A caller must separately establish policy
-provenance, exclusive use and the required [retirement evidence](linux-guardian.md#retirement).
+`process.role_accounts.parse(data)` accepts UTF-8 JSON bytes. It checks
+that the controller and every persistent role have distinct positive IDs,
+rejects duplicate or unknown keys and returns one `Account` per role.
+The controller is checked for collisions but is absent from the result.
+
+`Account(role, uid, gid)` requires positive integers. A persistent `Role`
+requires equal numeric UID and GID. A disposable `GuestRole` may have
+different numbers. In both cases `Account.verify()` checks user and group
+lookups in both directions, home, shell, private primary group and absence
+of supplementary groups. The caller must check password locking separately.
+
+Neither parsing nor verification creates accounts or proves process
+retirement. The caller must establish policy provenance, exclusive use
+and the required [retirement evidence](linux-guardian.md#retirement).
 See the [identity design reference](guardian-donor.md).
 
 The current `process.void_accounts` adapter accepts a fixed set of roles
