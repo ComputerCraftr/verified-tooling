@@ -11,6 +11,10 @@ inputs:
     required: false
     default: "3.12"
     description: Reviewed guest Python profile (3.12 or 3.13 with bash)
+  toolchain:
+    required: false
+    default: rust
+    description: Reviewed guest toolchain (rust or python-cxx)
   cache-writer-repository:
     required: false
     default: ""
@@ -29,12 +33,18 @@ runs:
         GUEST_RELEASE: ${{ inputs.release }}
         GUEST_ARCH: ${{ inputs.arch }}
         GUEST_PYTHON: ${{ inputs.python }}
+        GUEST_TOOLCHAIN: ${{ inputs.toolchain }}
         CACHE_WRITER_REPOSITORY: ${{ inputs.cache-writer-repository }}
       run: |
         set -eu
         case "$GUEST_RELEASE" in 14.5|15.1) ;; *) exit 1 ;; esac
         case "$GUEST_ARCH" in x86_64) ;; *) exit 1 ;; esac
         case "$GUEST_PYTHON" in 3.12|3.13) ;; *) exit 1 ;; esac
+        case "$GUEST_TOOLCHAIN" in
+          rust) ;;
+          python-cxx) [[ "$GUEST_RELEASE" == 15.1 && "$GUEST_PYTHON" == 3.12 ]] || exit 1 ;;
+          *) exit 1 ;;
+        esac
         if [[ -n "$CACHE_WRITER_REPOSITORY" && ! "$CACHE_WRITER_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
           exit 1
         fi
@@ -52,11 +62,12 @@ runs:
         copyback: "false"
         disable-cache: ${{ steps.profile.outputs.cache-write != 'true' }}
         cache-after-prepare: ${{ steps.profile.outputs.cache-write == 'true' }}
-        cache-after-prepare-key-suffix: freebsd-${{ inputs.release }}-${{ inputs.arch }}-rust-git-rsync-py${{ inputs.python == '3.13' && '313-bash' || '312' }}-v4-${{ github.ref == 'refs/heads/main' && 'main' || 'validation' }}
+        cache-after-prepare-key-suffix: freebsd-${{ inputs.release }}-${{ inputs.arch }}-${{ inputs.toolchain == 'python-cxx' && 'python-cxx' || 'rust' }}-git-rsync-py${{ inputs.python == '3.13' && '313-bash' || '312' }}-v4-${{ github.ref == 'refs/heads/main' && 'main' || 'validation' }}
         prepare: |
           set -eu
           test -z "${GITHUB_TOKEN:-}"
-          env ASSUME_ALWAYS_YES=yes pkg install -y git rust rsync ${{ inputs.python == '3.13' && 'python313 bash' || 'python312 py312-pip' }}
+          env ASSUME_ALWAYS_YES=yes pkg install -y git ${{ inputs.toolchain == 'rust' && 'rust' || '' }} rsync ${{ inputs.python == '3.13' && 'python313 bash' || 'python312 py312-pip' }}
+          ${{ inputs.toolchain == 'python-cxx' && 'command -v clang++' || ':' }}
           /usr/local/bin/python${{ inputs.python == '3.13' && '3.13' || '3.12' }} -c 'import sys; assert sys.version_info[:2] == (3, ${{ inputs.python == '3.13' && '13' || '12' }})'
           if ! command -v python3 >/dev/null; then
             ln -s /usr/local/bin/python${{ inputs.python == '3.13' && '3.13' || '3.12' }} /usr/local/bin/python3

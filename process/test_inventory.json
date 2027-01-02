@@ -577,9 +577,10 @@
         "test_platform_matrix.PlatformTests.test_action_profile_validation_and_fixed_commands",
         "test_platform_matrix.PlatformTests.test_only_exact_locked_archives_round_trip",
         "test_platform_matrix.PlatformTests.test_prepared_cache_writer_requires_reviewed_repository",
-        "test_platform_matrix.PlatformTests.test_published_matrix_distinguishes_guest_from_host"
+        "test_platform_matrix.PlatformTests.test_published_matrix_distinguishes_guest_from_host",
+        "test_platform_matrix.PlatformTests.test_python_cxx_profile_is_bounded_and_has_distinct_prepare"
       ],
-      "sha256": "7b618dd574e6bc8431d730169780c4f4d8d95ea3ba13a231817d5f55c3b30a87"
+      "sha256": "0dc3524d04009d83adf5254cd1f0ef7849cd82b0fe06769046b3a30e255710d8"
     },
     "tests/test_portable_cargo.py": {
       "cases": [

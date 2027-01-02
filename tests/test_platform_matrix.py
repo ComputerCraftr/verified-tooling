@@ -56,6 +56,7 @@ class PlatformTests(unittest.TestCase):
         )
         inputs = cast(dict[str, Any], action["inputs"])
         self.assertEqual(inputs["python"]["default"], "3.12")
+        self.assertEqual(inputs["toolchain"]["default"], "rust")
         steps = cast(dict[str, Any], action["runs"])["steps"]
         script = steps[0]["run"]
         for release, arch, python, expected in (
@@ -76,6 +77,7 @@ class PlatformTests(unittest.TestCase):
                         "GUEST_RELEASE": release,
                         "GUEST_ARCH": arch,
                         "GUEST_PYTHON": python,
+                        "GUEST_TOOLCHAIN": "rust",
                         "CACHE_WRITER_REPOSITORY": "",
                         "GITHUB_OUTPUT": output.name,
                     },
@@ -89,6 +91,95 @@ class PlatformTests(unittest.TestCase):
         self.assertNotIn("py313-pip", config["prepare"])
         self.assertIn("python312 py312-pip", config["prepare"])
         self.assertNotIn("${{ inputs.python }}", config["prepare"])
+
+    def test_python_cxx_profile_is_bounded_and_has_distinct_prepare(self) -> None:
+        path = (
+            Path(__file__).resolve().parents[1] / ".github/actions/freebsd/action.yml"
+        )
+        action = cast(
+            dict[str, Any], yaml.load(path.read_bytes(), Loader=yaml.BaseLoader)
+        )
+        steps = action["runs"]["steps"]
+        for release, arch, python, toolchain, expected in (
+            ("15.1", "x86_64", "3.12", "python-cxx", 0),
+            ("14.5", "x86_64", "3.12", "python-cxx", 1),
+            ("15.1", "x86_64", "3.13", "python-cxx", 1),
+            ("15.1", "arm64", "3.12", "python-cxx", 1),
+            ("15.1", "x86_64", "3.12", "python-cxx;id", 1),
+        ):
+            with tempfile.NamedTemporaryFile() as output:
+                result = process.run(
+                    ["bash", "-c", steps[0]["run"]],
+                    env=os.environ
+                    | {
+                        "GUEST_RELEASE": release,
+                        "GUEST_ARCH": arch,
+                        "GUEST_PYTHON": python,
+                        "GUEST_TOOLCHAIN": toolchain,
+                        "CACHE_WRITER_REPOSITORY": "",
+                        "GITHUB_OUTPUT": output.name,
+                    },
+                    capture_output=True,
+                )
+            self.assertEqual(result.returncode, expected)
+        config = steps[1]["with"]
+        key = config["cache-after-prepare-key-suffix"]
+        self.assertIn("inputs.toolchain == 'python-cxx' && 'python-cxx' || 'rust'", key)
+        for toolchain in ("rust", "python-cxx"):
+            rendered = key
+            for expression, value in {
+                "${{ inputs.release }}": "15.1",
+                "${{ inputs.arch }}": "x86_64",
+                "${{ inputs.toolchain == 'python-cxx' && 'python-cxx' || 'rust' }}": toolchain,
+                "${{ inputs.python == '3.13' && '313-bash' || '312' }}": "312",
+                "${{ github.ref == 'refs/heads/main' && 'main' || 'validation' }}": "main",
+            }.items():
+                rendered = rendered.replace(expression, value)
+            self.assertEqual(
+                rendered, f"freebsd-15.1-x86_64-{toolchain}-git-rsync-py312-v4-main"
+            )
+        self.assertIn("inputs.toolchain == 'rust' && 'rust' || ''", config["prepare"])
+        self.assertIn(
+            "inputs.toolchain == 'python-cxx' && 'command -v clang++' || ':'",
+            config["prepare"],
+        )
+        self.assertNotIn("${{ inputs.toolchain }}", config["prepare"])
+        # Exercise the rendered fixed commands without a guest or package changes.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            log = root / "packages"
+            for name, body in (
+                ("pkg", 'printf "%s\\n" "$*" >> "$TEST_LOG"'),
+                ("python3.12", "exit 0"),
+                ("clang++", "exit 0"),
+            ):
+                executable = root / name
+                executable.write_text("#!/bin/sh\n" + body + "\n")
+                executable.chmod(0o700)
+            script = config["prepare"]
+            replacements = {
+                "${{ inputs.toolchain == 'rust' && 'rust' || '' }}": "",
+                "${{ inputs.python == '3.13' && 'python313 bash' || 'python312 py312-pip' }}": "python312 py312-pip",
+                "${{ inputs.toolchain == 'python-cxx' && 'command -v clang++' || ':' }}": "command -v clang++",
+                "${{ inputs.python == '3.13' && '3.13' || '3.12' }}": "3.12",
+                "${{ inputs.python == '3.13' && '13' || '12' }}": "12",
+            }
+            for expression, value in replacements.items():
+                script = script.replace(expression, value)
+            script = script.replace(
+                "/usr/local/bin/python3.12", str(root / "python3.12")
+            )
+            result = process.run(
+                ["bash", "-c", script],
+                env=os.environ
+                | {"PATH": f"{root}:/usr/bin:/bin", "TEST_LOG": str(log)},
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                log.read_text().splitlines(),
+                ["install -y git rsync python312 py312-pip", "clean -ay"],
+            )
 
     def test_prepared_cache_writer_requires_reviewed_repository(self) -> None:
         path = (
@@ -136,6 +227,7 @@ class PlatformTests(unittest.TestCase):
                         "GUEST_RELEASE": "15.1",
                         "GUEST_ARCH": "x86_64",
                         "GUEST_PYTHON": "3.12",
+                        "GUEST_TOOLCHAIN": "rust",
                         "CACHE_WRITER_REPOSITORY": trusted,
                         "GITHUB_REPOSITORY": repository,
                         "GITHUB_EVENT_NAME": event,
