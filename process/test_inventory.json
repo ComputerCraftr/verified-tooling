@@ -357,13 +357,14 @@
         "test_freebsd_reaper.NativeTests.test_changed_session_is_retired",
         "test_freebsd_reaper.NativeTests.test_existing_child_is_refused",
         "test_freebsd_reaper.RefusalTests.test_esrch_requires_reaped_empty_forest",
+        "test_freebsd_reaper.RefusalTests.test_missing_waitid_refused_before_procctl",
         "test_freebsd_reaper.RefusalTests.test_owned_group_wait_requires_actual_absence",
         "test_freebsd_reaper.RefusalTests.test_unowned_group_cannot_be_supplied",
         "test_freebsd_reaper.RefusalTests.test_unowned_operations_refuse",
         "test_freebsd_reaper.RefusalTests.test_unsupported_platform_refuses",
         "test_freebsd_reaper.RefusalTests.test_versioned_platform_and_procctl_id_width"
       ],
-      "sha256": "fe9c30bd082fec78eaaaac6f83a1b6b1d505044ce43da07393781cfc0af30e29"
+      "sha256": "5277ac2d93cf41e13aa6ca9cfd8afb376a5eb38c4b7d74f16bab9ec299640f7b"
     },
     "tests/test_git_snapshot.py": {
       "cases": [

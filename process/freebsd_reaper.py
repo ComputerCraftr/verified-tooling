@@ -6,6 +6,7 @@ this supervisor exits, its descendants are reassigned to its own reaper.
 Never use this module to authorize protected-lease release.
 """
 
+from collections.abc import Callable
 import ctypes
 import errno
 import os
@@ -78,8 +79,11 @@ def acquire() -> None:
         raise NotImplementedError("FreeBSD procctl is required")
     if _owner or threading.active_count() != 1:
         raise RuntimeError("reaper requires exclusive single-threaded ownership")
+    if not callable(getattr(os, "waitid", None)):
+        raise NotImplementedError("non-reaping waitid is required")
+    wait: Callable[[int, int, int], object] = vars(os)["waitid"]
     try:
-        os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        wait(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
     except ChildProcessError:
         pass
     else:

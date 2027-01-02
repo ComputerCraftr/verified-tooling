@@ -79,6 +79,17 @@ class RefusalTests(unittest.TestCase):
             group._wait_gone()
         wait.assert_not_called()
 
+    def test_missing_waitid_refused_before_procctl(self) -> None:
+        with (
+            patch.object(freebsd_reaper, "supported_platform", return_value=True),
+            patch.object(freebsd_reaper, "_owner", 0),
+            patch.object(os, "waitid", None, create=True),
+            patch.object(freebsd_reaper, "_control") as control,
+            self.assertRaisesRegex(NotImplementedError, "waitid"),
+        ):
+            freebsd_reaper.acquire()
+        control.assert_not_called()
+
     def test_unsupported_platform_refuses(self) -> None:
         with patch("process.freebsd_reaper.sys.platform", "not-freebsd"):
             with self.assertRaises(NotImplementedError):
