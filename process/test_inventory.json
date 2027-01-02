@@ -339,7 +339,7 @@
         "test_freebsd_application.ApplicationTests.test_ruleset_selection_rejects_malformed_inventory",
         "test_freebsd_application.ApplicationTests.test_tree_cleanup_never_follows_a_symlink"
       ],
-      "sha256": "9a5787d2d9452a6989a1f76b1c54947cd815e3210d6478f202f75c121f3ecf0a"
+      "sha256": "4eafdac486b48412ecc1ce24940d9bc9e46c159b64de4cb1c9cc41ae72229efd"
     },
     "tests/test_freebsd_jail.py": {
       "cases": [
@@ -546,7 +546,7 @@
         "test_guest_dependencies.GuestDependenciesTests.test_unprivileged_tool_environment",
         "test_guest_dependencies.GuestDependenciesTests.test_untrusted_platform_fails_before_process_or_staging"
       ],
-      "sha256": "be1aa6afd0ba633d18a570d25a98f992fc09f386f24cbea29ef6f653eef6f727"
+      "sha256": "0f78b0f7da9040910dfa1eb00535f6e283aa3c99753c967daeef84e6b2a17bd9"
     },
     "tests/test_guest_transport.py": {
       "cases": [

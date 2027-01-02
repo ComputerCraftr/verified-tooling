@@ -30,6 +30,15 @@ def check() -> None:
         != "9.10.3"
     ):
         raise RuntimeError("unverified guest package query")
+    if (
+        subprocess.check_output(["/usr/bin/locale", "charmap"], timeout=10).strip()
+        != b"UTF-8"
+    ):
+        raise RuntimeError("missing jailed UTF-8 locale")
+    if subprocess.check_output(
+        ["ghc", "-e", "putStrLn [toEnum 187]"], timeout=90
+    ) != "»\n".encode("utf-8"):
+        raise RuntimeError("jailed GHC character encoding mismatch")
     for name in ("ghc", "ghc-pkg", "stack", "node", "npm", "pg_ctl", "psql"):
         subprocess.run([name, "--version"], timeout=60, check=True)
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:

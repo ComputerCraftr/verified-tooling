@@ -192,6 +192,8 @@ class GuestDependenciesTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "posix", "POSIX account controls")
     def test_unprivileged_tool_environment(self) -> None:
         env = deps.tool_environment()
+        self.assertEqual(env["LC_ALL"], "en_US.UTF-8")
+        self.assertEqual(env["LANG"], env["LC_ALL"])
         self.assertEqual(env["npm_config_globalconfig"], "/var/empty/guest.npmrc")
         self.assertNotEqual(
             env["npm_config_globalconfig"], env["npm_config_userconfig"]

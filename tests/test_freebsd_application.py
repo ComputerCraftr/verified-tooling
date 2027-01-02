@@ -155,6 +155,9 @@ class ApplicationTests(unittest.TestCase):
                 events.append("prepare")
 
             def launch(argv: tuple[str, ...], **kwargs: object) -> int:
+                self.assertIn("LC_ALL=en_US.UTF-8", argv)
+                self.assertIn("LANG=en_US.UTF-8", argv)
+                self.assertIn("/usr/share", getattr(application, "_SYSTEM"))
                 self.assertEqual(
                     argv[-1],
                     "cd /work && exec /usr/local/bin/python3.12 -B -m ci_freebsd",

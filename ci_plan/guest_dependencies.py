@@ -80,9 +80,10 @@ _COMMANDS = (
     ),
 )
 _WRAPPER = (
-    "import os,sys\nu=int(sys.argv[1]); g=int(sys.argv[2])\n"
+    "import locale,os,sys\nu=int(sys.argv[1]); g=int(sys.argv[2])\n"
     "if not (os.getuid()==os.geteuid()==u and os.getgid()==os.getegid()==g "
     "and set(os.getgroups()) <= {g}): raise SystemExit('unprivileged identity mismatch')\n"
+    "if locale.setlocale(locale.LC_ALL, '') != 'en_US.UTF-8' or locale.getencoding() != 'UTF-8': raise SystemExit('invalid dependency locale')\n"
     "os.execve(sys.argv[3],sys.argv[3:],dict(os.environ))"
 )
 
@@ -245,7 +246,8 @@ def tool_environment() -> dict[str, str]:
         "USER": "simpletickets-ci",
         "LOGNAME": "simpletickets-ci",
         "TMPDIR": "/tmp",
-        "LC_ALL": "C",
+        "LC_ALL": "en_US.UTF-8",
+        "LANG": "en_US.UTF-8",
         "STACK_ROOT": str(home / ".stack"),
         "npm_config_cache": str(home / ".npm"),
         "npm_config_userconfig": "/dev/null",
@@ -291,6 +293,8 @@ def verify_toolchain(env: dict[str, str], uid: int, gid: int) -> dict[str, str]:
     )
     if python_version.strip() != "3.12":
         raise ValueError("guest Python version mismatch")
+    if version(["/usr/bin/locale", "charmap"]) != "UTF-8":
+        raise ValueError("guest does not provide the required UTF-8 locale")
     for name, expected in _PACKAGES.items():
         actual = version(["/usr/sbin/pkg", "query", "%v", name])
         if actual.strip() != expected:
@@ -413,6 +417,7 @@ def prepare(
         "inputs": dict(sorted(expected.items())),
         "tools": tools,
         "system": platform.release(),
+        "locale": env["LC_ALL"],
         "arch": platform.machine(),
         "uid": uid,
         "gid": gid,

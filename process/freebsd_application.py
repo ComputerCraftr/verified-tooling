@@ -574,6 +574,8 @@ def run_application(
             "-i",
             "HOME=/home/simpletickets-ci",
             "TMPDIR=/tmp",
+            "LC_ALL=en_US.UTF-8",
+            "LANG=en_US.UTF-8",
             "STACK_ROOT=/home/simpletickets-ci/.stack",
             "npm_config_cache=/home/simpletickets-ci/.npm",
             "PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin",
