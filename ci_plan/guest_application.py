@@ -229,6 +229,9 @@ def canary() -> None:
         archive.addfile(item, io.BytesIO(fixture))
 
     def install(uid: int, gid: int) -> None:
+        from .guest_dependencies import tool_environment, verify_toolchain
+
+        verify_toolchain(tool_environment(), uid, gid)
         os.chown("/work", uid, gid)
         materialize(stream.getvalue(), uid, gid)
 

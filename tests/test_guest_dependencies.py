@@ -177,12 +177,45 @@ class GuestDependenciesTests(unittest.TestCase):
                 (root / "stack.yaml").write_bytes(b"changed")
                 with self.assertRaises(ValueError):
                     deps.verify_staged_inputs(files)
+                (root / "stack.yaml").unlink()
+                os.mkfifo(root / "stack.yaml")
+                with self.assertRaises(ValueError):
+                    deps.verify_staged_inputs(files)
+                (root / "stack.yaml").unlink()
                 (root / "stack.yaml").write_bytes(files["stack.yaml"])
                 (root / "app/main.hs").unlink()
                 (root / "app").rmdir()
                 (root / "app").symlink_to(root / "test", target_is_directory=True)
                 with self.assertRaises(OSError):
                     deps.verify_staged_inputs(files)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX account controls")
+    def test_unprivileged_tool_environment(self) -> None:
+        env = deps.tool_environment()
+        self.assertEqual(env["npm_config_globalconfig"], "/var/empty/guest.npmrc")
+        self.assertNotEqual(
+            env["npm_config_globalconfig"], env["npm_config_userconfig"]
+        )
+        with self.assertRaises(ValueError):
+            deps.verify_toolchain(env, 0, 77)
+        with (
+            patch("ci_plan.guest_dependencies._trusted_tool", return_value="a" * 64),
+            patch("ci_plan.guest_dependencies._module") as module,
+        ):
+            command = module.return_value.check_output
+            command.return_value = "invalid"
+            with self.assertRaisesRegex(ValueError, "Python version"):
+                deps.verify_toolchain(env, 77, 78)
+            options = command.call_args.kwargs
+            self.assertEqual(
+                (
+                    options["user"],
+                    options["group"],
+                    options["extra_groups"],
+                    options["cwd"],
+                ),
+                (77, 78, [], "/"),
+            )
 
     @unittest.skipUnless(os.name == "posix", "POSIX account controls")
     def test_fixed_unprivileged_commands_and_environment(self) -> None:
@@ -242,7 +275,7 @@ class GuestDependenciesTests(unittest.TestCase):
                     "ci_plan.guest_dependencies.source_inputs",
                     return_value=("a" * 40, "b" * 40, "c" * 40, {}),
                 ),
-                patch("ci_plan.guest_dependencies._toolchain", return_value={}),
+                patch("ci_plan.guest_dependencies.verify_toolchain", return_value={}),
                 patch("ci_plan.guest_dependencies._stage"),
                 patch("ci_plan.guest_dependencies.verify_staged_inputs"),
             ):

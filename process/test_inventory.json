@@ -543,9 +543,10 @@
         "test_guest_dependencies.GuestDependenciesTests.test_fixed_unprivileged_commands_and_environment",
         "test_guest_dependencies.GuestDependenciesTests.test_npm_registry_and_bundled_integrity_fail_closed",
         "test_guest_dependencies.GuestDependenciesTests.test_staged_inputs_reject_changed_file_and_linked_parent",
+        "test_guest_dependencies.GuestDependenciesTests.test_unprivileged_tool_environment",
         "test_guest_dependencies.GuestDependenciesTests.test_untrusted_platform_fails_before_process_or_staging"
       ],
-      "sha256": "fec9df9f4e40f943a823b73caa37e9d4edd5104173678efe3ba09ffd8c6b330b"
+      "sha256": "be1aa6afd0ba633d18a570d25a98f992fc09f386f24cbea29ef6f653eef6f727"
     },
     "tests/test_guest_transport.py": {
       "cases": [

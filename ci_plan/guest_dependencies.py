@@ -236,35 +236,69 @@ def _trusted_tool(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _toolchain(env: dict[str, str]) -> dict[str, str]:
+def tool_environment() -> dict[str, str]:
+    """The npm global and user configurations must have distinct empty paths."""
+    home = Path("/home/simpletickets-ci")
+    return {
+        "PATH": "/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin",
+        "HOME": str(home),
+        "USER": "simpletickets-ci",
+        "LOGNAME": "simpletickets-ci",
+        "TMPDIR": "/tmp",
+        "LC_ALL": "C",
+        "STACK_ROOT": str(home / ".stack"),
+        "npm_config_cache": str(home / ".npm"),
+        "npm_config_userconfig": "/dev/null",
+        "npm_config_globalconfig": "/var/empty/guest.npmrc",
+        "npm_config_registry": "https://registry.npmjs.org/",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+
+
+def verify_toolchain(env: dict[str, str], uid: int, gid: int) -> dict[str, str]:
     process = _module("process.python_process")
+    if (
+        type(uid) is not int
+        or type(gid) is not int
+        or min(uid, gid) <= 0
+        or env != tool_environment()
+    ):
+        raise ValueError("expected dedicated guest user")
+
+    def version(command: list[str]) -> str:
+        output: str = process.check_output(
+            command,
+            text=True,
+            env=env,
+            timeout=30,
+            cwd="/",
+            user=uid,
+            group=gid,
+            extra_groups=[],
+        )
+        return output.strip()
 
     result: dict[str, str] = {}
-    for name in ("/usr/sbin/pkg", "/usr/bin/su", "/usr/local/bin/python3.12"):
+    for name in ("/usr/local/bin/pkg", "/usr/bin/su", "/usr/local/bin/python3.12"):
         result[name] = _trusted_tool(Path(name))
-    python_version = process.check_output(
+    python_version = version(
         [
             "/usr/local/bin/python3.12",
             "-IB",
             "-c",
             "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')",
         ],
-        text=True,
-        env=env,
-        timeout=30,
     )
     if python_version.strip() != "3.12":
         raise ValueError("guest Python version mismatch")
     for name, expected in _PACKAGES.items():
-        actual: str = process.check_output(
-            ["/usr/sbin/pkg", "query", "%v", name], text=True, env=env, timeout=30
-        )
+        actual = version(["/usr/local/bin/pkg", "query", "%v", name])
         if actual.strip() != expected:
             raise ValueError("guest package version mismatch")
         result["package:" + name] = expected
     for name, (flag, expected) in _TOOLS.items():
         digest = _trusted_tool(Path(name))
-        actual = process.check_output([name, flag], text=True, env=env, timeout=30)
+        actual = version([name, flag])
         if actual.strip() != expected:
             raise ValueError("guest tool version mismatch")
         result[name] = digest
@@ -305,7 +339,11 @@ def verify_staged_inputs(files: Mapping[str, bytes]) -> None:
                     )
                     os.close(directory)
                     directory = next_fd
-                fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory)
+                fd = os.open(
+                    parts[-1],
+                    os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                    dir_fd=directory,
+                )
                 with os.fdopen(fd, "rb") as stream:
                     info = os.fstat(stream.fileno())
                     if (
@@ -361,21 +399,8 @@ def prepare(
         raise ValueError("preparation reaper is not empty")
     expected = dict(expected_inputs)
     revision, tree, tooling, files = source_inputs(source, expected)
-    env = {
-        "PATH": "/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin",
-        "HOME": str(home),
-        "USER": role.value,
-        "LOGNAME": role.value,
-        "TMPDIR": "/tmp",
-        "LC_ALL": "C",
-        "STACK_ROOT": str(home / ".stack"),
-        "npm_config_cache": str(home / ".npm"),
-        "npm_config_userconfig": "/dev/null",
-        "npm_config_globalconfig": "/dev/null",
-        "npm_config_registry": "https://registry.npmjs.org/",
-        "GIT_TERMINAL_PROMPT": "0",
-    }
-    tools = _toolchain(env)
+    env = tool_environment()
+    tools = verify_toolchain(env, uid, gid)
     freebsd_reaper.reap()
     if freebsd_reaper.descendants():
         raise ValueError("source or tool preflight retained descendants")
