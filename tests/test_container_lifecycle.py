@@ -10,6 +10,7 @@ from process.container_lifecycle import (
     ContainerIdentity,
     observe,
     stop_owned,
+    verify_terminal,
 )
 
 
@@ -27,6 +28,44 @@ class DockerLifecycleTests(unittest.TestCase):
                 }
             ]
         )
+
+    def test_terminal_receipt_requires_exact_success_and_identity(self) -> None:
+        cid = "a" * 64
+        state: dict[str, object] = {
+            "Running": False,
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": False,
+            "Error": "",
+        }
+        entry: dict[str, object] = {
+            "Id": cid,
+            "Config": {"Labels": {"run.id": "job-1", "purpose": "test"}},
+            "State": state,
+        }
+        labels = {"run.id": "job-1", "purpose": "test"}
+        verify_terminal(cid, labels, json.dumps([entry]), "0\n")
+        for field, value in (
+            ("Running", True),
+            ("Status", "dead"),
+            ("ExitCode", 1),
+            ("ExitCode", False),
+            ("OOMKilled", True),
+            ("Error", "failed"),
+        ):
+            changed = entry | {"State": state | {field: value}}
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                verify_terminal(cid, labels, json.dumps([changed]), "0")
+        for wrong_cid, wrong_labels, wait in (
+            ("b" * 64, labels, "0"),
+            (cid, {"run.id": "other"}, "0"),
+            (cid, labels, "1"),
+            (cid, {}, "0"),
+        ):
+            with self.assertRaises(ValueError):
+                verify_terminal(wrong_cid, wrong_labels, json.dumps([entry]), wait)
+        with self.assertRaises(ValueError):
+            verify_terminal(cid, labels, '[{"Id":"x","Id":"y"}]', "0")
 
     def test_terminal_and_absent_require_same_engine_twice(self) -> None:
         with patch(

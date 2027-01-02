@@ -264,6 +264,18 @@
       ],
       "sha256": "f99f86249b27dc98446a0082a33f121e9816fca0d3a746ef375657df636d5c10"
     },
+    "tests/test_container_action.py": {
+      "cases": [
+        "test_container_action.ContainerActionTests.test_archive_rejects_links_and_traversal",
+        "test_container_action.ContainerActionTests.test_changed_built_image_fails_before_launch",
+        "test_container_action.ContainerActionTests.test_cleanup_refuses_paths_outside_runner_temp",
+        "test_container_action.ContainerActionTests.test_invalid_mode_or_cache_write_refused_before_git",
+        "test_container_action.ContainerActionTests.test_isolated_run_binds_image_identity_and_retires",
+        "test_container_action.ContainerActionTests.test_termination_stops_only_the_observed_container_and_fails",
+        "test_container_action.ContainerActionTests.test_unverified_absence_after_removal_fails_closed"
+      ],
+      "sha256": "fe3e7aae2f2b0cc44002e5d41dd6c0c1fb70881569592a0dd9c5cf52251382c0"
+    },
     "tests/test_container_lifecycle.py": {
       "cases": [
         "test_container_lifecycle.DockerLifecycleTests.test_created_and_running_are_not_terminal",
@@ -272,9 +284,10 @@
         "test_container_lifecycle.DockerLifecycleTests.test_only_bound_scheduler_run_can_be_stopped",
         "test_container_lifecycle.DockerLifecycleTests.test_terminal_and_absent_require_same_engine_twice",
         "test_container_lifecycle.DockerLifecycleTests.test_terminal_exit_and_ambiguous_listing_are_unverified",
+        "test_container_lifecycle.DockerLifecycleTests.test_terminal_receipt_requires_exact_success_and_identity",
         "test_container_lifecycle.DockerLifecycleTests.test_wrong_label_missing_engine_and_lost_cid_fail_closed"
       ],
-      "sha256": "28ff00e60b31e62f54e01e964320e14f04700c0612b00332b64a8aa8891a46c5"
+      "sha256": "ac8f78cee945ca7ce36a8ec9d567617876fe7be2c2fa5df2469633e45715d498"
     },
     "tests/test_dynamic_fixtures.py": {
       "cases": [

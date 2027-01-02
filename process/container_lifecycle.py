@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -40,6 +41,64 @@ class ContainerIdentity:
             raise ValueError("invalid Docker label key")
         if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", self.label_value):
             raise ValueError("invalid Docker label value")
+
+
+def verify_terminal(
+    container_id: str,
+    labels: Mapping[str, str],
+    inspected: str,
+    waited: str,
+) -> None:
+    """Validate a successful terminal observation already bound to its engine."""
+    if (
+        re.fullmatch(r"[0-9a-f]{64}", container_id) is None
+        or not labels
+        or any(
+            type(key) is not str
+            or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", key)
+            or type(value) is not str
+            or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", value)
+            for key, value in labels.items()
+        )
+        or waited.strip() != "0"
+    ):
+        raise ValueError("invalid container terminal identity or wait status")
+
+    def unique(items: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError("duplicate container inspection key")
+            result[key] = value
+        return result
+
+    raw: object = json.loads(inspected, object_pairs_hook=unique)
+    if not isinstance(raw, list):
+        raise ValueError("invalid container inspection")
+    entries = cast(list[object], raw)
+    if len(entries) != 1 or not isinstance(entries[0], dict):
+        raise ValueError("invalid container inspection")
+    entry = cast(dict[str, object], entries[0])
+    config, state = entry.get("Config"), entry.get("State")
+    if not isinstance(config, dict) or not isinstance(state, dict):
+        raise ValueError("invalid container configuration or state")
+    found = cast(dict[str, object], config).get("Labels")
+    state = cast(dict[str, object], state)
+    if (
+        entry.get("Id") != container_id
+        or not isinstance(found, dict)
+        or any(
+            cast(dict[str, object], found).get(key) != value
+            for key, value in labels.items()
+        )
+        or state.get("Running") is not False
+        or state.get("Status") != "exited"
+        or type(state.get("ExitCode")) is not int
+        or state.get("ExitCode") != 0
+        or state.get("OOMKilled") is not False
+        or state.get("Error") != ""
+    ):
+        raise ValueError("container did not exit successfully")
 
 
 def _inspect(

@@ -1,0 +1,73 @@
+name: Source-bound container build
+description: Build a reviewed source image and optionally run its fixed isolated test entrypoint
+inputs:
+  mode:
+    required: true
+    description: build-only or isolated-user-test
+  dockerfile:
+    required: true
+    description: Tracked Dockerfile path within the checkout
+  tag:
+    required: true
+    description: Local image tag
+  cache-scope:
+    required: true
+    description: Build cache scope
+  cache-write:
+    required: true
+    description: Whether the trusted build-only caller may save cache
+runs:
+  using: composite
+  steps:
+    - name: Validate source and prepare context
+      id: prepared
+      shell: bash
+      env:
+        CI_CONTAINER_MODE: ${{ inputs.mode }}
+        CI_CONTAINER_FILE: ${{ inputs.dockerfile }}
+        CI_CONTAINER_TAG: ${{ inputs.tag }}
+        CI_CONTAINER_SCOPE: ${{ inputs.cache-scope }}
+        CI_CONTAINER_WRITE: ${{ inputs.cache-write }}
+      run: >-
+        env -i HOME="$HOME" PATH="$PATH" GITHUB_SHA="$GITHUB_SHA"
+        GITHUB_WORKSPACE="$GITHUB_WORKSPACE" GITHUB_OUTPUT="$GITHUB_OUTPUT"
+        RUNNER_TEMP="$RUNNER_TEMP" CI_CONTAINER_MODE="$CI_CONTAINER_MODE"
+        CI_CONTAINER_FILE="$CI_CONTAINER_FILE" CI_CONTAINER_TAG="$CI_CONTAINER_TAG"
+        CI_CONTAINER_SCOPE="$CI_CONTAINER_SCOPE" CI_CONTAINER_WRITE="$CI_CONTAINER_WRITE"
+        python3 -IB -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from process.container_action import main; main()' "$GITHUB_ACTION_PATH/../../.." prepare
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+    - name: Build source-bound image
+      id: build
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+      with:
+        context: ${{ steps.prepared.outputs.context }}
+        file: ${{ steps.prepared.outputs.file }}
+        load: true
+        network: ${{ inputs.mode == 'build-only' && 'host' || 'default' }}
+        tags: ${{ steps.prepared.outputs.tag }}
+        labels: |
+          org.opencontainers.image.revision=${{ github.sha }}
+          org.verified-tooling.revision=${{ steps.prepared.outputs.tooling }}
+        cache-from: ${{ inputs.mode == 'build-only' && format('type=gha,scope={0}', steps.prepared.outputs.scope) || '' }}
+        cache-to: ${{ inputs.mode == 'build-only' && inputs.cache-write == 'true' && format('type=gha,mode=max,scope={0}', steps.prepared.outputs.scope) || '' }}
+    - name: Run isolated fixed image entrypoint
+      if: inputs.mode == 'isolated-user-test'
+      shell: bash
+      env:
+        CI_CONTAINER_TAG: ${{ steps.prepared.outputs.tag }}
+        CI_CONTAINER_IMAGE_ID: ${{ steps.build.outputs.imageid }}
+        CI_TOOLING_REVISION: ${{ steps.prepared.outputs.tooling }}
+      run: >-
+        env -i HOME="$HOME" PATH="$PATH" GITHUB_SHA="$GITHUB_SHA"
+        CI_CONTAINER_TAG="$CI_CONTAINER_TAG" CI_CONTAINER_IMAGE_ID="$CI_CONTAINER_IMAGE_ID"
+        CI_TOOLING_REVISION="$CI_TOOLING_REVISION"
+        python3 -IB -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from process.container_action import main; main()' "$GITHUB_ACTION_PATH/../../.." run
+    - name: Retire temporary source context
+      if: always() && steps.prepared.outputs.temporary == 'true'
+      shell: bash
+      env:
+        CI_CONTAINER_CONTEXT: ${{ steps.prepared.outputs.context }}
+      run: >-
+        env -i HOME="$HOME" PATH="$PATH" RUNNER_TEMP="$RUNNER_TEMP"
+        CI_CONTAINER_CONTEXT="$CI_CONTAINER_CONTEXT"
+        python3 -IB -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from process.container_action import main; main()' "$GITHUB_ACTION_PATH/../../.." cleanup
