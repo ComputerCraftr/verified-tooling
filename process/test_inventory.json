@@ -264,6 +264,22 @@
       ],
       "sha256": "f99f86249b27dc98446a0082a33f121e9816fca0d3a746ef375657df636d5c10"
     },
+    "tests/test_compose_lifecycle.py": {
+      "cases": [
+        "test_compose_lifecycle.ComposeTests.test_changed_engine_refuses_cleanup",
+        "test_compose_lifecycle.ComposeTests.test_control_command_uses_bounded_supervisor_and_clean_environment",
+        "test_compose_lifecycle.ComposeTests.test_deadline_and_duplicate_labels_fail_closed",
+        "test_compose_lifecycle.ComposeTests.test_existing_foreign_or_unretired_resources_refuse_success",
+        "test_compose_lifecycle.ComposeTests.test_generated_override_is_bound_before_use",
+        "test_compose_lifecycle.ComposeTests.test_labelled_dangling_image_is_removed_but_foreign_tag_is_not",
+        "test_compose_lifecycle.ComposeTests.test_profile_rejects_scope_injection_and_changed_file",
+        "test_compose_lifecycle.ComposeTests.test_profile_repr_and_receipt_exclude_environment_values",
+        "test_compose_lifecycle.ComposeTests.test_start_failure_attempts_cleanup_but_cannot_create_receipt",
+        "test_compose_lifecycle.ComposeTests.test_success_and_failed_body_are_retired_with_bound_receipt",
+        "test_compose_lifecycle.ComposeTests.test_uncertain_client_refuses_teardown"
+      ],
+      "sha256": "850562cc675a9fa39da95d6be123be3df91a5e38415a3ea9c88bb080b29a6e64"
+    },
     "tests/test_container_action.py": {
       "cases": [
         "test_container_action.ContainerActionTests.test_archive_rejects_links_and_traversal",
