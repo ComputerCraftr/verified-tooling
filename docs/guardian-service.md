@@ -1,9 +1,9 @@
-# Void Linux guardian service review
+# Guardian service API
 
 This is the process boundary for one exclusive Linux x86_64 slot. The
 trusted controller calls guardian_service.service with its bound handler
 and a readiness callback. The old standalone serve command refuses to start
-without this handoff. Retire any installed standalone run script. The controller releases
+without this handoff. The controller releases
 the pinned client only after listen and rechecks the enrolled UID. VT accepts
 one connection within three seconds and retains its original process supervisor.
 The unprivileged deploy/linux/launch digest client is not a proof adapter.
@@ -19,76 +19,12 @@ The generation marker blocks later reads, renewal and final acceptance. It
 preserves permit, active reservation and retirement evidence. A failed write
 requires quarantine. The supervisor still enforces the last local deadline.
 
-## Gates before any host changes
+## Service API boundary
 
-* Require review of the wheel, both client entrypoints, a sealed minimal rootfs and
-  the authority integration. The last two are separate release requirements.
-  Do not create accounts, fabricate permits, or enable service supervision
-  to work around missing integration.
-* Require Linux x86_64 with working SO_PEERPIDFD, unprivileged user namespaces
-  and non-setuid /usr/bin/bwrap supporting all sandbox flags. Follow
-  [the guardian prerequisites](linux-guardian.md) and the
-  [Void cgroup boot and idle checks](void-cgroups.md).
-* The authenticated admission component must exclusively stage an immutable
-  source snapshot and canonical request on a private, durable ext4 or XFS
-  volume of at most 12 GiB, mounted rw,nodev,nosuid,noexec at
-  /var/lib/dispatch-guardian/leases. Reject extra mounts, unrelated files,
-  symlinks, hardlinks outside the snapshot, device files and shared writers.
-  Require input and input/request root-owned, accessible read-only to the
-  job. Require empty work mode 0700 owned by the dedicated job UID and GID.
-  The job account must have no other sessions or background jobs.
-* Bind the snapshot to independently checked source, tree, pin, manifest,
-  authorized session list, immutable runtime, 300-second session limits and
-  a clean registered cache. Keep Git metadata, keys, host sockets, persistent
-  writable heaps and supervisor state outside the sandbox. The only host
-  write bind is work. The sealed rootfs must contain mount points for input,
-  work, proc and dev and the fixed executable /bin/entry. No shell strings
-  or code from staged sources may be evaluated by the service.
-* The trusted authority generates fences/permit under the state directory
-  by atomic replacement on local root-only storage. It uses json.dumps with
-  sort_keys=True and no trailing newline. Permit fields are task (64 lower
-  hex), generation (positive number), boot (kernel boot ID), owner (client
-  process ID preserved across exec), ticks (its proc stat start time),
-  request (lowercase SHA-256 of input/request), runtime and snapshot
-  (approved tree digests), deadline_ns (local monotonic
-  nanoseconds). Only authenticated timely renewals may advance the deadline.
-  Withhold a permit on any ownership, capacity or verification uncertainty.
-  Keep inputs immutable until retirement. No manual per-job files.
-* Dispatch must continue accounting for 4 CPUs, 6 GiB RAM, 12 GiB disk
-  and a 680-second total deadline across staging, execution and validation.
-  The system guardian also sets zero swap and requires a reviewed PID limit.
-  It will not begin another generation while fences/active exists.
-  Keep reserved names permanently. Compare the durable fence and retired
-  records, verify actual waits and empty leaf, separately validate outputs,
-  retire the lease and settle the journal once before the trusted authority
-  clears active. On interruption or missing evidence retain the charge and
-  follow the shared reconciliation procedure. Never clear active by hand.
-
-The proof role's shared retirement contract requires the exact task,
-generation and request and a verified Linux cgroup-forest fence. A process
-group exit, including a subreaper observation, is not equivalent. The
-contract checks identity and capability only: the caller must authenticate
-the root-owned fence and retired record before constructing its evidence.
-Dispatch must independently enforce that contract at protected scratch and
-capacity release; the guardian review check alone does not enforce those
-release paths. macOS and FreeBSD currently have no equivalent strict forest
-backend in this service. Do not credit process-group cleanup on those systems
-as protected forest retirement; retain the reservation when it is unproven.
-
-## Proof integration
-
-Keep the fixed locked nc-proof account and its dedicated group. The service
-checks its account name and numeric identity, home, shell and supplemental groups.
-The account lock is an operator prerequisite. Do not recycle an identity or
-signal all of its processes. See [donor attribution](guardian-donor.md).
-
-The runtime is a dedicated read-only nodev,nosuid SquashFS mount. Flatten
-links when assembling the approved image. The image and immutable input
-must contain only root:root regular files and directories without set-ID bits,
-shared writes or hard links. The trusted build system computes the
-process.guardian_seal.measure digest over the unpacked tree. Approve its
-lowercase hex plus LF in /etc/dispatch-guardian/runtime.sha256 independently
-of requests. Verify the image before mounting. No image is included here.
+The caller owns installation, immutable images, account selection, admission,
+lease renewal and recovery. See the [supervisor contract](linux-guardian.md)
+and [identity checks](role-accounts.md). Never accept a caller-selected
+identity or executable from an untrusted request.
 
 The root authority calls process.guardian_service.publish_authorized after
 authenticating the exact claim and staging the immutable snapshot. Use
@@ -99,8 +35,14 @@ canonical proof_job run request, including unique controller scratch paths.
 The broker integration must enroll the precise proof-launch process before
 its connection. No remote data may select a path, executable or identity.
 
-Use deploy/linux/proof-launch as the hash-bound proof_job adapter alongside
-the controller's number-compiler repository. It accepts run or validate.
+The caller must independently verify the authenticated forest fence,
+waits and retired record for the same task, generation and request.
+A process group exit alone cannot authorize scratch or capacity release.
+On missing evidence retain both. The API does not install a runtime,
+grant execution rights or authorize a proof service.
+
+### Review record contract
+
 The independently trusted verifier must review real kernel results, AFP,
 theory inventory, dependency closure, tool pins and time bounds. It stages
 a fresh results/REQUEST_SHA256 directory owned by root, mode 0750 with a
@@ -122,48 +64,6 @@ Use canonical sorted compact JSON plus one LF as in git_support.source_revision.
   the records for validation and reconstructs the report independently.
   Do not clear the lease until validation finishes. If review fails,
   withhold acceptance and retain the charge until safe retirement.
-
-The observer validates protected capture records against independent scope.
-It does not create an authenticated raw Isabelle or AFP capture. A producer
-outside the sandbox must attest the observed theory lists, findings, exit
-status and hashes. The request, kernel and AFP records must remain bound to
-one generation. A matching digest alone does not establish producer identity.
-This package supplies neither the runtime image nor a host authorizer. Leave production disabled until those parts
-and their native isolation tests are independently qualified.
-
-## Operator prerequisites for an isolated trial
-
-Keep the standalone runit unit disabled. The standalone serve command exits
-before listening. An operator must first approve a controller that pins the
-launcher pidfd, verifies the live lease and image, and releases the request
-only after the bound service listens. A shell invocation cannot supply this
-authority. Never launch a privileged process from a user checkout.
-
-Before requesting host changes, review the following together.
-
-* Authenticate the paired offline wheels and launcher files against a
-  separately approved hash inventory. Prepare an isolated Python 3.12+
-  environment at /opt/dispatch-guardian/venv as a separate read-only,
-  nodev,nosuid SquashFS image. Measure its contents and the base interpreter
-  independently. A writable pip installation cannot pass the launcher gate.
-* Use the [Void account procedure](void-accounts.md) to reserve a locked
-  nc-proof system account with a dedicated primary
-  group, no supplemental groups, home /nonexistent and shell
-  /usr/bin/nologin. The controller must use a distinct positive UID.
-  The root-only /etc/dispatch-guardian/policy holds four space-separated
-  integers in order — controller UID, proof UID, proof GID and reviewed
-  PID limit. Never infer those values from a task.
-* Plan root-owned /var/lib/dispatch-guardian with private fences (0700),
-  restricted results and the bounded leases mount described above. Install
-  the reviewed proof-launch client at /var/lib/dispatch-guardian/nc/proof/launch.
-  Verify all ancestors and reject extra mounts and writable aliases.
-* Require the protected verifier and the sealed runtime described above.
-  Only after explicit installation approval, use the bound controller with
-  an inert fixture to check UID, generation, request and mount refusal,
-  credential isolation, read-only input and quota limits. Run the mixed-job
-  owner-loss, renewal-loss and guardian-loss controls in
-  [the Linux supervisor guide](linux-guardian.md). Require full retirement
-  and uninterrupted sibling progress before enabling real workloads.
 
 ### Fresh target execution
 
@@ -216,7 +116,7 @@ identity, caches and scratch inaccessible to the job.
   The exporter reads verified Git objects for both trees, discards Git
   metadata, checks every file and directory against the expected bytes and
   modes, and publishes `scratch/checkout` by rename. The returned six fields
-  match the Dispatch export manifest. Failure or interruption grants no
+  match the export manifest contract. Failure or interruption grants no
   authority to reuse the directory.
 * The exporter-owned read-only preview is **not** the protected mount.
   The trusted installer must independently approve the manifest, copy
@@ -270,8 +170,8 @@ the JVM, prove ML isolation or authorize a lane.
 4. Call `git_support.guardian_native.collect` with the independent Scope,
    actual graph and dependency exit, guardian_service.retired_execution
    bytes, enrolled rule names and the ordered finished frames. Pass the
-   resulting observation, dependencies and session iterator to Dispatch
-   publish_native before review. A worker log or unauthenticated packet
+   resulting observation, dependencies and session iterator to the trusted
+   review adapter before acceptance. A worker log or unauthenticated packet
    must never reach these APIs. No callback may grant credit by itself.
 5. Under separately approved containment, use a disposable two-theory
    target with a known parent. Require a fresh target, both callbacks,

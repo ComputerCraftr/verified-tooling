@@ -2,19 +2,18 @@
 
 The system integrator calls `verified_tooling.process.linux_guardian.supervise`
 in a dedicated, single-threaded, childless process for each authorized
-generation. Dispatch retains the authenticated assignment, renewal, journal,
+generation. The caller retains the authenticated assignment, renewal, journal,
 scratch and release decisions. There is no network endpoint or command
 dispatcher in this library.
 
-## Operator prerequisites
+## Caller preconditions
 
-* On Void Linux, follow the [cgroup boot and idle checks](void-cgroups.md).
 * Use the host PID and cgroup namespaces, mounted procfs and unified cgroup v2
   with pidfds, cgroup.kill, memory.swap.max and cpu, memory and pids enabled
   through the jobs parent. Keep the domain, control and jobs directories
   root-owned and inaccessible for writes by clients and job accounts.
-* A reviewed root-owned runit service must enter
-  `/sys/fs/cgroup/dispatch-<control_uid>/control` before creating guardians.
+* The trusted supervisor must enter the control leaf checked by the library
+  before creating guardians.
   Keep its interpreter, venv, wheel, launcher, configuration and parent
   directories root-owned and free of untrusted writes. Use isolated Python
   with a sanitized environment and default SIGCHLD. Supply /dev/null for
