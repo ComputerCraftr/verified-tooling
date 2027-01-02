@@ -349,3 +349,58 @@ def assess_landing(
     ):
         raise ValueError("execution credited more than once")
     return Landing(hosted, replacements)
+
+
+def progress_macos(
+    plan: SelectedPlan,
+    results: dict[str, str],
+    run: CIRun,
+    lanes: dict[Key, Lane],
+    key: Key,
+    *,
+    observe: Callable[[TargetReceipt], Observation],
+    lookup: Callable[[TargetReceipt, Lane], Execution | None],
+    reserve_and_run: Callable[[TargetReceipt, Lane], Execution],
+    required_checks: dict[str, str] | None,
+    authenticated_names: frozenset[str] | None,
+) -> Execution | Landing:
+    """Drive one authenticated acquisition event or assess a terminal run.
+
+    The local owner supplies a lease-backed executor which rechecks the live
+    queue and receipt store under its lease. It selects only installed commands.
+    A queued event can return execution evidence but never a landing.
+    """
+    _validate_matrix(plan, run, lanes)
+    if key not in lanes or lanes[key].identity.platform not in ("macos", "darwin"):
+        raise ValueError("unknown Mac target")
+    row = next(r for r in run.targets if (r.job, r.target) == key)
+    if row.status == "queued":
+        eligible = queued_macos_acquisition(
+            plan, run, lanes, key, observe=observe, existing=lookup
+        )
+        if eligible.existing is not None:
+            return eligible.existing
+        execution = reserve_and_run(row, eligible.lane)
+        if execution.origin != "local":
+            raise ValueError("expected a local Mac receipt")
+        _check_execution(row, eligible.lane, execution)
+        return execution
+
+    def resolve(original: TargetReceipt, lane: Lane) -> Execution:
+        if (original.job, original.target) != key:
+            raise ValueError("unrelated cancellation")
+        proof = lookup(original, lane)
+        if proof is None or proof.origin != "local":
+            raise ValueError("missing authenticated local receipt")
+        return proof
+
+    return assess_landing(
+        plan,
+        results,
+        run,
+        lanes,
+        required_checks=required_checks,
+        authenticated_names=authenticated_names,
+        observe=observe,
+        resolve=resolve,
+    )

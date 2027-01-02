@@ -5,7 +5,34 @@ permissions:
 env:
   PYTHONDONTWRITEBYTECODE: "1"
 jobs:
+  selection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.scope.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        run: python3 -B -m ci_plan.workflow_scope select cross-platform
+  docs:
+    needs: selection
+    if: needs.selection.outputs.mode == 'docs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -B -m ci_plan.workflow_scope docs cross-platform
+      - if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        run: python3 -B -m git_support.commit_policy check-event
   cross-platform:
+    needs: selection
+    if: needs.selection.outputs.mode == 'full'
     name: Cross-platform (${{ matrix.os }} ${{ matrix.release }}, ${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -87,14 +114,15 @@ jobs:
   verdict:
     name: Required CI verdict
     if: always()
-    needs: [cross-platform]
+    needs: [selection, docs, cross-platform]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Evaluate native matrix and quality results
+      - name: Verify the exact selected checks
         env:
           CI_NEEDS_JSON: ${{ toJSON(needs) }}
-        run: python3 -B -m ci_plan.verdict --require cross-platform
+        run: python3 -B -m ci_plan.workflow_scope verdict cross-platform

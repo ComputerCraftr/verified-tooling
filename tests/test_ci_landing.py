@@ -4,6 +4,7 @@
 from dataclasses import replace
 import hashlib
 import unittest
+from typing import Literal
 
 from ci_plan.acceptance import CIRun, TargetReceipt, validate_targets
 from ci_plan.landing import (
@@ -14,6 +15,7 @@ from ci_plan.landing import (
     Landing,
     assess_landing,
     queued_macos_acquisition,
+    progress_macos,
 )
 from ci_plan.plan import Identity
 from ci_plan.verdict import JobSpec, selected_plan
@@ -90,6 +92,44 @@ class LandingTests(unittest.TestCase):
             observe=lambda _: observation or self.observation,
             resolve=lambda _, _lane: proof,
         )
+
+    def test_local_acquisition_executes_once_then_assesses_cancellation(self) -> None:
+        saved: list[Execution] = []
+
+        def execute(row: TargetReceipt, lane: Lane) -> Execution:
+            self.assertEqual(row.status, "queued")
+            self.assertEqual(lane, self.lane)
+            saved.append(self.good)
+            return self.good
+
+        def drive(
+            status: Literal["queued", "cancelled"], reason: str
+        ) -> Execution | Landing:
+            row = replace(self.job, status=status)
+            return progress_macos(
+                self.plan,
+                {**self.results, "cross": status},
+                CIRun(12, self.source.revision, (row, self.other)),
+                {("cross", "mac"): self.lane, ("cross", "other"): self.lane},
+                ("cross", "mac"),
+                observe=lambda r: Observation(r, 0, 0, reason),
+                lookup=lambda _r, _l: next(iter(saved), None),
+                reserve_and_run=execute,
+                required_checks=self.required,
+                authenticated_names=self.names,
+            )
+
+        with self.assertRaises(ValueError):
+            drive("cancelled", "runner_not_acquired")
+        for _ in range(2):
+            self.assertEqual(drive("queued", "queued_unassigned"), self.good)
+        self.assertEqual(saved, [self.good])
+        with self.assertRaises(ValueError):
+            drive("cancelled", "operator_cancelled")
+        self.assertIsInstance(drive("cancelled", "runner_not_acquired"), Landing)
+        self.required = None
+        with self.assertRaises(ValueError):
+            drive("cancelled", "runner_not_acquired")
 
     def test_queued_mac_is_scheduling_advice_only_and_reuses_local_receipt(
         self,

@@ -42,7 +42,9 @@ class PlatformTests(unittest.TestCase):
         names = workflow_targets(data, {"cross-platform"})["cross-platform"]
         self.assertEqual(len(set(names)), 4)
         self.assertIn("Cross-platform (freebsd 15.1, x86_64)", names)
-        self.assertEqual(jobs["verdict"]["needs"], ["cross-platform"])
+        self.assertEqual(
+            jobs["verdict"]["needs"], ["selection", "docs", "cross-platform"]
+        )
         with self.assertRaises(ValueError):
             matrix((GUEST, GUEST))
         self.assertEqual(len(matrix((GUEST, replace(GUEST, release="14.5")))), 2)

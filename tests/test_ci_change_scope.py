@@ -12,7 +12,7 @@ import unittest
 from typing import TypedDict
 from unittest import mock
 
-from ci_plan import change_scope
+from ci_plan import change_scope, workflow_scope
 from ci_plan.change_scope import (
     ScopePolicy,
     parse_policy,
@@ -203,6 +203,35 @@ class ChangeScopeTests(unittest.TestCase):
         result = select(self.root, self.base, self.commit(), self.policy)
         self.assertEqual((result.mode, result.affected), ("scoped", ("app", "core")))
         self.assertEqual(result.platforms, self.policy.platforms)
+
+    def test_standalone_workflow_requires_exact_nonexecutable_docs(self) -> None:
+        self.git("rm", "--cached", "verified_tooling")
+        self.git("commit", "-qm", "standalone")
+        base = self.git("rev-parse", "HEAD")
+        self.write("docs/index.md", "# Documentation\n")
+        head = self.commit()
+        selected = workflow_scope.plan(self.root, base, head, ("matrix",))
+        self.assertEqual(selected.mode, "docs")
+        workflow_scope.check_docs(self.root, base, selected)
+        self.assertEqual(
+            [j.name for j in selected.jobs if j.selected], ["selection", "docs"]
+        )
+        self.write("docs/index.md", "dirty")
+        with self.assertRaises(ValueError):
+            workflow_scope.plan(self.root, base, head, ("matrix",))
+        self.git("restore", "docs/index.md")
+        self.git("update-index", "--chmod=+x", "docs/index.md")
+        self.git("commit", "-qm", "executable")
+        tip = self.git("rev-parse", "HEAD")
+        self.assertEqual(
+            select(
+                self.root,
+                base,
+                tip,
+                ScopePolicy(True, (), (), ("matrix",), frozenset()),
+            ).mode,
+            "full",
+        )
 
     def test_explicit_documentation_route_and_dirty_content(self) -> None:
         self.write("docs/new.md", "# Guide\n")

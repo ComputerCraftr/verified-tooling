@@ -118,10 +118,11 @@
         "test_ci_change_scope.ChangeScopeTests.test_explicit_documentation_route_and_dirty_content",
         "test_ci_change_scope.ChangeScopeTests.test_policy_rejects_unclosed_and_ambiguous_ownership",
         "test_ci_change_scope.ChangeScopeTests.test_reverse_reachability_keeps_platforms",
+        "test_ci_change_scope.ChangeScopeTests.test_standalone_workflow_requires_exact_nonexecutable_docs",
         "test_ci_change_scope.ChangeScopeTests.test_symlink_documentation_is_full",
         "test_ci_change_scope.ChangeScopeTests.test_unknown_global_missing_and_nonancestor_are_full"
       ],
-      "sha256": "1ef54d403227565dc4e8708756c2633c6ebef8607d6e4fc70c034ab9b3a0935e"
+      "sha256": "2b804bb3c53d64e211cfca64c1354641698eda22f606c380ec492f20ff572756"
     },
     "tests/test_ci_coverage.py": {
       "cases": [
@@ -140,12 +141,13 @@
       "cases": [
         "test_ci_landing.LandingTests.test_configuration_inventory_and_evidence_are_exact",
         "test_ci_landing.LandingTests.test_known_empty_branch_rules_are_distinct_from_unknown",
+        "test_ci_landing.LandingTests.test_local_acquisition_executes_once_then_assesses_cancellation",
         "test_ci_landing.LandingTests.test_local_or_other_run_preserves_hosted_failure",
         "test_ci_landing.LandingTests.test_never_substitute_a_started_cancelled_or_unrelated_job",
         "test_ci_landing.LandingTests.test_queued_mac_is_scheduling_advice_only_and_reuses_local_receipt",
         "test_ci_landing.LandingTests.test_required_and_other_checks_are_mandatory"
       ],
-      "sha256": "f616a581bfb4cef3f5c579160109d2be349a58311f2655cd58aa3a2793b06c72"
+      "sha256": "bd6f25c305df418549ad649960b0542757dd2f209c2f3c52d26e8e7646fb4389"
     },
     "tests/test_ci_plan.py": {
       "cases": [
@@ -675,7 +677,7 @@
         "test_platform_matrix.PlatformTests.test_published_matrix_distinguishes_guest_from_host",
         "test_platform_matrix.PlatformTests.test_python_cxx_profile_is_bounded_and_has_distinct_prepare"
       ],
-      "sha256": "b8d4d8b38e5816a2619b6eb40bf98e9f6334d458751777b21b600af466a0a38e"
+      "sha256": "39f4d4de222073736c38ca381cff680376bb1972d28c51a470e75ae497be85b6"
     },
     "tests/test_portable_cargo.py": {
       "cases": [

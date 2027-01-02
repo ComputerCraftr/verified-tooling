@@ -31,6 +31,7 @@ class ScopePolicy:
     owners: tuple[tuple[str, str], ...]
     dependencies: tuple[tuple[str, str], ...]
     platforms: tuple[str, ...]
+    excluded_gitlinks: frozenset[str] = frozenset({"verified_tooling"})
 
 
 @dataclass(frozen=True)
@@ -231,7 +232,10 @@ def _valid_oid(value: str) -> bool:
 
 
 def _verify_documentation(
-    root: Path, candidate: str, changes: list[tuple[str, str, str]]
+    root: Path,
+    candidate: str,
+    changes: list[tuple[str, str, str]],
+    excluded_gitlinks: frozenset[str],
 ) -> None:
     present = frozenset(path for path, _, mode in changes if mode != "000000")
     if present:
@@ -239,7 +243,7 @@ def _verify_documentation(
             root,
             candidate,
             targets=present,
-            excluded_gitlinks=frozenset({"verified_tooling"}),
+            excluded_gitlinks=excluded_gitlinks,
             max_object_bytes=1048576,
             max_total_bytes=4194304,
         )
@@ -293,7 +297,9 @@ def _select_changes(
     if any(_global(path) for path, _, _ in changes):
         return _full(policy, "global input changed")
     if policy.documentation and all(_docs(path) for path, _, _ in changes):
-        _verify_documentation(root, candidate, changes)
+        if any("100755" in (old, new) for _, old, new in changes):
+            return _full(policy, "executable documentation")
+        _verify_documentation(root, candidate, changes, policy.excluded_gitlinks)
         return Selection(
             "docs", "supported UTF-8 documentation only", (), policy.platforms
         )
