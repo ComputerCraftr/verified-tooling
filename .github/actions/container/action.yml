@@ -3,7 +3,7 @@ description: Build a reviewed source image and optionally run its fixed isolated
 inputs:
   mode:
     required: true
-    description: build-only or isolated-user-test
+    description: build-only, isolated-user-test or target-build
   dockerfile:
     required: true
     description: Tracked Dockerfile path within the checkout
@@ -16,6 +16,22 @@ inputs:
   cache-write:
     required: true
     description: Whether the trusted build-only caller may save cache
+  build-target:
+    required: false
+    description: Fixed target-build stage
+    default: ''
+  build-mode:
+    required: false
+    description: dev or prod for the runtime stage
+    default: ''
+  setup-builder:
+    required: false
+    description: Create a builder before this action; false reuses the current builder
+    default: 'true'
+  cache-writer-repository:
+    required: false
+    description: Approved repository allowed to write target-build caches on main
+    default: ''
 runs:
   using: composite
   steps:
@@ -28,28 +44,40 @@ runs:
         CI_CONTAINER_TAG: ${{ inputs.tag }}
         CI_CONTAINER_SCOPE: ${{ inputs.cache-scope }}
         CI_CONTAINER_WRITE: ${{ inputs.cache-write }}
+        CI_CONTAINER_TARGET: ${{ inputs.build-target }}
+        CI_CONTAINER_BUILD_MODE: ${{ inputs.build-mode }}
+        CI_CONTAINER_SETUP: ${{ inputs.setup-builder }}
+        CI_CONTAINER_WRITER: ${{ inputs.cache-writer-repository }}
       run: >-
         env -i HOME="$HOME" PATH="$PATH" GITHUB_SHA="$GITHUB_SHA"
         GITHUB_WORKSPACE="$GITHUB_WORKSPACE" GITHUB_OUTPUT="$GITHUB_OUTPUT"
         RUNNER_TEMP="$RUNNER_TEMP" CI_CONTAINER_MODE="$CI_CONTAINER_MODE"
         CI_CONTAINER_FILE="$CI_CONTAINER_FILE" CI_CONTAINER_TAG="$CI_CONTAINER_TAG"
         CI_CONTAINER_SCOPE="$CI_CONTAINER_SCOPE" CI_CONTAINER_WRITE="$CI_CONTAINER_WRITE"
+        CI_CONTAINER_TARGET="$CI_CONTAINER_TARGET" CI_CONTAINER_BUILD_MODE="$CI_CONTAINER_BUILD_MODE"
+        CI_CONTAINER_SETUP="$CI_CONTAINER_SETUP" CI_CONTAINER_WRITER="$CI_CONTAINER_WRITER"
+        GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF"
+        GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME"
         python3 -IB -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from process.container_action import main; main()' "$GITHUB_ACTION_PATH/../../.." prepare
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      if: steps.prepared.outputs.setup == 'true'
     - name: Build source-bound image
       id: build
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
       with:
         context: ${{ steps.prepared.outputs.context }}
         file: ${{ steps.prepared.outputs.file }}
-        load: true
+        load: ${{ steps.prepared.outputs.load }}
         network: ${{ inputs.mode == 'build-only' && 'host' || 'default' }}
-        tags: ${{ steps.prepared.outputs.tag }}
+        tags: ${{ steps.prepared.outputs.build_tag }}
+        target: ${{ steps.prepared.outputs.target }}
+        build-args: ${{ steps.prepared.outputs.build_args }}
+        outputs: ${{ steps.prepared.outputs.export }}
         labels: |
           org.opencontainers.image.revision=${{ github.sha }}
           org.verified-tooling.revision=${{ steps.prepared.outputs.tooling }}
-        cache-from: ${{ inputs.mode == 'build-only' && format('type=gha,scope={0}', steps.prepared.outputs.scope) || '' }}
-        cache-to: ${{ inputs.mode == 'build-only' && inputs.cache-write == 'true' && format('type=gha,mode=max,scope={0}', steps.prepared.outputs.scope) || '' }}
+        cache-from: ${{ steps.prepared.outputs.cache_from }}
+        cache-to: ${{ steps.prepared.outputs.cache_to }}
     - name: Run isolated fixed image entrypoint
       if: inputs.mode == 'isolated-user-test'
       shell: bash

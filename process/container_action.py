@@ -73,16 +73,129 @@ def archive_source(root: Path, revision: str, dest: Path) -> None:
         archive.extractall(dest, members=entries, filter="data")
 
 
+def _target_policy(
+    relative: str,
+    target: str,
+    build_mode: str,
+    write: str,
+    writer: str,
+    repository: str,
+    ref: str,
+    event: str,
+) -> None:
+    if target not in {"frontend-build", "tools", "runtime", "scaffold"}:
+        raise ValueError("invalid build target")
+    if relative != ("Dockerfile.init" if target == "scaffold" else "Dockerfile"):
+        raise ValueError("Dockerfile differs from fixed target policy")
+    if (target == "runtime" and build_mode not in {"dev", "prod"}) or (
+        target != "runtime" and build_mode
+    ):
+        raise ValueError("invalid target build mode")
+    if writer and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", writer) is None:
+        raise ValueError("invalid cache writer repository")
+    if write == "true" and not (
+        writer and repository == writer and ref == "refs/heads/main" and event == "push"
+    ):
+        raise ValueError("cache write requires the approved main repository")
+
+
+def _scaffold_export(runner_temp: str) -> str:
+    root = Path(runner_temp)
+    if not root.is_absolute() or root.resolve(strict=True) != root or not root.is_dir():
+        raise ValueError("invalid runner temporary directory")
+    destination = root / "scaffold"
+    if (
+        destination.exists()
+        or destination.is_symlink()
+        or any(char in str(destination) for char in (",", "=", "\n", "\r"))
+    ):
+        raise ValueError("unsafe scaffold export destination")
+    return f"type=local,dest={destination}"
+
+
+def build_options(
+    *,
+    mode: str,
+    relative: str,
+    tag: str,
+    scope: str,
+    write: str,
+    target: str,
+    build_mode: str,
+    setup: str,
+    writer: str,
+    repository: str,
+    ref: str,
+    event: str,
+    runner_temp: str,
+) -> dict[str, str]:
+    """Select only the fixed build modes and their cache/export policy."""
+    if (
+        mode not in {"build-only", "isolated-user-test", "target-build"}
+        or write not in {"true", "false"}
+        or re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,127}", tag, re.ASCII) is None
+        or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", scope, re.ASCII) is None
+        or setup not in {"true", "false"}
+        or (mode == "isolated-user-test" and write != "false")
+    ):
+        raise ValueError("invalid builder selection")
+    if mode != "target-build":
+        if target or build_mode or writer or setup != "true":
+            raise ValueError("target settings require target-build")
+        cache = mode == "build-only"
+        return {
+            "setup": setup,
+            "target": "",
+            "build_args": "",
+            "export": "",
+            "load": "true",
+            "build_tag": tag,
+            "cache_from": f"type=gha,scope={scope}" if cache else "",
+            "cache_to": f"type=gha,mode=max,scope={scope}"
+            if cache and write == "true"
+            else "",
+        }
+    _target_policy(relative, target, build_mode, write, writer, repository, ref, event)
+    suffix = f"{target}-{build_mode}" if build_mode else target
+    cache_scope = f"{scope}-{suffix}"
+    export = _scaffold_export(runner_temp) if target == "scaffold" else ""
+    return {
+        "setup": setup,
+        "target": target,
+        "build_args": f"BUILD_MODE={build_mode}" if build_mode else "",
+        "export": export,
+        "load": str(target != "scaffold").lower(),
+        "build_tag": "" if target == "scaffold" else tag,
+        "cache_from": f"type=gha,scope={cache_scope}",
+        "cache_to": f"type=gha,mode=max,scope={cache_scope}" if write == "true" else "",
+    }
+
+
 def prepare() -> dict[str, str]:
-    mode = _field("CI_CONTAINER_MODE", r"build-only|isolated-user-test")
+    mode = _field("CI_CONTAINER_MODE", r"build-only|isolated-user-test|target-build")
     tag = _field("CI_CONTAINER_TAG", r"[a-z0-9][a-z0-9_.-]{0,127}")
     scope = _field("CI_CONTAINER_SCOPE", r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
     write = _field("CI_CONTAINER_WRITE", r"true|false")
     relative = _field("CI_CONTAINER_FILE", r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*")
     if any(part in (".", "..") for part in Path(relative).parts):
         raise ValueError("invalid Dockerfile path")
-    if mode != "build-only" and write != "false":
+    if mode == "isolated-user-test" and write != "false":
         raise ValueError("isolated mode cannot write the cache")
+    options = build_options(
+        mode=mode,
+        relative=relative,
+        tag=tag,
+        scope=scope,
+        write=write,
+        target=os.environ.get("CI_CONTAINER_TARGET", ""),
+        build_mode=os.environ.get("CI_CONTAINER_BUILD_MODE", ""),
+        setup=os.environ.get("CI_CONTAINER_SETUP", "true"),
+        writer=os.environ.get("CI_CONTAINER_WRITER", ""),
+        repository=os.environ.get("GITHUB_REPOSITORY", ""),
+        ref=os.environ.get("GITHUB_REF", ""),
+        event=os.environ.get("GITHUB_EVENT_NAME", ""),
+        runner_temp=os.environ.get("RUNNER_TEMP", ""),
+    )
     source = _field("GITHUB_SHA", r"[a-f0-9]{40}")
     root = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
     tooling = root / "verified_tooling"
@@ -118,7 +231,7 @@ def prepare() -> dict[str, str]:
         "scope": scope,
         "tooling": pin,
         "temporary": str(mode == "isolated-user-test").lower(),
-    }
+    } | options
 
 
 def _output(*args: str) -> str:

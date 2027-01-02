@@ -17,6 +17,132 @@ from process import container_action as action
 
 
 class ContainerActionTests(unittest.TestCase):
+    def test_fixed_target_build_profiles_and_legacy_modes(self) -> None:
+        base = {
+            "mode": "target-build",
+            "relative": "Dockerfile",
+            "tag": "local-tag",
+            "scope": "cache",
+            "write": "false",
+            "target": "frontend-build",
+            "build_mode": "",
+            "setup": "true",
+            "writer": "",
+            "repository": "owner/repo",
+            "ref": "refs/heads/main",
+            "event": "push",
+            "runner_temp": "",
+        }
+        frontend = action.build_options(**base)
+        self.assertEqual(frontend["target"], "frontend-build")
+        self.assertEqual(frontend["cache_from"], "type=gha,scope=cache-frontend-build")
+        self.assertEqual(frontend["build_args"], "")
+        self.assertEqual(frontend["load"], "true")
+        tools = action.build_options(**(base | {"target": "tools"}))
+        self.assertEqual(tools["target"], "tools")
+        development = action.build_options(
+            **(base | {"target": "runtime", "build_mode": "dev"})
+        )
+        self.assertEqual(development["build_args"], "BUILD_MODE=dev")
+        runtime = action.build_options(
+            **(
+                base
+                | {
+                    "target": "runtime",
+                    "build_mode": "prod",
+                    "setup": "false",
+                    "writer": "owner/repo",
+                    "write": "true",
+                }
+            )
+        )
+        self.assertEqual(runtime["build_args"], "BUILD_MODE=prod")
+        self.assertEqual(
+            runtime["cache_to"], "type=gha,mode=max,scope=cache-runtime-prod"
+        )
+        self.assertEqual(runtime["setup"], "false")
+        legacy = action.build_options(
+            **(
+                base
+                | {
+                    "mode": "build-only",
+                    "relative": "docker/alpine/Dockerfile",
+                    "target": "",
+                    "write": "true",
+                }
+            )
+        )
+        self.assertEqual(legacy["cache_to"], "type=gha,mode=max,scope=cache")
+        self.assertEqual(legacy["load"], "true")
+        isolated = action.build_options(
+            **(
+                base
+                | {
+                    "mode": "isolated-user-test",
+                    "target": "",
+                }
+            )
+        )
+        self.assertEqual(isolated["cache_from"], "")
+
+    def test_scaffold_export_is_fixed_and_fails_on_existing_path(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            base = {
+                "mode": "target-build",
+                "relative": "Dockerfile.init",
+                "tag": "unused",
+                "scope": "cache",
+                "write": "false",
+                "target": "scaffold",
+                "build_mode": "",
+                "setup": "true",
+                "writer": "",
+                "repository": "owner/repo",
+                "ref": "refs/heads/main",
+                "event": "push",
+                "runner_temp": str(Path(folder).resolve()),
+            }
+            result = action.build_options(**base)
+            self.assertEqual(
+                result["export"], f"type=local,dest={Path(folder).resolve()}/scaffold"
+            )
+            self.assertEqual(result["load"], "false")
+            self.assertEqual(result["build_tag"], "")
+            (Path(folder) / "scaffold").mkdir()
+            with self.assertRaises(ValueError):
+                action.build_options(**base)
+
+    def test_target_profile_rejects_unapproved_arguments_and_cache_writes(self) -> None:
+        base = {
+            "mode": "target-build",
+            "relative": "Dockerfile",
+            "tag": "local-tag",
+            "scope": "cache",
+            "write": "false",
+            "target": "tools",
+            "build_mode": "",
+            "setup": "true",
+            "writer": "",
+            "repository": "owner/repo",
+            "ref": "refs/heads/main",
+            "event": "push",
+            "runner_temp": "",
+        }
+        for changes in (
+            {"target": "other"},
+            {"build_mode": "dev"},
+            {"target": "runtime", "build_mode": "--secret"},
+            {"relative": "another/Dockerfile"},
+            {"write": "true"},
+            {"write": "true", "writer": "another/repo"},
+            {"write": "true", "writer": "owner/repo", "ref": "refs/heads/feature"},
+            {"write": "true", "writer": "owner/repo", "event": "pull_request"},
+            {"setup": "maybe"},
+            {"scope": "bad,scope"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                action.build_options(**(base | changes))
+
     def test_archive_rejects_links_and_traversal(self) -> None:
         for name, kind in (("../outside", "file"), ("link", "link")):
             content = io.BytesIO()
