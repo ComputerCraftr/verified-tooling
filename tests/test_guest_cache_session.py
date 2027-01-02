@@ -45,6 +45,11 @@ class SessionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_incoming(incoming, cache_hit=True)
 
+    def test_unreadable_path_is_not_a_miss(self) -> None:
+        with patch.object(Path, "lstat", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                verify_incoming(Path("incoming"), cache_hit=False)
+
     def test_marker_hit_miss_and_stale(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

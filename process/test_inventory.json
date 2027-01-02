@@ -451,9 +451,11 @@
     },
     "tests/test_guest_cache_session.py": {
       "cases": [
-        "test_guest_cache_session.SessionTests.test_marker_hit_miss_and_stale"
+        "test_guest_cache_session.SessionTests.test_incoming_matches_host_hit_and_rejects_links",
+        "test_guest_cache_session.SessionTests.test_marker_hit_miss_and_stale",
+        "test_guest_cache_session.SessionTests.test_unreadable_path_is_not_a_miss"
       ],
-      "sha256": "cf3d99a197d551a71eb43a24c42b72f16ce7f0c3567645569d7289c222ee6383"
+      "sha256": "0159e4c713190d107130696fa6971ea487003c7e1911ec3f2e849ab380ea1dbe"
     },
     "tests/test_guest_transport.py": {
       "cases": [

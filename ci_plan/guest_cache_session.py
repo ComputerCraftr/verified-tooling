@@ -3,6 +3,7 @@
 
 from dataclasses import replace
 from pathlib import Path
+import stat
 import tempfile
 from typing import Literal
 
@@ -17,13 +18,16 @@ def verify_incoming(incoming: Path, *, cache_hit: bool) -> None:
     This does not authenticate cache content; the caller must still restore it
     through the bound archive verifier. The caller owns the parent directory.
     """
-    if type(cache_hit) is not bool or incoming.is_symlink():
+    if type(cache_hit) is not bool:
         raise ValueError("invalid guest cache state")
-    if cache_hit:
-        if not incoming.is_dir():
-            raise ValueError("guest cache hit requires a directory")
-    elif incoming.exists():
-        raise ValueError("guest cache miss requires an absent path")
+    try:
+        mode = incoming.lstat().st_mode
+    except FileNotFoundError:
+        if cache_hit:
+            raise ValueError("missing guest cache directory") from None
+        return
+    if not cache_hit or not stat.S_ISDIR(mode):
+        raise ValueError("guest cache path disagrees with host")
 
 
 def transfer(
