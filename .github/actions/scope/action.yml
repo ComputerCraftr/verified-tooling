@@ -1,0 +1,33 @@
+name: Verify documentation scope
+description: Recompute selection from a full checkout and evaluate the caller's declared jobs
+inputs:
+  phase:
+    description: select, docs or verdict
+    required: true
+  platforms:
+    description: Space-separated platform job IDs
+    required: true
+  gitlink:
+    description: Tooling submodule path if present
+    default: ''
+  readmes:
+    description: Additional reviewed README paths
+    default: ''
+outputs:
+  mode:
+    description: Full matrix or documentation
+    value: ${{ steps.scope.outputs.mode }}
+runs:
+  using: composite
+  steps:
+    - id: scope
+      shell: bash
+      env:
+        PHASE: ${{ inputs.phase }}
+        PLATFORMS: ${{ inputs.platforms }}
+        CI_SCOPE_LINK: ${{ inputs.gitlink }}
+        CI_SCOPE_READMES: ${{ inputs.readmes }}
+        PYTHONPATH: ${{ github.action_path }}/../../..
+      run: |
+        read -r -a jobs <<< "$PLATFORMS"
+        python3 -PB -m ci_plan.workflow_scope "$PHASE" "${jobs[@]}"

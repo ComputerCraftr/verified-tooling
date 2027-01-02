@@ -96,3 +96,24 @@ build directory, resolved against the workspace by the editor. Alternatively
 use a thin .clangd with `CompileFlags: {CompilationDatabase: build}` when the
 project uses that relative directory. Keep language standards, target flags
 and include paths in the actual build. Do not commit generated databases.
+
+### Hosted selection and local execution
+
+Use the shared scope action on a clean full-history checkout. Supply the same
+platform job IDs, tooling gitlink if present and any exact additional README
+paths to all three phases. Run `select` before the matrix. Run `docs` only
+for documentation and keep the commit policy check. The always-run `verdict`
+phase rederives selection and checks every direct dependency in
+`CI_NEEDS_JSON`. Documentation requires verified text, whitespace checks,
+entry page titles and local index file links. Unknown changes retain the full
+matrix. A documentation verdict cannot qualify a release.
+
+An independent trusted host can call `ci_plan.landing.progress_macos` with
+authenticated scheduler observations, the attempt-bound plan and exact lane.
+The lookup must reject unavailable evidence stores. The local executor must
+reserve capacity and recheck both the queue and stored receipts under lease
+before using its fixed command. Return the checked execution to durable
+storage. On a terminal event call again with current authenticated branch
+requirements. Only the landing result can support substitution. Hosted
+workflows have no authority to start a local machine or write a substitute
+status.

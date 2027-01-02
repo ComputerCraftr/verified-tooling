@@ -233,6 +233,27 @@ class ChangeScopeTests(unittest.TestCase):
             "full",
         )
 
+    def test_submodule_workflow_binds_only_named_readmes(self) -> None:
+        self.write("docs/index.md", "# Docs\n")
+        (self.root / "verified_tooling").mkdir(exist_ok=True)
+        self.write("packaging/README.md", "# Package\n")
+        head = self.commit()
+
+        def mode(path: str) -> str:
+            return workflow_scope.plan(
+                self.root,
+                self.base,
+                head,
+                ("matrix",),
+                gitlink="verified_tooling",
+                readmes=(path,),
+            ).mode
+
+        self.assertEqual(mode("packaging/README.md"), "docs")
+        self.assertEqual(mode("other/README.md"), "full")
+        with self.assertRaises(ValueError):
+            mode("src/core/a.rs")
+
     def test_explicit_documentation_route_and_dirty_content(self) -> None:
         self.write("docs/new.md", "# Guide\n")
         candidate = self.commit()

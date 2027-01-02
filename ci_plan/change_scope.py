@@ -32,6 +32,7 @@ class ScopePolicy:
     dependencies: tuple[tuple[str, str], ...]
     platforms: tuple[str, ...]
     excluded_gitlinks: frozenset[str] = frozenset({"verified_tooling"})
+    extra_readmes: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -133,7 +134,9 @@ def _full(policy: ScopePolicy, reason: str) -> Selection:
     return Selection("full", reason, (), policy.platforms)
 
 
-def _docs(path: str) -> bool:
+def _docs(path: str, policy: ScopePolicy) -> bool:
+    if path.endswith("/README.md") and path in policy.extra_readmes:
+        return True
     return path == "README.md" or (path.startswith("docs/") and path.endswith(".md"))
 
 
@@ -296,7 +299,7 @@ def _select_changes(
         return _full(policy, "empty diff")
     if any(_global(path) for path, _, _ in changes):
         return _full(policy, "global input changed")
-    if policy.documentation and all(_docs(path) for path, _, _ in changes):
+    if policy.documentation and all(_docs(path, policy) for path, _, _ in changes):
         if any("100755" in (old, new) for _, old, new in changes):
             return _full(policy, "executable documentation")
         _verify_documentation(root, candidate, changes, policy.excluded_gitlinks)

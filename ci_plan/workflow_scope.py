@@ -19,12 +19,22 @@ commits = importlib.import_module(f"{_git}.commit_policy")
 
 
 def plan(
-    root: Path, base: str, revision: str, platforms: tuple[str, ...]
+    root: Path,
+    base: str,
+    revision: str,
+    platforms: tuple[str, ...],
+    *,
+    gitlink: str = "",
+    readmes: tuple[str, ...] = (),
 ) -> SelectedPlan:
     checkout.require_clean(root, revision)
     tree: bytes = checkout.git_bytes(root, "rev-parse", "HEAD^{tree}")
-    links = frozenset({"verified_tooling"}) if _prefix else frozenset[str]()
-    policy = ScopePolicy(True, (), (), platforms, links)
+    if gitlink not in ("", "verified_tooling") or any(
+        not name.endswith("/README.md") for name in readmes
+    ):
+        raise ValueError("invalid documentation declaration")
+    links = frozenset({gitlink}) if gitlink else frozenset[str]()
+    policy = ScopePolicy(True, (), (), platforms, links, frozenset(readmes))
     selection = select(root, base, revision, policy)
     jobs = parse_job_specs(
         [
@@ -34,7 +44,15 @@ def plan(
         ]
     )
     body = json.dumps(
-        [base, revision, tree.decode().strip(), platforms, selection.mode]
+        [
+            base,
+            revision,
+            tree.decode().strip(),
+            platforms,
+            gitlink,
+            readmes,
+            selection.mode,
+        ]
     )
     return selected_plan(
         revision=revision,
@@ -70,7 +88,14 @@ def main() -> None:
     action, *platforms = sys.argv[1:]
     root = Path.cwd()
     base, _ = commits.event_range(root, dict(os.environ))
-    selected = plan(root, base, os.environ["GITHUB_SHA"], tuple(platforms))
+    selected = plan(
+        root,
+        base,
+        os.environ["GITHUB_SHA"],
+        tuple(platforms),
+        gitlink=os.environ.get("CI_SCOPE_LINK", ""),
+        readmes=tuple(os.environ.get("CI_SCOPE_READMES", "").split()),
+    )
     print(
         json.dumps(
             {

@@ -119,10 +119,11 @@
         "test_ci_change_scope.ChangeScopeTests.test_policy_rejects_unclosed_and_ambiguous_ownership",
         "test_ci_change_scope.ChangeScopeTests.test_reverse_reachability_keeps_platforms",
         "test_ci_change_scope.ChangeScopeTests.test_standalone_workflow_requires_exact_nonexecutable_docs",
+        "test_ci_change_scope.ChangeScopeTests.test_submodule_workflow_binds_only_named_readmes",
         "test_ci_change_scope.ChangeScopeTests.test_symlink_documentation_is_full",
         "test_ci_change_scope.ChangeScopeTests.test_unknown_global_missing_and_nonancestor_are_full"
       ],
-      "sha256": "2b804bb3c53d64e211cfca64c1354641698eda22f606c380ec492f20ff572756"
+      "sha256": "f64f1e32819dcf51d804f6574a2f1e4c34f4180ea6a3b7ba4b286f05c7b58452"
     },
     "tests/test_ci_coverage.py": {
       "cases": [
