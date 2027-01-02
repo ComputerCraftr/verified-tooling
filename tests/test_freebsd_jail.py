@@ -5,6 +5,7 @@ from pathlib import Path
 from contextlib import ExitStack
 import os
 import platform
+import stat
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -75,6 +76,14 @@ class JailTests(unittest.TestCase):
                     elif argv[0] == "/sbin/umount":
                         del mounts[argv[-1]]
                     elif argv[0] == "/usr/sbin/jail" and argv[1] == "-c":
+                        for folder in ("usr", "var", "var/db", "home"):
+                            self.assertEqual(
+                                stat.S_IMODE((root / folder).stat().st_mode), 0o711
+                            )
+                        for folder in ("tmp", "home/nobody"):
+                            self.assertEqual(
+                                stat.S_IMODE((root / folder).stat().st_mode), 0o700
+                            )
                         jails[argv[2][5:]] = argv[3][5:]
                     elif argv[0] == "/usr/sbin/jail" and argv[1] == "-r":
                         del jails[argv[-1]]

@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 from typing import cast
 
 from . import python_process as process
@@ -221,12 +222,17 @@ def guest(root: Path, *, verify_native: bool = False) -> None:
                 check=True,
                 timeout=240,
             )
-            process.run(
-                process.python_argv("source", "-m", "process.freebsd_jail", "canary"),
-                cwd=checkout,
-                check=True,
-                timeout=180,
-            )
+            jail_deadline = time.monotonic() + 180
+            for mask in (0o077, 0o022):
+                process.run(
+                    process.python_argv(
+                        "source", "-m", "process.freebsd_jail", "canary"
+                    ),
+                    cwd=checkout,
+                    check=True,
+                    umask=mask,
+                    timeout=jail_deadline - time.monotonic(),
+                )
         process.run(
             process.python_argv(
                 "source", "-m", "process.process_checks", "--reference", base

@@ -151,6 +151,21 @@ def _mount_system(root: Path, attempted: set[str]) -> None:
             raise RuntimeError("read-only mount not confirmed")
 
 
+def _layout(root: Path, uid: int, gid: int) -> None:
+    # Only these newly created, root-owned parents need search permission.
+    # Never chmod a mount or the host directories used as its source.
+    for directory in ("usr", "var", "var/db", "home"):
+        parent_dir = root / directory
+        parent_dir.mkdir(mode=0o700)
+        parent_dir.chmod(0o711)
+    for source in _SYSTEM:
+        (root / source.removeprefix("/")).mkdir(mode=0o700)
+    for directory in ("tmp", "home/nobody"):
+        path = root / directory
+        path.mkdir(mode=0o700)
+        os.chown(path, uid, gid)
+
+
 def run_case(*, expected_failure: bool) -> None:
     print(
         f"FreeBSD jail: {'failure' if expected_failure else 'success'} case preflight",
@@ -192,12 +207,7 @@ def run_case(*, expected_failure: bool) -> None:
         if name in _jails():
             raise RuntimeError("jail name collision")
         name_available = True
-        for source in _SYSTEM:
-            (root / source.removeprefix("/")).mkdir(parents=True, exist_ok=True)
-        for directory in ("tmp", "home/nobody"):
-            path = root / directory
-            path.mkdir(parents=True, mode=0o700)
-            os.chown(path, nobody.pw_uid, nobody.pw_gid)
+        _layout(root, nobody.pw_uid, nobody.pw_gid)
         print("FreeBSD jail: mount system", flush=True)
         _mount_system(root, attempted)
         jail_attempted = True

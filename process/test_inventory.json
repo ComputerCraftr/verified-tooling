@@ -337,7 +337,7 @@
         "test_freebsd_jail.JailTests.test_mount_checks_reuse_each_fresh_inventory",
         "test_freebsd_jail.JailTests.test_unsupported_host_refuses_before_side_effects"
       ],
-      "sha256": "a3be88ac8c8e233cb06f5f205a10f0013a69a854ccd72c388964fa78a0aacbb8"
+      "sha256": "47fadfb8603b7af82183084809f3781b45623a4d8c91b890fb0b6e1a23f1e4ca"
     },
     "tests/test_freebsd_reaper.py": {
       "cases": [
