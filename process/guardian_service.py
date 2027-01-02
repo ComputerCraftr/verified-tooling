@@ -408,6 +408,26 @@ def serve(conn: socket.socket, control: int, uid: int, gid: int, pids: int) -> i
         os.close(fd)
 
 
+def host_policy() -> tuple[int, int, int, int]:
+    """Check fixed local policy before either system entry point can admit work."""
+    if (
+        sys.platform != "linux"
+        or platform.machine() != "x86_64"
+        or os.getresuid() != (0, 0, 0)
+    ):
+        raise PermissionError("requires the isolated Linux system authority")
+    policy = Path("/etc/dispatch-guardian/policy")
+    trusted(policy, False)
+    info = policy.stat()
+    if info.st_nlink != 1 or info.st_mode & 0o077 or info.st_size > 128:
+        raise PermissionError("unsafe guardian identity policy")
+    control, uid, gid, pids = map(int, policy.read_text(encoding="ascii").split())
+    if min(control, uid, gid, pids) <= 0 or uid == control or pids > 65535:
+        raise ValueError("invalid local identities or process limit")
+    Account(Role.PROOF, uid, gid).verify()
+    return control, uid, gid, pids
+
+
 def service(
     handler: Callable[[socket.socket, int, int, int, int], int],
     *,
@@ -419,12 +439,7 @@ def service(
         raise PermissionError("system service only")
     os.umask(0o077)
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
-    policy = Path("/etc/dispatch-guardian/policy")
-    trusted(policy, False)
-    control, uid, gid, pids = map(int, policy.read_text().split())
-    if min(control, uid, gid, pids) <= 0 or uid == control or pids > 65535:
-        raise ValueError("invalid local identities or process limit")
-    Account(Role.PROOF, uid, gid).verify()
+    control, uid, gid, pids = host_policy()
     trusted(STATE / "fences")
     SOCKET.parent.mkdir(mode=0o711, exist_ok=True)
     trusted(SOCKET.parent)

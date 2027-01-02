@@ -10,13 +10,39 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from process import python_process, void_accounts as operator
+from process import guardian_service, python_process, void_accounts as operator
 from process.role_accounts import Account, Role, SHELL, parse
 
 DATA = b'{"controller":1000,"agy-receipt":771,"nc-proof":772,"nc-verifier":773}'
 
 
 class AccountTests(unittest.TestCase):
+    def test_local_guardian_policy(self) -> None:
+        with (
+            patch("sys.platform", "linux"),
+            patch("platform.machine", return_value="x86_64"),
+            patch("os.getresuid", return_value=(0, 0, 0), create=True) as ids,
+            patch.object(guardian_service, "trusted"),
+            patch.object(guardian_service, "Path") as path,
+            patch.object(Account, "verify", autospec=True) as verify,
+        ):
+            record = path.return_value
+            info = SimpleNamespace(st_nlink=1, st_mode=0o600, st_size=17)
+            record.stat.return_value = info
+            record.read_text.return_value = "1000 772 772 64"
+            self.assertEqual(guardian_service.host_policy(), (1000, 772, 772, 64))
+            verify.assert_called_once_with(Account(Role.PROOF, 772, 772))
+            for bad in ("772 772 772 64", "1000 0 772 64", "1000 772 772 65536"):
+                record.read_text.return_value = bad
+                with self.assertRaises(ValueError):
+                    guardian_service.host_policy()
+            info.st_nlink = 2
+            with self.assertRaises(PermissionError):
+                guardian_service.host_policy()
+            ids.return_value = (1, 1, 1)
+            with self.assertRaises(PermissionError):
+                guardian_service.host_policy()
+
     def test_closed_policy(self) -> None:
         self.assertEqual([a.role for a in parse(DATA)], list(Role))
         for invalid in (True, 0, 99, 1000, 771, 772, 773.0, "773", None):
