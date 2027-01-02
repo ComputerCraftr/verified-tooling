@@ -23,6 +23,9 @@ PKthere has no approved privileged Void role. Its FreeBSD guest and Alpine
 image accounts stay in their respective guests. An extra role, command,
 path or capability in the host policy is an error.
 
+For optional protected supervision, review the separate
+[Void cgroup boot procedure](void-cgroups.md) before enabling a guardian.
+
 ## Operator procedure
 
 1. Review the [identity design reference](guardian-donor.md). Install the

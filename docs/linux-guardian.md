@@ -8,6 +8,7 @@ dispatcher in this library.
 
 ## Operator prerequisites
 
+* On Void Linux, follow the [cgroup boot and idle checks](void-cgroups.md).
 * Use the host PID and cgroup namespaces, mounted procfs and unified cgroup v2
   with pidfds, cgroup.kill, memory.swap.max and cpu, memory and pids enabled
   through the jobs parent. Keep the domain, control and jobs directories

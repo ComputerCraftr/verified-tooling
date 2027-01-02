@@ -27,9 +27,8 @@ requires quarantine. The supervisor still enforces the last local deadline.
   to work around missing integration.
 * Require Linux x86_64 with working SO_PEERPIDFD, unprivileged user namespaces
   and non-setuid /usr/bin/bwrap supporting all sandbox flags. Follow
-  [the guardian prerequisites](linux-guardian.md). The existing root-owned
-  domain /sys/fs/cgroup/dispatch-CONTROL_UID needs control and jobs children.
-  Only the service moves itself. Do not delegate cgroup writes.
+  [the guardian prerequisites](linux-guardian.md) and the
+  [Void cgroup boot and idle checks](void-cgroups.md).
 * The authenticated admission component must exclusively stage an immutable
   source snapshot and canonical request on a private, durable ext4 or XFS
   volume of at most 12 GiB, mounted rw,nodev,nosuid,noexec at

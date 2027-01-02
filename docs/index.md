@@ -8,6 +8,7 @@ Choose a guide for your task.
   call graphs, callable policies and structural catalog.
 - [Process coordination](coordination.md) covers child supervision and archive validation.
 - [Void service accounts](void-accounts.md) covers locked local roles and operator checks.
+- [Void cgroup setup](void-cgroups.md) covers boot preparation and idle checks.
 - [Guardian service](guardian-service.md) explains isolation and retirement requirements.
 - [Isabelle source comparisons](isabelle.md): lexical checks, dynamic session
   comparison and their boundaries.
