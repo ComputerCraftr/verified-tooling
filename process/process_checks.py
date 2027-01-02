@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 import unittest
 
-from . import ci_coverage, reporting, test_inventory
+from . import ci_coverage, freebsd_reaper, reporting, test_inventory
 
 
 def _selected(name: str, modules: list[str], full: bool, *, clients: bool) -> bool:
@@ -82,6 +82,8 @@ def main() -> None:
         modules.append("test_windows_job")
     else:
         raise RuntimeError("No native process supervisor")
+    if freebsd_reaper.supported_platform():
+        modules.append("test_freebsd_reaper")
     args = parser.parse_args()
     full = args.full
     root = tests.parent.resolve(strict=True)
@@ -196,6 +198,13 @@ def require_native(
     if os.name == "nt":
         critical["Windows job descendant retirement"] = (
             "test_windows_job.WindowsJobTests.test_killing_owner_retires_leader_and_descendant"
+        )
+    if freebsd_reaper.supported_platform():
+        critical["detached FreeBSD grandchild"] = (
+            "test_freebsd_reaper.NativeTests.test_changed_session_is_retired"
+        )
+        critical["FreeBSD existing child rejection"] = (
+            "test_freebsd_reaper.NativeTests.test_existing_child_is_refused"
         )
     for obligation, case in critical.items():
         if case not in executed:

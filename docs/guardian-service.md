@@ -288,3 +288,13 @@ The stock build starts the prover as a child. Running that JVM as root or
 placing the observer in a job-writable environment is unacceptable. Keep
 activation disabled until an approved launcher separates those authorities
 and the host trials and independent receipt reconstruction pass.
+
+### FreeBSD native control boundary
+
+The FreeBSD 15.1 process lane requires both native procctl checks. One
+uses a dedicated childless supervisor and verifies that a grandchild
+which changes session is signalled and reaped before release. The other
+requires acquisition to fail when a child already exists. The supervisor
+must remain alive. These tests do not cover supervisor death or qualify
+a protected job. Never use the process group, a UID, or this disposable
+control as authorization to release protected scratch or capacity.

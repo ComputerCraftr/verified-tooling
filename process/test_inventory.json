@@ -296,6 +296,17 @@
       ],
       "sha256": "c129c723fdeee1af55c65d7a5267132404b6c61df3f64675c8bb04b5ba7e3ca4"
     },
+    "tests/test_freebsd_reaper.py": {
+      "cases": [
+        "test_freebsd_reaper.NativeTests.test_changed_session_is_retired",
+        "test_freebsd_reaper.NativeTests.test_existing_child_is_refused",
+        "test_freebsd_reaper.RefusalTests.test_unowned_group_cannot_be_supplied",
+        "test_freebsd_reaper.RefusalTests.test_unowned_operations_refuse",
+        "test_freebsd_reaper.RefusalTests.test_unsupported_platform_refuses",
+        "test_freebsd_reaper.RefusalTests.test_versioned_platform_and_procctl_id_width"
+      ],
+      "sha256": "a60fd00ec502fd972ee7d3c3cc77c039670341078b59e192cf99467f632d58cb"
+    },
     "tests/test_git_snapshot.py": {
       "cases": [
         "test_git_snapshot.GitSnapshotTests.test_batched_counts_and_commit",
