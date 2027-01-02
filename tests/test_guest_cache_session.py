@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 from typing import TypedDict
 
-from ci_plan.guest_cache_session import transfer
+from ci_plan.guest_cache_session import transfer, verify_incoming
 from ci_plan.guest_identity import GuestIdentity
 from ci_plan.platform_matrix import Platform, archive_key
 
@@ -20,6 +20,31 @@ class Options(TypedDict):
 
 
 class SessionTests(unittest.TestCase):
+    def test_incoming_matches_host_hit_and_rejects_links(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            incoming = Path(temp) / "incoming"
+            verify_incoming(incoming, cache_hit=False)
+            with self.assertRaises(ValueError):
+                verify_incoming(incoming, cache_hit=True)
+            incoming.mkdir()
+            verify_incoming(incoming, cache_hit=True)
+            with self.assertRaises(ValueError):
+                verify_incoming(incoming, cache_hit=False)
+            incoming.rmdir()
+            incoming.write_text("not a directory")
+            for hit in (False, True):
+                with self.assertRaises(ValueError):
+                    verify_incoming(incoming, cache_hit=hit)
+            incoming.unlink()
+            incoming.symlink_to(Path(temp) / "missing", target_is_directory=True)
+            for hit in (False, True):
+                with self.assertRaises(ValueError):
+                    verify_incoming(incoming, cache_hit=hit)
+            incoming.unlink()
+            incoming.symlink_to(Path(temp), target_is_directory=True)
+            with self.assertRaises(ValueError):
+                verify_incoming(incoming, cache_hit=True)
+
     def test_marker_hit_miss_and_stale(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

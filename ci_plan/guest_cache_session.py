@@ -11,6 +11,21 @@ from .guest_identity import observe_guest
 from .platform_matrix import ArchiveReceipt, Platform, archive_key, transfer_archives
 
 
+def verify_incoming(incoming: Path, *, cache_hit: bool) -> None:
+    """Check the host's hit claim against the private guest exchange path.
+
+    This does not authenticate cache content; the caller must still restore it
+    through the bound archive verifier. The caller owns the parent directory.
+    """
+    if type(cache_hit) is not bool or incoming.is_symlink():
+        raise ValueError("invalid guest cache state")
+    if cache_hit:
+        if not incoming.is_dir():
+            raise ValueError("guest cache hit requires a directory")
+    elif incoming.exists():
+        raise ValueError("guest cache miss requires an absent path")
+
+
 def transfer(
     platform: Platform,
     lock: Path,
