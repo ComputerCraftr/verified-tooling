@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from ci_plan import guest, guest_transport, plan
 from ci_plan import guest_application as app
+from ci_plan import guest_application_receipt as receipt
 from git_support import guardian_export
 
 
@@ -59,7 +60,7 @@ class ApplicationTests(unittest.TestCase):
             app.binding(replace(self.source, links=()))
 
     def test_missing_and_invalid_controls(self) -> None:
-        app.verify_receipt(app.canonical(self.record), self.token)
+        app.verify_receipt(receipt.canonical(self.record), self.token)
         changes: tuple[dict[str, object], ...] = (
             {"source": "0" * 64},
             {"dependencies": "bad"},
@@ -74,10 +75,10 @@ class ApplicationTests(unittest.TestCase):
         )
         for change in changes:
             with self.assertRaises(ValueError):
-                app.verify_receipt(app.canonical(self.record | change), self.token)
+                app.verify_receipt(receipt.canonical(self.record | change), self.token)
         for raw in (b'{"tests":1,"tests":2}\n', b"{}", b" " * 4097):
             with self.assertRaises(ValueError):
-                app.parse_object(raw)
+                receipt.parse_object(raw)
 
     def test_requires_trusted_event_and_exact_return(self) -> None:
         with (
@@ -96,7 +97,9 @@ class ApplicationTests(unittest.TestCase):
             patch.object(guest, "authenticate_checkout"),
             patch.object(guest.process, "run") as run,
             patch.object(
-                guest.process, "check_output", return_value=app.canonical(self.record)
+                guest.process,
+                "check_output",
+                return_value=receipt.canonical(self.record),
             ) as obtain,
             patch.object(sys, "argv", ["guest_application", "transfer"]),
         ):
@@ -108,7 +111,7 @@ class ApplicationTests(unittest.TestCase):
             stage.assert_called_once()
             self.assertIn(self.token, run.call_args.args[0][-1])
             self.assertIn("ForwardAgent=no", run.call_args.args[0])
-            obtain.return_value = app.canonical(self.record | {"source": "0" * 64})
+            obtain.return_value = receipt.canonical(self.record | {"source": "0" * 64})
             with self.assertRaises(ValueError):
                 app.main()
             obtain.reset_mock()

@@ -514,7 +514,7 @@
         "test_guest_application.ApplicationTests.test_requires_trusted_event_and_exact_return",
         "test_guest_application.ApplicationTests.test_tree_source_and_gitlink_are_bound"
       ],
-      "sha256": "babd8d0ee3b3473af5b6ee9ccc19e87f934c0738e356c8a9f3aadee466ab3240"
+      "sha256": "83302d46e940a287d807600bba305ece419f701395a62fad0a2a5adade1d1736"
     },
     "tests/test_guest_cache_control.py": {
       "cases": [
