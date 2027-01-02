@@ -26,8 +26,8 @@ def child() -> None:
     time.sleep(60)
 
 
-def cleanup() -> None:
-    if freebsd_reaper.descendants():
+def cleanup(*, signalled: bool) -> None:
+    if not signalled and freebsd_reaper.descendants():
         freebsd_reaper.kill()
     deadline = time.monotonic() + 3
     while freebsd_reaper.descendants() and time.monotonic() < deadline:
@@ -46,6 +46,7 @@ def supervisor() -> None:
     signal.alarm(12)
     freebsd_reaper.acquire()
     process = None
+    signalled = False
     try:
         process = python_process.Popen(
             command("child"), stdout=python_process.PIPE, text=True
@@ -61,9 +62,10 @@ def supervisor() -> None:
         else:
             raise RuntimeError("released with live descendants")
         freebsd_reaper.kill()
+        signalled = True
         process.wait(timeout=3)
     finally:
-        cleanup()
+        cleanup(signalled=signalled)
         if process is not None:
             process.wait(timeout=3)
         signal.alarm(0)
