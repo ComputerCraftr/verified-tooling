@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Disposable VM fixture staged as the fixed application entrypoint."""
+
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+def check() -> None:
+    if (
+        Path.cwd() != Path("/work")
+        or 0 in {os.getuid(), os.getgid(), *os.getgroups()}
+        or Path.home() != Path("/home/simpletickets-ci")
+        or Path("/root/.ssh").exists()
+    ):
+        raise PermissionError("invalid disposable application role")
+    for key, expected in (("security.jail.jailed", "1"),):
+        if (
+            subprocess.check_output(
+                ["/sbin/sysctl", "-n", key], timeout=10, text=True
+            ).strip()
+            != expected
+        ):
+            raise RuntimeError("not in the expected jail")
+    for name in ("ghc", "ghc-pkg", "stack", "node", "npm", "pg_ctl", "psql"):
+        subprocess.run([name, "--version"], timeout=60, check=True)
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+        data = str(Path(tmp) / "db")
+        subprocess.run(
+            ["initdb", "-D", data, "-A", "trust", "--no-sync"], check=True, timeout=90
+        )
+        ctl = ["pg_ctl", "-w", "-D", data]
+        subprocess.run(
+            [
+                *ctl,
+                "-o",
+                f"-k {tmp} -c listen_addresses='' -c unix_socket_permissions=0700",
+                "-l",
+                tmp + "/log",
+                "start",
+            ],
+            check=True,
+            timeout=90,
+        )
+        try:
+            output = subprocess.check_output(
+                ["psql", "-X", "-h", tmp, "-At", "-d", "postgres", "-c", "SELECT 1"],
+                timeout=30,
+                text=True,
+            )
+            if output.strip() != "1":
+                raise RuntimeError("local SQL control failed")
+        finally:
+            subprocess.run([*ctl, "-m", "fast", "stop"], check=True, timeout=90)
+    with Path("ci-result.json").open("xb") as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        stream.write(b'{"fixture":true}\n')
+
+
+if __name__ == "__main__":
+    check()

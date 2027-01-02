@@ -3,13 +3,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import importlib
 import os
-from pathlib import Path
 import re
 import tempfile
 import time
+from dataclasses import dataclass
+from pathlib import Path
 
 from .candidate import Candidate
 from .candidate_stage import scratch_identity
@@ -60,7 +60,7 @@ def _clean(repo: Repository) -> str:
     return head
 
 
-def _files(
+def regular_files(
     root: Path, source: str, pin: str | None
 ) -> tuple[str, dict[str, tuple[int, bytes]]]:
     links = frozenset({_LINK}) if pin else frozenset[str]()
@@ -158,10 +158,10 @@ def export(
             root = repo.root
         if ids != expected:
             raise ValueError("source identity mismatch")
-        tree, files = _files(root, authority.source, authority.pin)
+        tree, files = regular_files(root, authority.source, authority.pin)
         if tree != authority.tree:
             raise ValueError("unapproved tree")
-        _, tools = _files(tooling.root, authority.pin, None)
+        _, tools = regular_files(tooling.root, authority.pin, None)
         files.update((_LINK + "/" + name, entry) for name, entry in tools.items())
         digest = _write(Path(pending), files, deadline_ns)
         if _clean(repo) != head or _clean(tooling) != tool_head:

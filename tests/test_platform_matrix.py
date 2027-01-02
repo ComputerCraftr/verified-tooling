@@ -224,6 +224,8 @@ class PlatformTests(unittest.TestCase):
                 'if [ "$1" = info ] && [ "$3" = "${MISSING_PACKAGE:-}" ]; then exit 1; fi',
                 "python3.12": "exit 0",
                 "ghc-9.10.3": "echo 9.10.3",
+                "ghc-pkg-9.10.3": "echo 9.10.3",
+                "runghc-9.10.3": "exit 0",
                 "stack": 'echo "$STACK_VERSION"',
                 "node": "echo v26.1.0",
                 "pg_config": 'echo "PostgreSQL 19.0"',

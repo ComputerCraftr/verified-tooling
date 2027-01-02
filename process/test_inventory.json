@@ -328,6 +328,19 @@
       ],
       "sha256": "c129c723fdeee1af55c65d7a5267132404b6c61df3f64675c8bb04b5ba7e3ca4"
     },
+    "tests/test_freebsd_application.py": {
+      "cases": [
+        "test_freebsd_application.ApplicationTests.test_entrypoint_orders_prepare_jail_and_retirement",
+        "test_freebsd_application.ApplicationTests.test_foreign_jail_is_never_removed",
+        "test_freebsd_application.ApplicationTests.test_non_freebsd_refuses_before_account_creation",
+        "test_freebsd_application.ApplicationTests.test_occupied_mount_is_never_recorded_or_changed",
+        "test_freebsd_application.ApplicationTests.test_residual_preparation_descendants_block_app",
+        "test_freebsd_application.ApplicationTests.test_result_requires_private_regular_owned_file",
+        "test_freebsd_application.ApplicationTests.test_ruleset_selection_rejects_malformed_inventory",
+        "test_freebsd_application.ApplicationTests.test_tree_cleanup_never_follows_a_symlink"
+      ],
+      "sha256": "9a5787d2d9452a6989a1f76b1c54947cd815e3210d6478f202f75c121f3ecf0a"
+    },
     "tests/test_freebsd_jail.py": {
       "cases": [
         "test_freebsd_jail.JailTests.test_cleanup_refuses_foreign_jail_or_mount",
@@ -474,6 +487,7 @@
     },
     "tests/test_guest_accounts.py": {
       "cases": [
+        "test_guest_accounts.GuestAccounts.test_application_role_requires_empty_fixed_skeleton",
         "test_guest_accounts.GuestAccounts.test_fixed_disabled_login",
         "test_guest_accounts.GuestAccounts.test_host_and_nonroot_denied",
         "test_guest_accounts.GuestAccounts.test_no_adoption",
@@ -481,7 +495,7 @@
         "test_guest_accounts.GuestAccounts.test_refuse_public_home",
         "test_guest_accounts.GuestAccounts.test_refuse_root_result"
       ],
-      "sha256": "1d6ab357336a01608a01962e3692e35058782bc3d29f698dbae89ab2f3720e23"
+      "sha256": "77ebb6bb17098465820e106c8d50c4f8832d40f1586d891a1b9b594c30d9658e"
     },
     "tests/test_guest_adapter.py": {
       "cases": [
@@ -491,6 +505,16 @@
         "test_guest_adapter.GuestAdapterTests.test_stages_gitlink_and_rejects_wrong_pin"
       ],
       "sha256": "126832fd219730456d762cf3b128d8006924251605cac3ece0eff1506f7ca233"
+    },
+    "tests/test_guest_application.py": {
+      "cases": [
+        "test_guest_application.ApplicationTests.test_missing_and_invalid_controls",
+        "test_guest_application.ApplicationTests.test_nonroot_materialization",
+        "test_guest_application.ApplicationTests.test_reject_preseeded_results_and_export_only_both_reviewed_trees",
+        "test_guest_application.ApplicationTests.test_requires_trusted_event_and_exact_return",
+        "test_guest_application.ApplicationTests.test_tree_source_and_gitlink_are_bound"
+      ],
+      "sha256": "babd8d0ee3b3473af5b6ee9ccc19e87f934c0738e356c8a9f3aadee466ab3240"
     },
     "tests/test_guest_cache_control.py": {
       "cases": [
@@ -512,6 +536,16 @@
         "test_guest_cache_session.SessionTests.test_unreadable_path_is_not_a_miss"
       ],
       "sha256": "0159e4c713190d107130696fa6971ea487003c7e1911ec3f2e849ab380ea1dbe"
+    },
+    "tests/test_guest_dependencies.py": {
+      "cases": [
+        "test_guest_dependencies.GuestDependenciesTests.test_exact_approved_git_blobs_and_clean_source_required",
+        "test_guest_dependencies.GuestDependenciesTests.test_fixed_unprivileged_commands_and_environment",
+        "test_guest_dependencies.GuestDependenciesTests.test_npm_registry_and_bundled_integrity_fail_closed",
+        "test_guest_dependencies.GuestDependenciesTests.test_staged_inputs_reject_changed_file_and_linked_parent",
+        "test_guest_dependencies.GuestDependenciesTests.test_untrusted_platform_fails_before_process_or_staging"
+      ],
+      "sha256": "fec9df9f4e40f943a823b73caa37e9d4edd5104173678efe3ba09ffd8c6b330b"
     },
     "tests/test_guest_transport.py": {
       "cases": [
@@ -637,7 +671,7 @@
         "test_platform_matrix.PlatformTests.test_published_matrix_distinguishes_guest_from_host",
         "test_platform_matrix.PlatformTests.test_python_cxx_profile_is_bounded_and_has_distinct_prepare"
       ],
-      "sha256": "23a8a0b03a19179b36b186cbdfead21c10bca3c87d3c7a0454b9d482ccf293dc"
+      "sha256": "b8d4d8b38e5816a2619b6eb40bf98e9f6334d458751777b21b600af466a0a38e"
     },
     "tests/test_portable_cargo.py": {
       "cases": [

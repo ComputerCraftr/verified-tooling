@@ -101,4 +101,14 @@ runs:
             for package in git rsync python312 ghc910 hs-stack node26 npm-node26 postgresql19-server postgresql19-client pkgconf gmake libffi gmp ca_root_nss; do
               pkg info -e "$package"
             done
+            for tool in ghc ghc-pkg runghc; do
+              if [ ! -e "/usr/local/bin/$tool" ]; then
+                test -x "/usr/local/bin/$tool-9.10.3"
+                ln -s "$tool-9.10.3" "/usr/local/bin/$tool"
+              fi
+              test -x "/usr/local/bin/$tool"
+            done
+            test "$(/usr/local/bin/ghc --numeric-version)" = 9.10.3
+            /usr/local/bin/ghc-pkg --version | grep -F '9.10.3'
+            /usr/local/bin/python3.12 -IB -c 'import os; fd = os.open("/var/run/vt-disposable-guest", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, b"verified-tooling-disposable-v1\n"); os.close(fd)'
           fi

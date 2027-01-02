@@ -68,3 +68,32 @@ availability depends on the configured FreeBSD repository; a missing package or
 unexpected version fails the guest rather than selecting a different toolchain.
 The profile does not pin every package version or a repository snapshot; it
 must not be treated as a cryptographically locked package manifest.
+
+### Application jail
+
+Use the Haskell profile in a fresh disposable VM. The application entrypoint
+accepts only trusted SimpleTickets pushes to main or the reviewed validation
+branch. Check out the exact event commit with initialized submodules and
+credential persistence disabled. After preparation, run this from the
+consumer checkout on the Linux runner.
+
+```sh
+python3 -B -m verified_tooling.ci_plan.guest_application transfer
+```
+
+The controller transfers a clean Git snapshot, verifies its tree and tooling
+link, then checks the fixed dependency inputs. Network access is confined to
+preparation for the dedicated guest user. Only pinned manifests and inert
+placeholders enter the build directory during dependency preparation. The
+resulting Stack and npm caches stay in that user's private home for one VM.
+The dependency digest identifies the inputs, toolchain and storage locations.
+It cannot authenticate a cache archive from another run.
+
+Application tests run as the guest user in a jail with IP disabled, private
+System V IPC, a writable checkout, private temporary storage and a local
+PostgreSQL socket. Only the fixed test entrypoint runs. A passing result
+requires nonempty test counts, a verified SQL check, matching source identity
+and verified cleanup. The package workflow exercises the jail with a SQL
+fixture. Application coverage requires the consumer's own result. Destroy
+the disposable VM after use, including after interruption or cleanup failure.
+Controller death is outside the normal teardown guarantee.

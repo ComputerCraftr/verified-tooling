@@ -95,6 +95,16 @@ def _jails() -> dict[str, str]:
     return found
 
 
+def mount_inventory() -> dict[str, tuple[str, str, frozenset[str]]]:
+    """Observe the host mount table; callers independently validate identities."""
+    return _mounts()
+
+
+def jail_inventory() -> dict[str, str]:
+    """Observe name-to-path associations without granting cleanup authority."""
+    return _jails()
+
+
 def _cleanup(root: Path, name: str, attempted: set[str], jail_attempted: bool) -> None:
     jails = _jails()
     if name in jails:

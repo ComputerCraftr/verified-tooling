@@ -25,6 +25,7 @@ class Role(Enum):
 
 class GuestRole(Enum):
     PKTHERE_CI = "pkthere-ci"
+    SIMPLETICKETS_CI = "simpletickets-ci"
 
     @property
     def home(self) -> str:
@@ -109,7 +110,7 @@ def parse(data: bytes) -> tuple[Account, ...]:
 def create_guest(role: GuestRole, run: Callable[[tuple[str, ...]], object]) -> int:
     """Call once after authenticating guest inputs. VM destruction retires it."""
     if (
-        role is not GuestRole.PKTHERE_CI
+        role not in (GuestRole.PKTHERE_CI, GuestRole.SIMPLETICKETS_CI)
         or not sys.platform.startswith("freebsd")
         or os.geteuid() != 0
     ):
@@ -127,6 +128,19 @@ def create_guest(role: GuestRole, run: Callable[[tuple[str, ...]], object]) -> i
         except KeyError:
             continue
         raise ValueError("existing guest identity")
+    extra: tuple[str, ...] = ()
+    if role is GuestRole.SIMPLETICKETS_CI:
+        skeleton = Path("/var/empty")
+        info = skeleton.lstat()
+        if (
+            skeleton.resolve(strict=True) != skeleton
+            or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != 0
+            or info.st_mode & 0o022
+            or any(skeleton.iterdir())
+        ):
+            raise ValueError("empty root-owned skeleton required")
+        extra = ("-k", str(skeleton))
     run(
         (
             "/usr/sbin/pw",
@@ -141,6 +155,7 @@ def create_guest(role: GuestRole, run: Callable[[tuple[str, ...]], object]) -> i
             "/bin/sh",
             "-w",
             "no",
+            *extra,
         )
     )
     user = pwd.getpwnam(name)

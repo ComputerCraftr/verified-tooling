@@ -3,6 +3,7 @@
 
 from contextlib import ExitStack
 import stat
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -38,7 +39,9 @@ class GuestAccounts(unittest.TestCase):
         self.info = SimpleNamespace(
             st_uid=1002, st_gid=1002, st_mode=stat.S_IFDIR | 0o700
         )
-        stack.enter_context(patch("pathlib.Path.lstat", return_value=self.info))
+        self.lstat = stack.enter_context(
+            patch("pathlib.Path.lstat", return_value=self.info)
+        )
 
     def test_fixed_disabled_login(self) -> None:
         self.assertEqual(create_guest(GuestRole.PKTHERE_CI, self.execute), 1002)
@@ -58,6 +61,22 @@ class GuestAccounts(unittest.TestCase):
                 "no",
             )
         )
+
+    def test_application_role_requires_empty_fixed_skeleton(self) -> None:
+        self.user.pw_name = "simpletickets-ci"
+        self.user.pw_dir = "/home/simpletickets-ci"
+        self.group.gr_name = "simpletickets-ci"
+        skeleton = SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | 0o555)
+
+        self.lstat.side_effect = [skeleton, self.info]
+        with (
+            patch("pathlib.Path.resolve", return_value=Path("/var/empty")),
+            patch("pathlib.Path.iterdir", return_value=iter(())),
+        ):
+            self.assertEqual(
+                create_guest(GuestRole.SIMPLETICKETS_CI, self.execute), 1002
+            )
+        self.assertEqual(self.execute.call_args.args[0][-2:], ("-k", "/var/empty"))
 
     def test_host_and_nonroot_denied(self) -> None:
         with patch("sys.platform", "linux"), self.assertRaises(PermissionError):

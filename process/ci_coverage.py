@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 from typing import cast
 
 from . import python_process as process
@@ -107,11 +107,12 @@ def stage(root: Path, env: dict[str, str]) -> None:
         raise
 
 
-def transfer(root: Path, env: dict[str, str]) -> None:
+def transfer(root: Path, env: dict[str, str], *, application: bool = False) -> None:
     """Send the verified bundle only after the source-free image is prepared."""
     stage(root, env)
     print("FreeBSD prepared image exact hit:", env["PREPARED_HIT"], flush=True)
     remote = "/tmp/vt-coverage"
+    action = "guest-application" if application else "guest"
     process.run(
         ["ssh", "freebsd", "mkdir", "-m", "700", remote], check=True, timeout=60
     )
@@ -136,7 +137,7 @@ def transfer(root: Path, env: dict[str, str]) -> None:
             [
                 "ssh",
                 "freebsd",
-                f"cd {remote} && exec python3.12 -B -m process.ci_coverage guest",
+                f"cd {remote} && exec python3.12 -B -m process.ci_coverage {action}",
             ],
             check=True,
             stderr=subprocess.PIPE,
@@ -149,7 +150,9 @@ def transfer(root: Path, env: dict[str, str]) -> None:
         raise
 
 
-def guest(root: Path, *, verify_native: bool = False) -> None:
+def guest(
+    root: Path, *, verify_native: bool = False, application: bool = False
+) -> None:
     """Clone only the host-authenticated bundle and run its exact test plan."""
     root = root.resolve(strict=True)
     context_path = root / CONTEXT
@@ -202,6 +205,16 @@ def guest(root: Path, *, verify_native: bool = False) -> None:
             check=True,
             timeout=60,
         )
+        if application:
+            process.run(
+                process.python_argv(
+                    "source", "-m", "ci_plan.guest_application", "canary"
+                ),
+                cwd=checkout,
+                check=True,
+                timeout=600,
+            )
+            return
         if verify_native:
             process.run(
                 process.python_argv("source", "-m", "build_policy.native_identity"),
@@ -249,6 +262,10 @@ def main() -> None:
         stage(Path.cwd(), dict(os.environ))
     elif sys.argv[1:] == ["transfer"]:
         transfer(Path.cwd(), dict(os.environ))
+    elif sys.argv[1:] == ["transfer-application"]:
+        transfer(Path.cwd(), dict(os.environ), application=True)
+    elif sys.argv[1:] == ["guest-application"]:
+        guest(Path.cwd(), application=True)
     elif sys.argv[1:] == ["guest"]:
         guest(Path.cwd(), verify_native=True)
     else:

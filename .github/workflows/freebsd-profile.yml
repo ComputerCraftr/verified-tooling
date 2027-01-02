@@ -4,6 +4,11 @@ on:
     paths:
       - '.github/actions/freebsd/**'
       - '.github/workflows/freebsd-profile.yml'
+      - 'process/freebsd_*.py'
+      - 'process/ci_coverage.py'
+      - 'ci_plan/guest_application.py'
+      - 'ci_plan/guest_dependencies.py'
+      - 'tests/jail_application_fixture.py'
 permissions:
   contents: read
 jobs:
@@ -15,9 +20,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: ./.github/actions/freebsd
         with:
           release: "15.1"
           arch: x86_64
           python: "3.12"
           toolchain: haskell-node-postgres
+      - name: Exercise a disposable application jail and verify teardown
+        env:
+          COVERAGE_PUSH_BEFORE: ${{ github.event.before }}
+          PREPARED_HIT: 'false'
+        run: python3 -B -m process.ci_coverage transfer-application
