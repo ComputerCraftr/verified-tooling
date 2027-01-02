@@ -212,6 +212,12 @@ def guest(root: Path, *, verify_native: bool = False) -> None:
                 check=True,
                 timeout=240,
             )
+            process.run(
+                process.python_argv("source", "-m", "process.freebsd_jail", "canary"),
+                cwd=checkout,
+                check=True,
+                timeout=180,
+            )
         process.run(
             process.python_argv(
                 "source", "-m", "process.process_checks", "--reference", base
