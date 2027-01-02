@@ -7,6 +7,8 @@ Choose a guide for your task.
 - [Architecture](architecture.md): package ownership, Python AST provenance,
   call graphs, callable policies and structural catalog.
 - [Process coordination](coordination.md) covers child supervision and archive validation.
+- [Void service accounts](void-accounts.md) covers locked local roles and operator checks.
+- [Guardian service](guardian-service.md) explains isolation and retirement requirements.
 - [Isabelle source comparisons](isabelle.md): lexical checks, dynamic session
   comparison and their boundaries.
 - [Native build policy](../build_policy/README.md): release inputs and
