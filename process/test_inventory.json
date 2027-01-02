@@ -416,6 +416,17 @@
       ],
       "sha256": "c282284cefd1b7ae61d64647a927b95e7251137661e1566e4d3e4b64f33f3255"
     },
+    "tests/test_guest_accounts.py": {
+      "cases": [
+        "test_guest_accounts.GuestAccounts.test_fixed_disabled_login",
+        "test_guest_accounts.GuestAccounts.test_host_and_nonroot_denied",
+        "test_guest_accounts.GuestAccounts.test_no_adoption",
+        "test_guest_accounts.GuestAccounts.test_refuse_extra_members",
+        "test_guest_accounts.GuestAccounts.test_refuse_public_home",
+        "test_guest_accounts.GuestAccounts.test_refuse_root_result"
+      ],
+      "sha256": "1d6ab357336a01608a01962e3692e35058782bc3d29f698dbae89ab2f3720e23"
+    },
     "tests/test_guest_adapter.py": {
       "cases": [
         "test_guest_adapter.GuestAdapterTests.test_actual_checkout_and_dependency_dag",

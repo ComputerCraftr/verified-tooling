@@ -66,3 +66,18 @@ partial creation or missing record requires independent operator review.
 Stop on error. Do not fabricate the record, adopt an existing account,
 remove persistent state or delete users to force a retry. The lock
 serializes this tool only. The system account tools are not transactional.
+
+## Disposable FreeBSD CI
+
+In a fresh hosted FreeBSD VM only, call
+`process.role_accounts.create_guest(GuestRole.PKTHERE_CI, run)` after
+verifying the release, staged source and cache state. Supply the existing
+bounded local runner as a callback accepting one fixed argument tuple.
+It must raise on command failure. The module uses the system
+[pw utility](https://man.freebsd.org/cgi/man.cgi?query=pw&sektion=8)
+with password login disabled. It rejects an existing name, group or home,
+then verifies the nonroot identity, private group, shell and private home.
+Only after it returns may the caller open workspace traversal and run the
+existing privilege-drop checks. A failure leaves the workspace private
+and cannot authorize cache publication. Discard the VM after the job.
+Never put this guest role in the Void policy or reuse a post-job VM.
