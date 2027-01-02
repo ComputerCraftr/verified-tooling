@@ -18,26 +18,49 @@ from process.role_accounts import Role
 
 
 class PortableGuardianTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "POSIX record lock")
     def test_exit_record_binds_forest_contract_to_original_generation(self) -> None:
         item = guardian_service.Permit(
-            "a" * 64, 2, "boot", 13, 14, "b" * 64, 100, "c" * 64, "d" * 64
+            "a" * 64,
+            2,
+            "boot",
+            13,
+            14,
+            "b" * 64,
+            time.monotonic_ns() + 10_000_000_000,
+            "c" * 64,
+            "d" * 64,
         )
         claim = linux_guardian.Claim(item.task, item.generation, 1, 1024, 10, 30)
         fence = linux_guardian.Fence(claim, "boot", 1, 2, 3, 4)
         raw = json.dumps(asdict(fence), sort_keys=True).encode()
         with tempfile.TemporaryDirectory() as tmp:
-            store = Path(tmp)
+            root = Path(tmp)
+            store = root / "fences"
+            store.mkdir()
+            boot = root / "boot"
+            boot.write_text("boot")
             name = claim.name()
+            (store / "active").write_text(json.dumps(asdict(item)))
             (store / (name + ".fence")).write_bytes(raw)
             (store / (name + ".retired")).write_bytes(raw)
-            with patch.object(
-                retirement, "require_protected", wraps=retirement.require_protected
-            ) as guard:
-                guardian_service._exit_record(store, name, item)
-                self.assertEqual(guard.call_count, 1)
-                self.assertEqual(guard.call_args.args[0].generation, item.generation)
-            with self.assertRaises(ValueError):
-                guardian_service._exit_record(store, name, replace(item, generation=3))
+            expected = (
+                item.request.encode() + b":" + hashlib.sha256(raw).hexdigest().encode()
+            )
+            (store / (name + ".exit-zero")).write_bytes(expected)
+            with (
+                patch.object(guardian_service, "STATE", root),
+                patch.object(guardian_service, "BOOT", boot),
+                patch.object(guardian_service, "_authority"),
+                patch.object(guardian_service, "trusted"),
+                patch.object(guardian_service, "permit", return_value=item),
+            ):
+                self.assertEqual(guardian_service.retired_execution(item), expected)
+                with self.assertRaises(ValueError):
+                    guardian_service.retired_execution(replace(item, generation=3))
+                (store / (name + ".retired")).write_bytes(b"process-group")
+                with self.assertRaises(ValueError):
+                    guardian_service.retired_execution(item)
 
     def test_protected_retirement_requires_bound_forest_capability(self) -> None:
         evidence = retirement.Evidence(

@@ -383,7 +383,7 @@
         "test_guardian_portable.PortableGuardianTests.test_tree_digest_keeps_sorted_postorder_and_refuses_aliases",
         "test_guardian_portable.PortableGuardianTests.test_unprivileged_process_cannot_issue_permit"
       ],
-      "sha256": "3a7b8455ace1055a5496c45bf60fe2f6a61664ab5535d5101fc9476ca34ed71d"
+      "sha256": "2b44863155ebb6066d423cd765642bc244bf71208072f000c92ab86ec98513a7"
     },
     "tests/test_guardian_proof.py": {
       "cases": [
