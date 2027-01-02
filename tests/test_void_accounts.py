@@ -32,7 +32,12 @@ class AccountTests(unittest.TestCase):
             record.read_text.return_value = "1000 772 772 64"
             self.assertEqual(guardian_service.host_policy(), (1000, 772, 772, 64))
             verify.assert_called_once_with(Account(Role.PROOF, 772, 772))
-            for bad in ("772 772 772 64", "1000 0 772 64", "1000 772 772 65536"):
+            for bad in (
+                "1000 772 774 64",
+                "772 772 772 64",
+                "1000 0 772 64",
+                "1000 772 772 65536",
+            ):
                 record.read_text.return_value = bad
                 with self.assertRaises(ValueError):
                     guardian_service.host_policy()
@@ -42,6 +47,11 @@ class AccountTests(unittest.TestCase):
             ids.return_value = (1, 1, 1)
             with self.assertRaises(PermissionError):
                 guardian_service.host_policy()
+
+    def test_persistent_group_must_match_even_before_lookup(self) -> None:
+        for role in Role:
+            with self.assertRaisesRegex(ValueError, "matching UID and GID"):
+                Account(role, 772, 774)
 
     def test_closed_policy(self) -> None:
         self.assertEqual([a.role for a in parse(DATA)], list(Role))

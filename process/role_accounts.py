@@ -40,6 +40,18 @@ class Account:
     uid: int
     gid: int
 
+    def __post_init__(self) -> None:
+        if (
+            type(self.uid) is not int
+            or type(self.gid) is not int
+            or min(self.uid, self.gid) <= 0
+        ):
+            raise ValueError("positive local IDs required")
+        if isinstance(self.role, Role) and self.uid != self.gid:
+            raise ValueError("persistent role requires matching UID and GID")
+        if type(self.role) not in (Role, GuestRole):
+            raise ValueError("unknown local role")
+
     def verify(self) -> None:
         import grp
         import pwd
@@ -49,8 +61,7 @@ class Account:
         name = self.role.value
         shell = "/bin/sh" if isinstance(self.role, GuestRole) else SHELL
         if (
-            min(self.uid, self.gid) <= 0
-            or user.pw_name != name
+            user.pw_name != name
             or pwd.getpwnam(name).pw_uid != self.uid
             or user.pw_dir != self.role.home
             or user.pw_shell != shell

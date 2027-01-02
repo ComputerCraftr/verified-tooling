@@ -924,13 +924,14 @@
         "test_void_accounts.AccountTests.test_guardian_checks_private_group_and_login",
         "test_void_accounts.AccountTests.test_local_guardian_policy",
         "test_void_accounts.AccountTests.test_lookup_collisions",
+        "test_void_accounts.AccountTests.test_persistent_group_must_match_even_before_lookup",
         "test_void_accounts.AccountTests.test_private_state_rejects_alias_or_excess_mode",
         "test_void_accounts.AccountTests.test_unsafe_home_refused",
         "test_void_accounts.LifecycleTests.test_all_roles_checked_before_mutation",
         "test_void_accounts.LifecycleTests.test_no_receipt_on_failed_postcondition",
         "test_void_accounts.LifecycleTests.test_plan_apply_and_verify_only_replay"
       ],
-      "sha256": "bf21e93eff7bc4c1ee29bfecfa5fe942953847b0f6493444dc6e6a5e5da527e3"
+      "sha256": "7c27c87bb6c20a7cf1cfcafbe3201a1eca34f2d04a6ace99d8a2fd4729d31ac0"
     },
     "tests/test_windows_job.py": {
       "cases": [
