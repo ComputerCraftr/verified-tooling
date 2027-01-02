@@ -65,6 +65,17 @@ requires quarantine. The supervisor still enforces the last local deadline.
   clears active. On interruption or missing evidence retain the charge and
   follow the shared reconciliation procedure. Never clear active by hand.
 
+The proof role's shared retirement contract requires the exact task,
+generation and request and a verified Linux cgroup-forest fence. A process
+group exit, including a subreaper observation, is not equivalent. The
+contract checks identity and capability only: the caller must authenticate
+the root-owned fence and retired record before constructing its evidence.
+Dispatch must independently enforce that contract at protected scratch and
+capacity release; the guardian review check alone does not enforce those
+release paths. macOS and FreeBSD currently have no equivalent strict forest
+backend in this service. Do not credit process-group cleanup on those systems
+as protected forest retirement; retain the reservation when it is unproven.
+
 ## Proof integration
 
 Keep the fixed locked nc-proof account and its dedicated group. The service
@@ -277,3 +288,13 @@ The stock build starts the prover as a child. Running that JVM as root or
 placing the observer in a job-writable environment is unacceptable. Keep
 activation disabled until an approved launcher separates those authorities
 and the host trials and independent receipt reconstruction pass.
+
+### FreeBSD native control boundary
+
+The FreeBSD 15.1 process lane requires both native procctl checks. One
+uses a dedicated childless supervisor and verifies that a grandchild
+which changes session is signalled and reaped before release. The other
+requires acquisition to fail when a child already exists. The supervisor
+must remain alive. These tests do not cover supervisor death or qualify
+a protected job. Never use the process group, a UID, or this disposable
+control as authorization to release protected scratch or capacity.

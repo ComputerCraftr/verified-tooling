@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 from typing import cast
 
@@ -129,14 +130,22 @@ def transfer(root: Path, env: dict[str, str]) -> None:
         check=True,
         timeout=120,
     )
-    process.run(
-        [
-            "ssh",
-            "freebsd",
-            f"cd {remote} && exec python3.12 -B -m process.ci_coverage guest",
-        ],
-        check=True,
-    )
+    try:
+        process.run(
+            [
+                "ssh",
+                "freebsd",
+                f"cd {remote} && exec python3.12 -B -m process.ci_coverage guest",
+            ],
+            check=True,
+            stderr=subprocess.PIPE,
+        )
+    except subprocess.CalledProcessError as error:
+        from . import reporting
+
+        detail = (error.stderr or b"")[-1500:].decode("utf-8", "replace")
+        reporting.error("", f"FreeBSD guest returned {error.returncode}: {detail}")
+        raise
 
 
 def guest(root: Path, *, verify_native: bool = False) -> None:
@@ -211,6 +220,12 @@ def guest(root: Path, *, verify_native: bool = False) -> None:
                 cwd=checkout,
                 check=True,
                 timeout=240,
+            )
+            process.run(
+                process.python_argv("source", "-m", "process.freebsd_jail", "canary"),
+                cwd=checkout,
+                check=True,
+                timeout=180,
             )
         process.run(
             process.python_argv(
