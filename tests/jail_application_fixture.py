@@ -23,6 +23,13 @@ def check() -> None:
             != expected
         ):
             raise RuntimeError("not in the expected jail")
+    if (
+        subprocess.check_output(
+            ["pkg", "query", "%v", "ghc910"], text=True, timeout=30
+        ).strip()
+        != "9.10.3"
+    ):
+        raise RuntimeError("unverified guest package query")
     for name in ("ghc", "ghc-pkg", "stack", "node", "npm", "pg_ctl", "psql"):
         subprocess.run([name, "--version"], timeout=60, check=True)
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:

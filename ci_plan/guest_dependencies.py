@@ -279,7 +279,7 @@ def verify_toolchain(env: dict[str, str], uid: int, gid: int) -> dict[str, str]:
         return output.strip()
 
     result: dict[str, str] = {}
-    for name in ("/usr/local/bin/pkg", "/usr/bin/su", "/usr/local/bin/python3.12"):
+    for name in ("/usr/sbin/pkg", "/usr/bin/su", "/usr/local/bin/python3.12"):
         result[name] = _trusted_tool(Path(name))
     python_version = version(
         [
@@ -292,15 +292,15 @@ def verify_toolchain(env: dict[str, str], uid: int, gid: int) -> dict[str, str]:
     if python_version.strip() != "3.12":
         raise ValueError("guest Python version mismatch")
     for name, expected in _PACKAGES.items():
-        actual = version(["/usr/local/bin/pkg", "query", "%v", name])
+        actual = version(["/usr/sbin/pkg", "query", "%v", name])
         if actual.strip() != expected:
-            raise ValueError("guest package version mismatch")
+            raise ValueError(f"guest package version mismatch for {name}")
         result["package:" + name] = expected
     for name, (flag, expected) in _TOOLS.items():
         digest = _trusted_tool(Path(name))
         actual = version([name, flag])
         if actual.strip() != expected:
-            raise ValueError("guest tool version mismatch")
+            raise ValueError(f"guest tool version mismatch for {name}")
         result[name] = digest
     return result
 
